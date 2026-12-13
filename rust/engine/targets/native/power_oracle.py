@@ -24,6 +24,7 @@ class Journal(NamedTuple):
 
 
 WAL_CUTS = ("wal-before-sync", "wal-after-sync")
+FLUSH_CUTS = ("wal-released", "wal-inflight")
 INITIAL_CUTS = ("first-fold", "first-rename")
 SHORT_APPEND_BYTES = {"effect-no-newline": 1, "effect-partial": 2}
 
@@ -207,9 +208,12 @@ def sqlite_trace(record, phase):
     commit_syncs = [(index, row) for index, row in wal_syncs if row.get("commit") is True]
     main = [(index, row) for index, row in enumerate(operations)
             if row.get("role") == "main" and row.get("op") in ("write", "sync", "fold-start")]
-    if phase == "wal-before-sync":
+    if phase in ("wal-before-sync", *FLUSH_CUTS):
         require(not wal_syncs and not main,
                 "work advanced beyond the pre-sync cut")
+        if phase in FLUSH_CUTS:
+            require(all(row.get("role") == "wal" and row.get("op") == "write"
+                        for row in operations), "unexpected operation before native WAL sync")
     else:
         require(len(commit_syncs) == 1 and completion < commit_syncs[0][0],
                 "missing native commit sync after the complete frame")
@@ -231,9 +235,26 @@ def sqlite_trace(record, phase):
     return rows
 
 
+def native_flush_result(cut, phase, trace):
+    if phase == "wal-inflight":
+        require("nativeSync" not in cut, "in-flight WAL sync reported completion")
+        return {}
+
+    row = cut.get("nativeSync")
+    require(isinstance(row, dict) and row.get("role") == "wal" and row.get("op") == "sync"
+            and row.get("commit") is True and row.get("armed") is True
+            and all(type(row.get(field)) is int and row[field] == 0 for field in ("offset", "length", "rc")),
+            "missing successful released native WAL sync")
+    require(type(row.get("flags")) is int
+            and row["flags"] == natural(trace[-1]["syncFlags"], "SQLite cut sync flags"),
+            "released native WAL sync flags do not match the checkpoint sync")
+    return {"native_sync": row}
+
+
 def verify_checkpoint(phase, seed, interrupted, resolved, recovered, repeated):
-    require(phase in (*WAL_CUTS, "checkpoint-intent", "checkpoint-commit",
-                      "promotion-rename", "snapshot"),
+    wal_cut = phase in (*WAL_CUTS, *FLUSH_CUTS)
+    require(wal_cut or phase in ("checkpoint-intent", "checkpoint-commit",
+                                 "promotion-rename", "snapshot"),
             "unknown checkpoint boundary")
     baseline = event(seed, "done")
     predecessor = closed_owner(baseline)
@@ -253,7 +274,8 @@ def verify_checkpoint(phase, seed, interrupted, resolved, recovered, repeated):
         same_owner_state(event(resolved, "before"), cut, "first remount")
         remount = event(resolved, "cut", "checkpoint-recovery")
         chose_predecessor = (phase == "checkpoint-intent"
-                             or (phase == "wal-before-sync" and checkpoint(remount) == predecessor))
+                             or (phase in ("wal-before-sync", "wal-inflight")
+                                 and checkpoint(remount) == predecessor))
         selected = predecessor if chose_predecessor else successor
         published(remount, selected, "resolution boundary")
         require(journal(remount) == cut_journal, "resolution changed the unpruned journal")
@@ -267,7 +289,9 @@ def verify_checkpoint(phase, seed, interrupted, resolved, recovered, repeated):
     require(successor.outbound_base >= predecessor.outbound_base
             and successor.hub_delivery > predecessor.hub_delivery
             and watermark(cut) == successor.outbound_base, "successor replay position mismatch")
-    if phase in WAL_CUTS:
+    if phase == "wal-released":
+        require(cut_journal.end == successor.cut, "released WAL checkpoint has a replay suffix")
+    if wal_cut:
         request = checkpoint_request(cut, close=False, expected=successor)
         trace = sqlite_trace(cut, phase)
         increment = increment_index(cut, predecessor.cut, successor.cut)
@@ -310,10 +334,57 @@ def verify_checkpoint(phase, seed, interrupted, resolved, recovered, repeated):
     }
     if phase == "promotion-rename":
         result["promotion_survived"] = not rename_recovered_intent
-    if phase in WAL_CUTS:
+    if wal_cut:
         result.update(checkpoint_request=request, sqlite_trace=trace, owner_start=start,
                       increment_index=increment)
+    if phase in FLUSH_CUTS:
+        result.update(native_flush_result(cut, phase, trace))
     return result
+
+
+
+def verify_flushes(observations):
+    from flush_witness import verify_pending
+
+    require(isinstance(observations, dict) and set(observations) == set(FLUSH_CUTS),
+            "expected both WAL flush trials")
+    boots = {"seed", "interrupted", "resolved", "recovered", "repeated"}
+    for phase, trial in observations.items():
+        require(isinstance(trial, dict) and set(trial) == boots
+                and all(isinstance(boot, dict) for boot in trial.values()),
+                f"{phase}: invalid WAL flush boots")
+    require(observations["wal-released"]["seed"] == observations["wal-inflight"]["seed"],
+            "WAL flush trials must share one closed seed")
+
+    tags = set()
+    results = {}
+    for phase in FLUSH_CUTS:
+        trial = observations[phase]
+        interrupted = trial["interrupted"]
+        require(set(interrupted) == {"before", "cut", "pending", "gate"},
+                f"{phase}: invalid WAL flush interruption")
+        gate = interrupted["gate"]
+        tag = gate.get("tag") if isinstance(gate, dict) else None
+        require(isinstance(tag, str) and re.fullmatch(r"[0-9a-f]{16}", tag),
+                f"{phase}: invalid WAL flush trial tag")
+        require(tag not in tags, "WAL flush trials must use distinct tags")
+        tags.add(tag)
+        events = ["ready", "armed", "go", "held", "pending"]
+        if phase == "wal-released":
+            events.append("released")
+        events.extend(("cut", "killed"))
+        require(gate.get("events") == events, f"{phase}: wrong WAL flush gate event order")
+        pending = interrupted["pending"]
+        require(isinstance(pending, dict) and pending.get("tag") == tag,
+                f"{phase}: pending WAL flush witness does not match the gate tag")
+        cut = event(interrupted, "cut", phase)
+        results[phase] = {
+            **verify_checkpoint(phase, **trial),
+            "gate": gate,
+            "pending": verify_pending(pending, cut),
+        }
+
+    return results
 
 
 def replayed_inputs(record, expected, label):

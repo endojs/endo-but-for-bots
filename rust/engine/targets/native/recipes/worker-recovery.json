@@ -357,7 +357,10 @@
         "rust/thixotrope-ironhorse-worker/src/main.rs": "fn open_heap(",
         "rust/engine/ironhorse-snapshot/src/machine.rs": "pub fn resume_from_store_lazy<",
         "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const acceptTokens =",
-        "packages/thixotrope/src/core/durable-worker-transport.js": "const recoverSnapshot =",
+        "packages/thixotrope/src/core/durable-worker-transport.js": [
+          "const recoverSnapshot =",
+          "const entries = store.readJournal(cut);"
+        ],
         "packages/thixotrope/src/core/daemon.js": "const retireWorkerNow =",
         "packages/thixotrope/src/store/store-fs.js": "truncateJournal: upTo =>",
         "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn stored_manifest("
@@ -368,12 +371,50 @@
         "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "an unknown checkpoint token fails closed before replay",
         "rust/engine/ironhorse-snapshot/src/machine.rs": "fn eager_restore_reuses_the_owned_chunk_allocation(",
         "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn lost_torn_and_complete_successor_wal_select_the_matching_checkpoint(",
-        "rust/engine/targets/native/virtual_power.py": "interrupted = start(phase)",
-        "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
-        "rust/engine/targets/native/power_oracle.py": "def verify_checkpoint(",
-        "rust/engine/targets/native/test_power_oracle.py": "class CheckpointOracleTest(",
-        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "beforeRead.entries.slice(offset)",
-        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int sync_for_power_cut("
+        "rust/engine/targets/native/virtual_power.py": [
+          "interrupted = start(phase)",
+          "gate.arm()",
+          "gate.wait_held()",
+          "gate.release()",
+          "report[\"checks\"] = verify_flushes(observations)"
+        ],
+        "rust/engine/targets/native/virtual-power-init.sh": [
+          "mount -t ext4 ",
+          "mount -t tracefs tracefs /sys/kernel/tracing"
+        ],
+        "rust/engine/targets/native/power_oracle.py": [
+          "def verify_checkpoint(",
+          "def native_flush_result(",
+          "def verify_flushes("
+        ],
+        "rust/engine/targets/native/test_power_oracle.py": [
+          "class CheckpointOracleTest(",
+          "class FlushOracleTest("
+        ],
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
+          "beforeRead.entries.slice(offset)",
+          "nativeSync = await observeWalFlush({"
+        ],
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": [
+          "static int sync_for_power_cut(",
+          "if (commit && (cut == BEFORE_SYNC || cut == PENDING_SYNC))",
+          "int rc = p->native->xSync(file, flags);",
+          "if (commit && cut == PENDING_SYNC) {"
+        ],
+        "packages/thixotrope/test/ironhorse/flush-witness.mjs": [
+          "const readTrace =",
+          "export const observeWalFlush =",
+          "const syscallRaw = readFileSync("
+        ],
+        "rust/engine/targets/native/flush_gate.py": [
+          "self._monitor(\"break flush_to_os\", deadline)",
+          "self._monitor(\"wait_break\", monotonic() + self._timeout)",
+          "self._monitor(\"resume\", monotonic() + self._timeout)"
+        ],
+        "rust/engine/targets/native/flush_witness.py": "def verify_pending(",
+        "rust/engine/targets/native/test_flush_gate.py": "class FlushGateTest(",
+        "rust/engine/targets/native/test_flush_witness.py": "class FlushEvidenceTest(",
+        "rust/engine/targets/native/evidence/virtual-power-flush.json": "\"suite\": \"flush\""
       }
     },
     "IH-RECOVERY-INTENT-1": {
@@ -411,7 +452,10 @@
         "packages/thixotrope/src/store/store-fs.js": "syncFiles.writeTextAtomic(journalPath, text);",
         "packages/thixotrope/src/platform/node/files.js": "const syncPath = async path =>",
         "packages/thixotrope/src/platform/node/sync-files.js": "fs.renameSync(scratch, path);",
-        "rust/thixotrope-ironhorse-worker/src/main.rs": "closing the heap left a WAL sidecar",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": [
+          "closing the heap left a WAL sidecar",
+          "fn checkpoint("
+        ],
         "rust/endo/ironhorse-store-sqlite/src/lib.rs": "conn.execute_batch(\"PRAGMA synchronous = FULL\")"
       },
       "checks": {
@@ -419,15 +463,53 @@
         "packages/thixotrope/test/ironhorse/storage-faults.js": "native SQLite first close fold sync error retains the unpublished journal",
         "rust/engine/targets/native/test_worker_io.py": "def verify_wal_write_failure(binary, directory):",
         "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/build.py": "def main():",
-        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int sync_probe(",
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": [
+          "static int sync_probe(",
+          "if (commit && (cut == BEFORE_SYNC || cut == PENDING_SYNC))",
+          "int rc = p->native->xSync(file, flags);",
+          "if (commit && cut == PENDING_SYNC) {"
+        ],
         "packages/thixotrope/test/ironhorse/reliability.js": "await verifyInterruption('failed-destination-append');",
         "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('failed-destination-append')",
-        "rust/engine/targets/native/virtual_power.py": "interrupted = start(phase)",
-        "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
-        "rust/engine/targets/native/power_oracle.py": "def verify_checkpoint(",
-        "rust/engine/targets/native/test_power_oracle.py": "class SqliteCutOracleTest(",
-        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut =",
-        "rust/engine/targets/native/test_virtual_power.py": "def test_missing_or_unrelated_cut("
+        "rust/engine/targets/native/virtual_power.py": [
+          "interrupted = start(phase)",
+          "gate.arm()",
+          "gate.wait_held()",
+          "gate.release()",
+          "report[\"checks\"] = verify_flushes(observations)"
+        ],
+        "rust/engine/targets/native/virtual-power-init.sh": [
+          "mount -t ext4 ",
+          "mount -t tracefs tracefs /sys/kernel/tracing"
+        ],
+        "rust/engine/targets/native/power_oracle.py": [
+          "def verify_checkpoint(",
+          "def native_flush_result(",
+          "def verify_flushes("
+        ],
+        "rust/engine/targets/native/test_power_oracle.py": [
+          "class SqliteCutOracleTest(",
+          "class FlushOracleTest("
+        ],
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
+          "const waitForPowerCut =",
+          "nativeSync = await observeWalFlush({"
+        ],
+        "rust/engine/targets/native/test_virtual_power.py": "def test_missing_or_unrelated_cut(",
+        "packages/thixotrope/test/ironhorse/flush-witness.mjs": [
+          "const readTrace =",
+          "export const observeWalFlush =",
+          "const syscallRaw = readFileSync("
+        ],
+        "rust/engine/targets/native/flush_gate.py": [
+          "self._monitor(\"break flush_to_os\", deadline)",
+          "self._monitor(\"wait_break\", monotonic() + self._timeout)",
+          "self._monitor(\"resume\", monotonic() + self._timeout)"
+        ],
+        "rust/engine/targets/native/flush_witness.py": "def verify_pending(",
+        "rust/engine/targets/native/test_flush_gate.py": "class FlushGateTest(",
+        "rust/engine/targets/native/test_flush_witness.py": "class FlushEvidenceTest(",
+        "rust/engine/targets/native/evidence/virtual-power-flush.json": "\"suite\": \"flush\""
       }
     },
     "IH-RECOVERY-FOLD-1": {
@@ -470,20 +552,62 @@
     },
     "IH-RECOVERY-RESYNC-1": {
       "sources": {
-        "rust/thixotrope-ironhorse-worker/src/main.rs": "// req: IH-RECOVERY-RESYNC-1",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": [
+          "// req: IH-RECOVERY-RESYNC-1",
+          "fn sync_recovered_wal(",
+          "sync_recovered_wal(recovered_wal.as_deref(), sync)?;"
+        ],
         "rust/endo/ironhorse-store-sqlite/src/lib.rs": "PRAGMA locking_mode=EXCLUSIVE",
         "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const ready = await request();",
         "packages/thixotrope/src/core/durable-worker-transport.js": "const recovered = recoverSnapshot(started.checkpointToken);"
       },
       "checks": {
         "rust/thixotrope-ironhorse-worker/src/main.rs": "fn recovered_wal_sync_fences_ready_and_skips_clean_heaps(",
-        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "_exit(73);",
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": [
+          "_exit(73);",
+          "if (commit && (cut == BEFORE_SYNC || cut == PENDING_SYNC))",
+          "int rc = p->native->xSync(file, flags);",
+          "if (commit && cut == PENDING_SYNC) {"
+        ],
         "packages/thixotrope/test/ironhorse/storage-faults.js": "native SQLite WAL stop before sync recovers the surviving commit",
-        "rust/engine/targets/native/virtual_power.py": "interrupted = start(phase)",
-        "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
-        "rust/engine/targets/native/power_oracle.py": "def verify_checkpoint(",
-        "rust/engine/targets/native/test_power_oracle.py": "class CheckpointOracleTest(",
-        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut ="
+        "rust/engine/targets/native/virtual_power.py": [
+          "interrupted = start(phase)",
+          "gate.arm()",
+          "gate.wait_held()",
+          "gate.release()",
+          "report[\"checks\"] = verify_flushes(observations)"
+        ],
+        "rust/engine/targets/native/virtual-power-init.sh": [
+          "mount -t ext4 ",
+          "mount -t tracefs tracefs /sys/kernel/tracing"
+        ],
+        "rust/engine/targets/native/power_oracle.py": [
+          "def verify_checkpoint(",
+          "def native_flush_result(",
+          "def verify_flushes("
+        ],
+        "rust/engine/targets/native/test_power_oracle.py": [
+          "class CheckpointOracleTest(",
+          "class FlushOracleTest("
+        ],
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
+          "const waitForPowerCut =",
+          "nativeSync = await observeWalFlush({"
+        ],
+        "packages/thixotrope/test/ironhorse/flush-witness.mjs": [
+          "const readTrace =",
+          "export const observeWalFlush =",
+          "const syscallRaw = readFileSync("
+        ],
+        "rust/engine/targets/native/flush_gate.py": [
+          "self._monitor(\"break flush_to_os\", deadline)",
+          "self._monitor(\"wait_break\", monotonic() + self._timeout)",
+          "self._monitor(\"resume\", monotonic() + self._timeout)"
+        ],
+        "rust/engine/targets/native/flush_witness.py": "def verify_pending(",
+        "rust/engine/targets/native/test_flush_gate.py": "class FlushGateTest(",
+        "rust/engine/targets/native/test_flush_witness.py": "class FlushEvidenceTest(",
+        "rust/engine/targets/native/evidence/virtual-power-flush.json": "\"suite\": \"flush\""
       }
     },
     "IH-RECOVERY-WAKE-1": {

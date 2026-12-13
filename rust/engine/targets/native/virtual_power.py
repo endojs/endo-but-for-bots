@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import secrets
 import selectors
 import shutil
 import signal
@@ -42,6 +43,7 @@ QEMU = "qemu-system-aarch64"
 CUTS = ("checkpoint-intent", "checkpoint-commit", "promotion-rename", "snapshot")
 WAL_CUTS = ("wal-before-sync", "wal-after-sync")
 FIRST_CUTS = {"ordinary": "first-rename", "sqlite": "first-fold"}
+FLUSH_CUTS = ("wal-released", "wal-inflight")
 PUBLISHED_FOLD = "published-fold"
 APPEND = "failed-destination-append"
 SHORT_APPENDS = ("effect-no-newline", "effect-partial")
@@ -100,7 +102,7 @@ def stage_runtime(app, suite):
     else:
         (app / TEST).mkdir(parents=True)
         for name in ("process-daemon.mjs", "observed-daemon.mjs", "observed-hub.mjs",
-                     "effect-replay.js", "virtual-power.mjs"):
+                     "effect-replay.js", "virtual-power.mjs", "flush-witness.mjs"):
             shutil.copyfile(ROOT / TEST / name, app / TEST / name)
     bundles = Path("packages/thixotrope/dist-ironhorse")
     (app / bundles).mkdir()
@@ -150,8 +152,13 @@ def serial_lines(process, timeout):
                 yield line.rstrip(b"\r").decode("utf8", errors="replace")
 
 
+def tell_guest(process, command, tag):
+    process.stdin.write(f"{command} {tag}\n".encode("ascii"))
+    process.stdin.flush()
+
+
 def boot(args, system, disk, action, report):
-    cut = action in (*CUTS, *WAL_CUTS, *FIRST_CUTS.values(), PUBLISHED_FOLD,
+    cut = action in (*CUTS, *WAL_CUTS, *FLUSH_CUTS, *FIRST_CUTS.values(), PUBLISHED_FOLD,
                      "checkpoint-recovery", APPEND, "effect-recovery-sync",
                      *SHORT_APPENDS, "effect-repair-rename")
     array_measurement = action in ARRAY_TRIALS
@@ -159,26 +166,68 @@ def boot(args, system, disk, action, report):
     params = f"console=ttyAMA0 loglevel=2 root=/dev/vdb rootfstype=ext4 ro init=/init panic=1 -- {action}"
     if action in WRITEBACK_ACTIONS.get(args.suite, ()):
         params += " writeback"
+    gate = None
+    state_device = "virtio-blk-pci,drive=state,addr=0x1"
+    state_drive = ["-drive", f"file={disk},format=raw,if=none,id=state,cache=writeback"]
+    if action in FLUSH_CUTS:
+        from flush_gate import FlushGate, drive_args
+
+        path = disk.with_suffix(".qmp")
+        state_device += ",id=state-device"
+        state_drive = drive_args(disk, path)
+        tag = secrets.token_hex(8)
+        gate = FlushGate(path, tag, args.timeout)
+        events = []
     command = [
         QEMU, "-machine", f"virt,accel={args.accel},gic-version=3",
         "-cpu", "max" if args.accel == "tcg" else "host", "-smp", "2",
         "-m", "2048" if measuring else "1536",
         "-nodefaults", "-display", "none", "-serial", "stdio", "-monitor", "none",
         "-nic", "none", "-no-reboot", "-kernel", str(args.kernel), "-append", params,
-        "-drive", f"file={disk},format=raw,if=none,id=state,cache=writeback",
-        "-device", "virtio-blk-pci,drive=state,addr=0x1",
+        *state_drive,
+        "-device", state_device,
         "-drive", f"file={system},format=raw,if=none,id=system,readonly=on",
         "-device", "virtio-blk-pci,drive=system,addr=0x2",
     ]
     print(f"boot {action} on {disk.name}", file=sys.stderr, flush=True)
     records = {}
     stack = None
-    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    stdin = subprocess.PIPE if gate else subprocess.DEVNULL
+    with subprocess.Popen(command, stdin=stdin, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT) as process:
         try:
             for line in serial_lines(process, args.timeout):
                 if line.startswith("IH-STACK "):
                     stack = line.removeprefix("IH-STACK ")
+                elif line == "IH-FLUSH ready":
+                    if not gate or events or list(records) != ["before"]:
+                        raise ValueError("unexpected flush handshake")
+                    events.append("ready")
+                    print(f"{action}: arming flush gate", file=sys.stderr, flush=True)
+                    gate.arm()
+                    events.append("armed")
+                    tell_guest(process, "GO", tag)
+                    events.append("go")
+                elif line == "IH-FLUSH entering":
+                    if not gate or events != ["ready", "armed", "go"]:
+                        raise ValueError("unexpected sync entry handshake")
+                    print(f"{action}: waiting for flush", file=sys.stderr, flush=True)
+                    gate.wait_held()
+                    print(f"{action}: flush held", file=sys.stderr, flush=True)
+                    events.append("held")
+                    tell_guest(process, "HELD", tag)
+                elif line.startswith("IH-PENDING "):
+                    if not gate or events != ["ready", "armed", "go", "held"]:
+                        raise ValueError("unexpected pending flush")
+                    pending = json.loads(line.removeprefix("IH-PENDING "))
+                    if pending.get("tag") != tag:
+                        raise ValueError("flush tag mismatch")
+                    records["pending"] = pending
+                    events.append("pending")
+                    if action == "wal-released":
+                        gate.release()
+                        events.append("released")
+                        tell_guest(process, "RESUME", tag)
                 elif line.startswith("IH-DAEMON "):
                     if action != DAEMON or "observation" in records:
                         raise ValueError(f"unexpected daemon measurement for {action}")
@@ -204,9 +253,17 @@ def boot(args, system, disk, action, report):
                     if event == "cut":
                         if not cut or row.get("phase") != action:
                             raise ValueError(f"unexpected cut for {action}")
+                        if gate:
+                            expected = "released" if action == "wal-released" else "pending"
+                            if not events or events[-1] != expected:
+                                raise ValueError("missing pending flush witness")
+                            events.append("cut")
                         process.kill()
                         if process.wait(timeout=10) != -signal.SIGKILL:
                             raise RuntimeError("guest did not die at the requested cut")
+                        if gate:
+                            events.append("killed")
+                            records["gate"] = {"tag": tag, "events": events}
                         break
                 elif line == "IH-CLOSED":
                     if cut:
@@ -222,12 +279,20 @@ def boot(args, system, disk, action, report):
             else:
                 raise RuntimeError(f"missing guest boundary for {action}")
         finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait(timeout=10)
+            try:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=10)
+            finally:
+                if gate:
+                    gate.close()
     if not stack or "/dev/vda /state ext4 rw" not in stack or report.setdefault("stack", stack) != stack:
         raise ValueError(f"unexpected test device or guest configuration: {stack}")
     expected = ["before", "cut"] if cut else ["before", "ready", "done"]
+    if gate:
+        expected = ["before", "pending", "cut", "gate"]
+        if "data=ordered" not in stack or not stack.endswith(" write back"):
+            raise ValueError("invalid state disk for pending flush")
     if action in ("seed", "effect-seed", "first-seed", "fold-seed"):
         expected = ["done"]
     if measuring:
@@ -260,6 +325,11 @@ def run(args, scratch):
         fixtures.extend([("oracle", HERE / "power_oracle.py"),
                          ("daemon_fixture", app / TEST / "process-daemon.mjs"),
                          ("driver", app / TEST / "virtual-power.mjs")])
+    if args.suite == "flush":
+        fixtures.extend([("gate", HERE / "flush_gate.py"),
+                         ("witness", HERE / "flush_witness.py"),
+                         ("guest_witness", app / TEST / "flush-witness.mjs"),
+                         ("probe", ROOT / "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c")])
     if args.suite != "writes":
         bundles = app / "packages/thixotrope/dist-ironhorse"
         fixtures.extend([("boot", bundles / "boot.js"), ("peer", bundles / "worker-peer.js")])
@@ -341,6 +411,25 @@ def run(args, scratch):
         shutil.copyfile(seed_disk, control_disk)
         control = boot(args, system, control_disk, "effect-control", report)
         return seed_disk, seed, control
+
+    if args.suite == "flush":
+        from power_oracle import verify_flushes
+
+        original = scratch / "flush-seed.raw"
+        image(original, 512)
+        seed = boot(args, system, original, "seed", report)
+        observations = report["observations"] = {}
+        for phase in FLUSH_CUTS:
+            disk = scratch / f"{phase}.raw"
+            shutil.copyfile(original, disk)
+            observations[phase] = dict(
+                seed=seed, interrupted=start(phase), resolved=start("checkpoint-recovery"),
+                recovered=start("read"), repeated=start("read"))
+        try:
+            report["checks"] = verify_flushes(observations)
+        except ValueError as error:
+            report["invalid"] = str(error)
+        return report
 
     if args.suite == "short-append":
         from power_oracle import verify_short_appends
@@ -432,9 +521,9 @@ def main():
     parser.add_argument("--worker", type=Path, required=True)
     parser.add_argument("--baseline-worker", type=Path,
                         help="worker built before the array-capacity change (arrays suite)")
-    parser.add_argument("--suite", choices=(*FIRST_CUTS, *WRITEBACK_ACTIONS, *MEASUREMENT_DRIVERS),
+    parser.add_argument("--suite", choices=(*FIRST_CUTS, "flush", *WRITEBACK_ACTIONS, *MEASUREMENT_DRIVERS),
                         default="ordinary",
-                        help="use sqlite only with the separate VFS probe executable")
+                        help="use sqlite and flush only with the separate VFS probe executable")
     parser.add_argument("--accel", choices=("hvf", "kvm", "tcg"), required=True)
     parser.add_argument("--timeout", type=int, default=180, help="seconds per guest")
     args = parser.parse_args()

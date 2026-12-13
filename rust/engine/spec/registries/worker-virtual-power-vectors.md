@@ -81,7 +81,41 @@ Interrupt at the commit frame's VFS sync call in two independent runs.
 
 Require the durable intent on remount and interrupt again at the recovery decision.
 Check the selected record, unpruned journal, hub watermark and counts as above.
-These cuts bracket the native sync and leave interruption inside the kernel open.
+These cuts bracket the native sync.
+Use the [pending flush trials](#wal-sync-with-a-pending-virtual-device-flush) to
+exercise interruption inside the guest kernel.
+
+## WAL sync with a pending virtual device flush
+
+For IH-RECOVERY-STORAGE-1, IH-RECOVERY-RESYNC-1 and IH-RECOVERY-REPLAY-1
+use separate copies of one closed counter seed on the isolated guest volume.
+Run a released control and an interrupted trial with the same SQLite probe.
+Do not count a delay before calling SQLite's native sync as an interruption
+inside the kernel.
+
+1. Require the published predecessor, reserved successor, journal suffix, increment
+   and complete owner WAL commit frame as in the SQLite checkpoint trials.
+   Hold the writer before the native sync and the daemon before promotion.
+2. Arm a one-shot pause for the state disk's next flush before releasing the writer.
+   Identify this trial unambiguously in the control channel.
+   Once the virtual device has suspended the request, verify that the same writer is
+   inside a sync syscall on the checkpoint WAL and the request is still pending.
+   Require guest evidence tying that sync to the outstanding device operation.
+   Reject an unrelated flush, an already completed sync or an ambiguous attribution.
+3. In the control, release the suspended request and require the native WAL sync
+   to return success for that commit frame.
+   Stop the guest before SQLite can report checkpoint success to the daemon.
+   Require selection of the successor without replay.
+4. In the interruption trial, stop the guest without releasing the device request.
+   Permit either intact checkpoint on remount.
+   Require exactly the replay suffix corresponding to the selected token.
+5. In both cases interrupt again after recording the recovery decision and before
+   pruning, then reopen twice and require a counter value of one each time.
+
+Keep raw observations for offline checks, including the guest and controller
+events, storage configuration and identities of the probe, driver and checker.
+These trials leave the host and its caches powered.
+They do not interrupt the host kernel or a physical device.
 
 ## Fold after journal trimming
 
