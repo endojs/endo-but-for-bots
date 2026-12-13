@@ -265,7 +265,15 @@ cost of exact SQLite reconstruction against same-vat and shared reference images
   At 100 MiB the scalar control copied 1,058,119,680 logical bytes across five cycles.
   The incremental path made no heap copies or whole-file hashes.
   These samples predate the new WAL directory check.
-- [ ] Repeat on representative session heaps and exercise interruption under load.
+- [x] Check the [December 14 Tokyo rerun](../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md#december-14-rerun)
+  at `57f2953a1` with the checked WAL directory sync and the batched text decoder.
+  Across 1, 16 and 100 MiB the incremental scalar median sleep was 6.66–7.24 ms
+  and wake was 10.30–11.82 ms, with no whole-heap copies or hashes.
+  The direct worker fixture published 100 MiB in 547.30 ms and checkpointed a
+  final-byte edit in 1.76 ms with one chunk row submitted and a 74,192-byte open WAL.
+  The default-limit text regression passed on fresh state.
+- [ ] Stage the checkpoint worker and boot bundles on the host line with fresh scratch
+  state and repeat on representative session heaps, including interruption under load.
   Pin the executable and both boot bundles for each vat across restart.
   Changing the runtime for existing state needs a separate compatibility plan.
 - [x] Isolate [inbound text decoding](../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md#inbound-text-delivery)
