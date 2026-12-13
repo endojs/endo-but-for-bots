@@ -59,14 +59,14 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   at 100,000 objects through the first delivery.
   Array validation and full collection still read the chain at different phases.
   Trace `IH-RECOVERY-OBJECTS-1` for the checks and implementation.
-- [ ] Measure repeated manifest reads during the same two object workloads.
-  The [SQLite store](../endo/ironhorse-store-sqlite/src/lib.rs) currently queries and
-  decodes the manifest before each slot page or chunk extent read.
-  Trace `IH-RECOVERY-OBJECTS-1` and `IH-NATIVE-CHECKPOINT-1` together.
-  Count manifest queries separately from SQLite file reads and compare elapsed
-  time through the first delivery without instrumentation.
-  Preserve startup validation, error results for empty stores and missing rows,
-  and visibility of the correct epoch across commit, failure and reopen.
+- [x] Measure [manifest queries through the first delivery](../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md#manifest-queries-through-the-first-delivery).
+  The [SQLite store](../endo/ironhorse-store-sqlite/src/lib.rs) reuses a successful
+  check for point reads on an exclusive private connection until a write attempt.
+  Both 100,000-object fixtures went from 1,185 manifest queries to four, with
+  unchanged file read volume.
+  Array latency improved in both local trials and the head-only result was mixed.
+  Trace `IH-RECOVERY-OBJECTS-1` and `IH-NATIVE-CHECKPOINT-1` together for the
+  observer, migration and commit checks and the URI fallback.
 - [x] Verify [destination journal recovery](spec/registries/worker-journal-append-vectors.md)
   across ambiguous append errors and writer exit before duplicate suppression.
   The transport checks use the filesystem store and a counting worker.

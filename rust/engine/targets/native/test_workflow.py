@@ -11,6 +11,11 @@ import recovery
 import workflow
 
 
+def query_counts(ready=False):
+    return {"manifest": 4 if ready else 0, "slot_pages": 7 if ready else 0,
+            "chunk_exts": 3 if ready else 0, "free_segs": 1 if ready else 0}
+
+
 def checkpoint_measurements():
     rows = []
     cases = [(size, mode, "scalar") for size in (1, 16, 100)
@@ -213,12 +218,13 @@ class RecoveryTests(unittest.TestCase):
 
     def test_read_gate_rejects_a_deferred_scan_or_a_missing_control(self):
         def cycle(*operations):
-            return {key: {"requested_bytes": 4096 if key == "ready" else 0}
+            return {key: {"requested_bytes": 4096 if key == "ready" else 0,
+                          "queries": query_counts(key == "ready")}
                     for key in ("ready", *operations, "close")}
 
         rows = [{
             "payload_bytes": size,
-            "standalone": {"ready": {"requested_bytes": size}},
+            "standalone": {"ready": {"requested_bytes": size, "queries": query_counts(True)}},
             "idle": cycle(),
             "small_update": cycle("scalar_delivery", "sparse_edit", "checkpoint"),
             "reopen": cycle("verify_bytes"),
@@ -236,15 +242,29 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing read observations"):
             recovery.verify_reads(rows)
 
+    def test_query_gate_rejects_missing_trace_and_repeated_lookups(self):
+        for field, count, phase in (
+                ("manifest", 0, "ready"), ("manifest", 1185, "ready"),
+                ("manifest", 1, "marker"), ("slot_pages", 0, "ready"),
+                ("chunk_exts", 0, "ready"), ("free_segs", 0, "ready"),
+                ("free_segs", True, "marker"), ("slot_pages", -1, "marker")):
+            phases = {"ready": {"queries": query_counts(True)}, "marker": {"queries": query_counts()}}
+            phases[phase]["queries"][field] = count
+            with self.subTest(field=field, count=count, phase=phase):
+                with self.assertRaisesRegex(ValueError, "manifest|point read|query counts"):
+                    recovery.verify_queries(phases)
+        with self.assertRaisesRegex(ValueError, "query counts"):
+            recovery.verify_queries({"ready": {}})
+
     def test_object_read_gate_requires_both_shapes_and_complete_counts(self):
         rows = [{
             "shape": shape,
             "count": 100_000,
             "database_bytes": 4096,
             **{mode: {
-                "ready": {"calls": 9, "requested_bytes": 36_864},
-                "marker": {"calls": 0, "requested_bytes": 0},
-                "close": {"calls": 0, "requested_bytes": 0},
+                "ready": {"calls": 9, "requested_bytes": 36_864, "queries": query_counts(True)},
+                "marker": {"calls": 0, "requested_bytes": 0, "queries": query_counts()},
+                "close": {"calls": 0, "requested_bytes": 0, "queries": query_counts()},
             } for mode in ("standalone", "supervised")},
         } for shape in ("head", "array")]
         recovery.verify_objects(rows)

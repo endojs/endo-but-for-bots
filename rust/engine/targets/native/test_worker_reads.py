@@ -55,16 +55,21 @@ def measure_reads(trace, phases, name):
     if not trace.is_file():
         raise AssertionError(f"missing SQLite VFS trace: {trace}")
     calls = requested = 0
+    queries = dict.fromkeys(("manifest", "slot_pages", "chunk_exts", "free_segs"), 0)
     with trace.open(encoding="utf-8") as rows:
         for row in rows:
             event = json.loads(row)
-            if event["op"] == "read":
+            if event["op"] == "select":
+                queries[event["table"]] += 1
+            elif event["op"] == "read":
                 calls += 1
                 requested += event["length"]
     for phase in phases.values():
         calls -= phase["calls"]
         requested -= phase["requested_bytes"]
-    phases[name] = {"calls": calls, "requested_bytes": requested}
+        for table, count in phase["queries"].items():
+            queries[table] -= count
+    phases[name] = {"calls": calls, "requested_bytes": requested, "queries": queries}
 
 
 def require_working_set(phases, payload):

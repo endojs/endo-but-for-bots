@@ -133,6 +133,9 @@ Its digest stays pinned across the fault and recovery.
 Injection is armed only on the target worker's checkpoint or standalone close.
 The same test build measures SQLite read requests for 16 and 100 MiB retained buffers
 and [two shapes of a linked object graph](registries/worker-wake-vectors.md#cost-of-opening-a-linked-object-graph).
+When measuring reads it also counts [manifest and row queries](registries/worker-wake-vectors.md#manifest-lookups).
+Trace `IH-RECOVERY-OBJECTS-1` for the point-read checks, query observer and
+[paired benchmark](../../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md#manifest-queries-through-the-first-delivery).
 The unmodified release executable runs the other integration cases and timing benchmarks.
 The [wake vectors](registries/worker-wake-vectors.md) check the first delivery and
 checkpoint separately so moving a full buffer read out of startup cannot pass.
