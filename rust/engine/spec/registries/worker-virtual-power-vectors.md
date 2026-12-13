@@ -25,9 +25,15 @@ Check the [selection table](worker-recovery-vectors.md) at each cut.
 | --- | --- |
 | Intent persisted before requesting commit | Both records survive. Select the predecessor and replay the suffix. |
 | Commit reply received before promotion | Both records survive. Select the successor. |
+| Promotion renamed before its directory sync | A surviving intent or the complete promoted record must select the successor. |
 | Promotion persisted before trimming | Only the successor is published. Do not replay the covered prefix. |
 
-For each pending intent, interrupt a second time after the daemon records its choice.
+At the rename boundary, observe the published successor at the writer before cutting.
+On remount, require either that complete publication or the predecessor with the exact
+matching pending successor.
+The journal must remain untrimmed and recovery must publish the successor before replay.
+
+For the intent and commit-reply cases, interrupt a second time after the daemon records its choice.
 Check the selected token, reference, absolute cut, outbound base and hub delivery
 watermark as a unit and compare the unpruned journal across resolution.
 Require a count of one after recovery and after another ordinary restart.
@@ -38,10 +44,13 @@ Use the [two-vat workload](worker-effect-replay-vectors.md).
 Cut after writing the first full destination line before sync or acceptance.
 Check the queued batch and first sequence, and report whether the line survived remount.
 Compare accepted sequences and marker bytes with an uninterrupted control.
+The hub persists before sending the next frame, so the final accepted frame can
+remain at the tail of the saved queue.
+Require that any such entry match the last accepted bytes and sequence exactly.
 Require one increment and exactly the ordered markers `sync`, `job`, `nested` after
 recovery and after ordinary restart.
 
 The checkpoint cuts bracket the SQLite transaction.
-They cannot establish behavior inside a WAL sync, during a fold or before directory sync.
+They cannot establish behavior inside a WAL sync, during a fold or during the first publication.
 Report remaining boundaries in the [storage gap](../holes/worker-recovery-power-loss.md).
 These checks do not interrupt the host cache or a physical device.
