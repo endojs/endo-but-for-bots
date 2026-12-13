@@ -1,0 +1,195 @@
+{
+  "machine": "virt / virtio-blk-pci / cache=writeback / guest flushes enabled",
+  "host": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "qemu": "QEMU emulator version 11.1.2",
+  "accel": "hvf",
+  "sha256": {
+    "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
+    "system": "eed65bd1bff034069439ef41c6abed609ad432d13d128175d2658028bfdee7a2",
+    "worker": "5be328b73b11e259c378c4a925459a6801e1b836a42b5470949fe989117591d3",
+    "controller": "c36c0678bbba2b1a9ff889e90fbd97421d982c58036b5319f51612a037eb0d8a",
+    "oracle": "290737bcbd36a7d565965aff8bb7879ac0d2dbdbb4dc21ea83a6947b9fdcc884",
+    "init": "9e5223eebe87c95a129fb6bdeab060752299330896957f35c806cf0251641af5",
+    "daemon_fixture": "3e91c893e84eba01306c794e6f42d474ea9ad350ced3a8dcdff734467d6f8324",
+    "driver": "b6c53dccd5267b83d17c4d89d258fcbe844af53d5ccff617e1c53f37596fd9aa",
+    "boot": "56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82",
+    "peer": "8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd"
+  },
+  "boots": [
+    {
+      "action": "seed",
+      "termination": "unmounted"
+    },
+    {
+      "action": "checkpoint-intent",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "checkpoint-recovery",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "checkpoint-commit",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "checkpoint-recovery",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "promotion-rename",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "snapshot",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "effect-seed",
+      "termination": "unmounted"
+    },
+    {
+      "action": "effect-control",
+      "termination": "unmounted"
+    },
+    {
+      "action": "failed-destination-append",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "effect-recovery-sync",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "effect-read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "effect-read",
+      "termination": "unmounted"
+    }
+  ],
+  "checks": {
+    "checkpoint-intent": {
+      "phase": "checkpoint-intent",
+      "selected": "predecessor",
+      "checkpoint": {
+        "token": "f618798e0e26ebff91426db5e081d3fd",
+        "ref": "2b7457f5e1ed2b8b3cb2438957628bc6be87737b292c1c6a5d1777ce079465b2",
+        "cut": 2,
+        "outbound_base": 4,
+        "hub_delivery": 2
+      },
+      "hub_watermark": 6,
+      "unpruned_journal_sha256": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+      "recovered_counts": [
+        1,
+        1
+      ]
+    },
+    "checkpoint-commit": {
+      "phase": "checkpoint-commit",
+      "selected": "successor",
+      "checkpoint": {
+        "token": "6006b591340238ead4b9b0abf23c7f59",
+        "ref": "2b7457f5e1ed2b8b3cb2438957628bc6be87737b292c1c6a5d1777ce079465b2",
+        "cut": 4,
+        "outbound_base": 6,
+        "hub_delivery": 4
+      },
+      "hub_watermark": 6,
+      "unpruned_journal_sha256": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+      "recovered_counts": [
+        1,
+        1
+      ]
+    },
+    "promotion-rename": {
+      "phase": "promotion-rename",
+      "selected": "successor",
+      "checkpoint": {
+        "token": "18e19c67add349c451007413fd1d24c2",
+        "ref": "2b7457f5e1ed2b8b3cb2438957628bc6be87737b292c1c6a5d1777ce079465b2",
+        "cut": 4,
+        "outbound_base": 6,
+        "hub_delivery": 4
+      },
+      "hub_watermark": 6,
+      "unpruned_journal_sha256": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+      "recovered_counts": [
+        1,
+        1
+      ],
+      "promotion_survived": false
+    },
+    "snapshot": {
+      "phase": "snapshot",
+      "selected": "successor",
+      "checkpoint": {
+        "token": "b9b70f99148985de37617cc0fc577c06",
+        "ref": "2b7457f5e1ed2b8b3cb2438957628bc6be87737b292c1c6a5d1777ce079465b2",
+        "cut": 4,
+        "outbound_base": 6,
+        "hub_delivery": 4
+      },
+      "hub_watermark": 6,
+      "unpruned_journal_sha256": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+      "recovered_counts": [
+        1,
+        1
+      ]
+    },
+    "failed-destination-append": {
+      "phase": "failed-destination-append",
+      "first_line_survived": false,
+      "source_watermark": 7,
+      "destination_sequences": [
+        3,
+        4,
+        5
+      ],
+      "marker_indices": [
+        2,
+        3,
+        4
+      ],
+      "recovered_counts": [
+        1,
+        1
+      ]
+    }
+  },
+  "stack": "7.0.14-linuxkit v22.23.4 /dev/vda /state ext4 rw,relatime,data=ordered 0 0 write back"
+}

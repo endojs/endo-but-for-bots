@@ -90,8 +90,8 @@
       },
       "review": {
         "by": "coordinator",
-        "reason": "Checked coverage of returned sync errors, surviving journal tails and constructed SQLite images against the still-open daemon and device interruption cases.",
-        "at": "2026-12-13T05:11:41.033Z"
+        "reason": "Compared the VM remounts with the checkpoint and journal vectors. The guest lost the promotion rename and the unsynced destination line. The second recovery stop covered the header-only journal. Cuts inside SQLite, initial publication and physical device loss remain open.",
+        "at": "2026-12-13T05:50:45.765Z"
       }
     }
   }

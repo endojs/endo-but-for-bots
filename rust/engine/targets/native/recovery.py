@@ -100,6 +100,7 @@ def check():
                    "rust/engine/spec/registries/worker-journal-append-vectors.md",
                    "rust/engine/targets/native/measure_sparse_checkpoint.py",
                    "rust/engine/spec/registries/worker-storage-fault-vectors.md",
+                   "rust/engine/spec/registries/worker-virtual-power-vectors.md",
                    "rust/engine/spec/registries/worker-effect-replay-vectors.md",
                    "packages/thixotrope/ava.ironhorse.config.mjs"])
     binary = ROOT / "target/release" / crate

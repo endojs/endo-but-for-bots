@@ -102,6 +102,9 @@ function formatTrace(root: string, trace: TraceReport, req: Requirement): string
     const label = command.endsWith(' worker-check') ? 'integration check' : 'native impact';
     out.push(`  ${label}: ${command}`);
   }
+  if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/virtual_power.py')) {
+    out.push('  separate VM interruption test: see rust/engine/targets/native/virtual-power.md');
+  }
   out.push(
     `implementation (${trace.impl.length}):`,
     ...trace.impl.map(hit => `  ${formatHit(hit)}${hit.inCheck ? '  (in check/)' : ''}`),

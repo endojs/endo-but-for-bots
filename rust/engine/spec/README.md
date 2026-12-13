@@ -124,4 +124,7 @@ The hub may publish a batch before the next heap checkpoint.
 The [effect replay check](holes/worker-effect-replay.md) compares the original and
 replayed frames before the hub suppresses duplicates.
 The [storage fault vectors](registries/worker-storage-fault-vectors.md) distinguish
-returned errors, reconstructed heap images and physical power interruption.
+returned errors, reconstructed heap images, virtual machine loss and physical power loss.
+For a fresh guest without the old kernel's page cache, run the
+[virtual interruption test](../targets/native/virtual-power.md) separately.
+`worker-check` verifies the mapped test anchors but does not launch QEMU.
