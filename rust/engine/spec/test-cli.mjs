@@ -336,7 +336,10 @@ test('passive service measurements trace to worker activity and back', () => {
   equal(result.status, 0, result.stderr);
   match(result.stdout, /passive service windows: .*device-writes\.md#passive-comparison-on-the-target-service/);
   match(result.stdout, /heap size and elapsed time: .*device-writes\.md#heap-size-and-elapsed-time/);
-  for (const name of ['const readStatusWithHeapBytes =', 'def size_linked_timings(',
+  match(result.stdout, /control socket writes: .*device-writes\.md#control-socket-writes/);
+  for (const name of ['const facet = await E(spec.admin).connect();',
+    'def verify_status_writes(', 'evidence/status-writes.json', 'const withStatusClient =',
+    'evidence/service-size-shared.json', 'const readStatusWithHeapBytes =', 'def size_linked_timings(',
     'def verify_sizes(', 'evidence/service-size.json', 'const images = resolvePath(',
     'const startPhase = snapshotRef === null', 'isPending: () =>', 'pending: entry.transport.isPending() || journal?.pending === true,',
     'const readIdentity =', 'def classify_workers(', 'class ServiceWindowTest(',
@@ -346,7 +349,9 @@ test('passive service measurements trace to worker activity and back', () => {
   for (const path of ['packages/thixotrope/scripts/sample-ironhorse-service.mjs',
     'rust/engine/targets/native/service_window.py',
     'rust/engine/targets/native/service_sizes.py',
-    'rust/engine/targets/native/evidence/service-size.json']) {
+    'rust/engine/targets/native/evidence/service-size.json',
+    'rust/engine/targets/native/evidence/status-writes.json',
+    'packages/thixotrope/resources/control/ephemeral.js']) {
     const reverse = run('trace', path);
     equal(reverse.status, 0, reverse.stderr);
     ok(reverse.stdout.includes(id));

@@ -339,7 +339,8 @@ Do not apply a speed threshold or compare durations measured by different wrappe
 ## Passive service windows
 
 For IH-RECOVERY-IDLE-1, measure an already running Linux supervisor from outside
-its service cgroup using the local status command.
+its service cgroup using the same local status request as the CLI.
+Use one [connection per window](worker-status-write-vectors.md#connection-lifetime-in-the-passive-sampler).
 Read cached status, kernel accounting and optional published file metadata.
 Do not send guest requests, initiate a checkpoint, flush the filesystem, or open
 individual heaps to take the sample.

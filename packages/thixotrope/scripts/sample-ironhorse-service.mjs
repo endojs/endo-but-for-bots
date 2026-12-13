@@ -1,5 +1,4 @@
 // @ts-check
-import { execFile } from 'node:child_process';
 import {
   lstat,
   readFile,
@@ -10,15 +9,17 @@ import {
 } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
+import { clearTimeout, setTimeout } from 'node:timers';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { isDeepStrictEqual, promisify } from 'node:util';
+import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
-const run = promisify(execFile);
+/** @import { connectLocalControl } from '../src/control/local-control.js' */
+/** @import { SocketConnection } from '../src/platform/sockets.js' */
 /** @param {string} path */
 const readText = path => readFile(path, 'utf8');
 const cgroupMount = '/sys/fs/cgroup';
-const thix = fileURLToPath(new URL('../bin/thix.js', import.meta.url));
+const statusTimeoutMs = 30_000;
 const nsPerMs = 1_000_000n;
 
 /** @param {unknown} value */
@@ -305,18 +306,104 @@ const projectStatus = (value, heapSizes) => {
   return { workers, timings };
 };
 
-/** @param {string} state */
-const readStatus = async state => {
-  const { stdout } = await run(process.execPath, [thix, 'status', state], {
-    maxBuffer: 64 * 1024 * 1024,
-    timeout: 30_000,
-  }).catch(() => {
-    throw Error('Local thix status command failed');
+// The guest benchmark imports the projection helpers without starting SES or
+// loading the host control client.
+const loadStatusControl = async () => {
+  await import('@endo/init');
+  const [{ connectLocalControl: connect }, { makeNodePowers }] =
+    await Promise.all([
+      import('../src/control/local-control.js'),
+      import('../src/platform/node/powers.js'),
+    ]);
+  const { sockets, random } = makeNodePowers();
+  return { connect, sockets, random };
+};
+
+/**
+ * @template T
+ * @param {() => Promise<T>} operation
+ * @param {number} timeoutMs
+ * @returns {Promise<T>}
+ */
+const withStatusTimeout = async (operation, timeoutMs) => {
+  const error = Error('Local thix status command failed');
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  /** @type {Promise<never>} */
+  const expired = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(error), timeoutMs);
   });
   try {
-    return JSON.parse(stdout);
+    return await Promise.race([operation(), expired]);
   } catch {
-    throw Error('Invalid local thix status response');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/**
+ * @typedef {Pick<Awaited<ReturnType<typeof connectLocalControl>>, 'call' | 'close'>} StatusClient
+ * @typedef {Awaited<ReturnType<typeof loadStatusControl>>} StatusControl
+ */
+
+/**
+ * @template T
+ * @param {string} state
+ * @param {(read: () => Promise<unknown>) => Promise<T>} use
+ * @param {() => Promise<Pick<StatusControl, 'sockets' | 'random'> & {
+ *   connect: (...args: Parameters<typeof connectLocalControl>) => Promise<StatusClient>
+ * }>} [load]
+ * @param {number} [timeoutMs]
+ * @returns {Promise<T>}
+ */
+const withStatusClient = async (
+  state,
+  use,
+  load = loadStatusControl,
+  timeoutMs = statusTimeoutMs,
+) => {
+  /** @type {SocketConnection | undefined} */
+  let socket;
+  /** @type {StatusClient | undefined} */
+  let client;
+  try {
+    const { connect, sockets, random } = await withStatusTimeout(
+      load,
+      timeoutMs,
+    );
+    const active = await withStatusTimeout(
+      () =>
+        connect(
+          {
+            random,
+            sockets: {
+              ...sockets,
+              connectPath: path => {
+                socket = sockets.connectPath(path);
+                return socket;
+              },
+            },
+          },
+          join(state, 'control.sock'),
+        ),
+      timeoutMs,
+    );
+    client = active;
+    return await use(() =>
+      withStatusTimeout(() => active.call('status'), timeoutMs),
+    );
+  } finally {
+    await withStatusTimeout(async () => {
+      try {
+        client?.close();
+      } finally {
+        // Bootstrap can stall before connectLocalControl returns a client.
+        // Drop the local socket even when client cleanup fails.
+        await socket?.reader.return(undefined);
+        await socket?.closed;
+      }
+    }, timeoutMs);
   }
 };
 
@@ -401,13 +488,13 @@ const readHeapBytes = async (path, inspect) => {
 /**
  * @param {string} state
  * @param {'before' | 'after'} endpoint
- * @param {(state: string) => Promise<unknown>} [read]
+ * @param {(state: string) => Promise<unknown>} read
  * @param {Parameters<typeof readHeapBytes>[1]} [inspect]
  */
 const readStatusWithHeapBytes = async (
   state,
   endpoint,
-  read = readStatus,
+  read,
   inspect = inspectHeapFile,
 ) => {
   // Keep the optional filesystem observations outside the status window.
@@ -459,31 +546,37 @@ const sample = async (state, pid, revisionFile, durationMs) => {
     const monotonicNs = process.hrtime.bigint().toString();
     return { serviceBytes, sectors, at: new Date().toISOString(), monotonicNs };
   };
-  // Status brackets the sequential kernel samples so its counts cover the window.
-  const beforeStatus = await readStatusWithHeapBytes(state, 'before');
-  await verifyIdentity();
-  const before = { identity, status: beforeStatus, ...(await readCounters()) };
-  await verifyIdentity();
+  return withStatusClient(state, async read => {
+    // Status brackets the sequential kernel samples so its counts cover the window.
+    const beforeStatus = await readStatusWithHeapBytes(state, 'before', read);
+    await verifyIdentity();
+    const before = {
+      identity,
+      status: beforeStatus,
+      ...(await readCounters()),
+    };
+    await verifyIdentity();
 
-  const deadline = BigInt(before.monotonicNs) + BigInt(durationMs) * nsPerMs;
-  for (
-    let remaining = deadline - process.hrtime.bigint();
-    remaining > 0n;
-    remaining = deadline - process.hrtime.bigint()
-  ) {
-    await delay(Number((remaining + nsPerMs - 1n) / nsPerMs));
-  }
+    const deadline = BigInt(before.monotonicNs) + BigInt(durationMs) * nsPerMs;
+    for (
+      let remaining = deadline - process.hrtime.bigint();
+      remaining > 0n;
+      remaining = deadline - process.hrtime.bigint()
+    ) {
+      await delay(Number((remaining + nsPerMs - 1n) / nsPerMs));
+    }
 
-  await verifyIdentity();
-  const afterCounters = await readCounters();
-  await verifyIdentity();
-  const after = {
-    identity,
-    status: await readStatusWithHeapBytes(state, 'after'),
-    ...afterCounters,
-  };
-  await verifyIdentity();
-  return { durationMs, before, after };
+    await verifyIdentity();
+    const afterCounters = await readCounters();
+    await verifyIdentity();
+    const after = {
+      identity,
+      status: await readStatusWithHeapBytes(state, 'after', read),
+      ...afterCounters,
+    };
+    await verifyIdentity();
+    return { durationMs, before, after };
+  });
 };
 
 /** @param {string[]} args */
@@ -538,4 +631,5 @@ export default Object.freeze({
   parseProcess,
   projectStatus,
   readStatusWithHeapBytes,
+  withStatusClient,
 });

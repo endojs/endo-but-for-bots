@@ -131,7 +131,7 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   An [empty file control](targets/native/device-writes.md#empty-file-control)
   reproduced that cost without SQLite in all ten samples.
 - [x] Separate [daemon inspection, answer releases and guest reads](targets/native/device-writes.md#daemon-and-hub).
-  Five status inspections caused no worker starts, deliveries or disk writes.
+  Five direct daemon inspections caused no worker starts, deliveries or disk writes.
   Two answer releases woke sleeping workers without new application requests.
   Five reads on already awake workers caused 25 deliveries and 4,362,240 guest disk
   bytes without a worker start or checkpoint.
@@ -214,6 +214,11 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   for a single worker in a Linux guest.
   The new request arrived during replay after restore and was delivered once.
   Four other workers stayed asleep through the measurement.
+- [x] Separate [control socket writes](targets/native/device-writes.md#control-socket-writes)
+  from cached daemon reads.
+  Reuse a single connection for the four status requests in each measurement.
+  Across eight requests the guest wrote about 6 MB less in each of two runs.
+  The hub and endpoint still persist routing changes on this path.
 - [ ] Measure restore and sleep by published heap size on the target service.
   Separate journal replay from restore and distinguish clean sleep from sleep
   with a final snapshot.
@@ -305,8 +310,9 @@ The [inventory edit](targets/native/device-writes.md#array-rows-across-a-workspa
 also stayed below the reserve band.
 Require evidence of significant movement on a larger application before changing
 the layout.
-Check the cost of supervisor status requests separately from the direct daemon
-inspection, since the guest recorded substantial writes between quiet samples.
+Keep observer traffic separate when measuring the target service.
+Connection reuse reduced control overhead on the local filesystem store.
+Measure the deployed store independently before drawing conclusions about its writes.
 Keep WAL in production.
 The [private checkpoint experiment](targets/native/device-writes.md#first-publication-with-the-release-worker)
 reduced writes in a guest but added syncs and did not improve aggregate snapshot time.

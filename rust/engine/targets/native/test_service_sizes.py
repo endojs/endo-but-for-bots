@@ -37,6 +37,28 @@ class ServiceSizesTest(unittest.TestCase):
                        for side in ("before", "after")]
             self.assertEqual(paired["milliseconds"], elapsed[1] - elapsed[0])
 
+    def test_shared_connection_capture(self):
+        path = Path(__file__).with_name("evidence") / "service-size-shared.json"
+        shared = json.loads(path.read_text())
+        self.assertNotIn("invalid", shared)
+        for key in ("suite", "boots", "stack", "machine", "accel", "host", "qemu"):
+            self.assertEqual(shared[key], self.report[key], key)
+        # The second controller and guest init also contain the new status
+        # workload. The service, release worker and comparison are identical.
+        expected = self.report["sha256"]
+        self.assertEqual(expected.keys(), shared["sha256"].keys())
+        for key, value in shared["sha256"].items():
+            self.assertRegex(value, r"^[0-9a-f]{64}$")
+            if key not in ("system", "controller", "init", "sampler"):
+                self.assertEqual(value, expected[key], key)
+        self.assertNotEqual(shared["sha256"]["sampler"], expected["sampler"])
+        checks = verify_sizes(shared["observations"])
+        self.assertEqual(shared["checks"], checks)
+        for group in ("windows", "gaps"):
+            for old, new in zip(self.report["checks"][group], checks[group], strict=True):
+                self.assertEqual(old["activity"], new["activity"])
+                self.assertEqual(old["attempts"], new["attempts"])
+
     def test_reject_misattributed_live_delivery(self):
         for i, edge in [(1, "after"), (2, "before"), (2, "after"), (3, "before"), (3, "after")]:
             counters = self.row(i, edge)["timings"]
