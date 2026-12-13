@@ -1,6 +1,6 @@
 // @ts-check
 
-import { deepEqual, equal, match, ok } from 'node:assert/strict';
+import { deepEqual, equal, match, ok, throws } from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   cpSync,
@@ -16,6 +16,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
+import { readReviews, reviewState } from '../.specgraph/workflow/tools/reviews.ts';
+import { loadSpec } from '../.specgraph/workflow/tools/specgraph.ts';
+
+/** @import { Link } from '../.specgraph/workflow/tools/reviews.ts' */
+
 const spec = import.meta.dirname;
 const engine = join(spec, '..');
 const repo = join(engine, '../..');
@@ -23,6 +28,8 @@ const cli = join(spec, 'specgraph');
 const heap = 'IH-RECOVERY-HEAP-1';
 const inventory = 'IH-RECOVERY-INVENTORY-1';
 const nativeCheckpoint = 'IH-NATIVE-CHECKPOINT-1';
+const nativeRollback = 'IH-NATIVE-ROLLBACK-1';
+const crashConsistency = 'worker-crash-consistency';
 const worker = 'rust/thixotrope-ironhorse-worker/src/main.rs';
 const vm = 'rust/engine/ironhorse-snapshot/src/machine.rs';
 const vmValue = 'rust/engine/ironhorse-vm/src/value.rs';
@@ -34,7 +41,7 @@ const deliveryTest = 'packages/thixotrope/test/ironhorse/delivery.js';
 const boot = 'packages/thixotrope/dist-ironhorse/boot.js';
 const workerPeerBundle = 'packages/thixotrope/dist-ironhorse/worker-peer.js';
 
-/** @typedef {{ file: string; line: number; name: string; origin: string }} TraceHit */
+/** @typedef {{ file: string; line: number; name: string; origin: string; ids?: string[] }} TraceHit */
 
 /** @param {string[]} args */
 function run(...args) {
@@ -55,6 +62,99 @@ function anchored(hits, file) {
   const line = readFileSync(join(repo, file), 'utf8').split('\n')[hit.line - 1];
   ok(line?.includes(hit.name), `${file}:${hit.line} should contain ${hit.name}`);
 }
+
+/**
+ * @param {string} root
+ */
+function assertRecoveryReviews(root) {
+  const graph = loadSpec(root);
+  deepEqual(graph.errors, [], 'SpecGraph must parse before checking recovery reviews');
+  const recipe = JSON.parse(readFileSync(
+    join(root, 'targets/native/recipes/worker-recovery.json'), 'utf8',
+  ));
+  const recoveryNode = 'worker-checkpoint-recovery';
+  const policyNode = 'checkpoint-policy';
+  equal(recipe.node, recoveryNode);
+  /** @type {Set<string>} */
+  const requirements = new Set();
+  for (const [node, mappings] of [
+    [recoveryNode, recipe.requirements],
+    [policyNode, recipe.callers],
+  ]) {
+    ok(graph.nodes.has(node), `missing SpecGraph node ${node}`);
+    const ids = [...graph.requirements.values()]
+      .filter(requirement => requirement.owner === node)
+      .map(requirement => requirement.id)
+      .sort();
+    ok(ids.length > 0, `${node} declares no requirements`);
+    deepEqual(Object.keys(mappings).sort(), ids, `${node} recovery recipe inventory`);
+    for (const id of ids) requirements.add(id);
+  }
+
+  const reviews = readReviews(root);
+  if ('error' in reviews) throw new Error(reviews.error);
+  const state = reviewState(graph, reviews);
+  const targets = new Set([...requirements, recoveryNode, policyNode]);
+  const nativeTargets = [nativeCheckpoint, nativeRollback];
+  /** @param {Link} link */
+  const isNativeCrashLink = link =>
+    link.kind === 'decision' && link.record === crashConsistency &&
+    link.field === 'affects' && nativeTargets.includes(link.target);
+  const nativeLinks = state.links.filter(isNativeCrashLink);
+  const standing = new Set(state.links.map(link => link.target));
+  const problems = [...requirements]
+    .filter(id => !standing.has(id))
+    .map(id => `${id} has no standing decision, upstream or hole link`);
+  for (const id of nativeTargets) {
+    if (!nativeLinks.some(link => link.target === id)) {
+      problems.push(`${crashConsistency} needs a standing affects link to ${id}`);
+    }
+  }
+  for (const link of state.suspect) {
+    if (targets.has(link.target) || isNativeCrashLink(link)) {
+      problems.push(`${link.record} has a stale review of ${link.target}`);
+    }
+  }
+  for (const link of state.links) {
+    if (!targets.has(link.target) && !isNativeCrashLink(link)) continue;
+    const entry = reviews.records[link.record];
+    const baselineAt = entry?.baseline ? Date.parse(entry.baseline.at) : -Infinity;
+    if (
+      !entry?.review || !Object.hasOwn(entry.links, link.target) ||
+      !(Date.parse(entry.review.at) > baselineAt)
+    ) {
+      problems.push(`${link.record} needs an explicit review of ${link.target}`);
+    }
+  }
+  ok(
+    problems.length === 0,
+    `Review the worker recovery links and use specgraph review <record-id>:\n${problems.join('\n')}`,
+  );
+}
+
+test('worker recovery, checkpoint policy and native crash links have current reviews', () => {
+  assertRecoveryReviews(engine);
+});
+
+test('editing a recovery requirement invalidates its existing reviews', t => {
+  const root = mkdtempSync(join(tmpdir(), 'ironhorse-recovery-review-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  cpSync(spec, join(root, 'spec'), { recursive: true });
+  symlinkSync(join(engine, 'targets'), join(root, 'targets'), 'dir');
+  assertRecoveryReviews(root);
+  const node = join(root, 'spec/nodes/worker-checkpoint-recovery.md');
+  const original = readFileSync(node, 'utf8');
+  const edited = original.replace(
+    /^- \*\*IH-RECOVERY-CUT-1\*\*[^\r\n]*/m,
+    '$& [changed requirement]',
+  );
+  ok(edited !== original, 'the mutation must change the requirement');
+  writeFileSync(node, edited);
+  throws(
+    () => assertRecoveryReviews(root),
+    /worker-crash-consistency has a stale review of IH-RECOVERY-CUT-1/,
+  );
+});
 
 test('status separates generated-unit work from existing-source checks', () => {
   const text = run('status');
@@ -609,6 +709,75 @@ test('native checkpoint impact resolves owned implementation and test annotation
     const checks = unit.tests.filter(hit => hit.file === file);
     deepEqual(checks.map(hit => hit.name), names);
     for (const check of checks) anchored([check], check.file);
+  }
+});
+
+test('worker crash-consistency impact connects checkpoint handoffs to their witnesses', () => {
+  const result = run('impact', crashConsistency, '--json');
+  equal(result.status, 0, result.stderr);
+  /** @type {{
+   *   inputs: { arg: string; kind: string }[];
+   *   units: { id: string; code: TraceHit[]; tests: TraceHit[] }[];
+   * }} */
+  const report = JSON.parse(result.stdout);
+  equal(report.inputs.find(input => input.arg === crashConsistency)?.kind, 'decision');
+
+  const host = 'packages/thixotrope/src/';
+  const native = 'rust/engine/targets/native/';
+  const transport = host + 'core/durable-worker-transport.js';
+  const store = host + 'store/store-fs.js';
+  const witnesses = {
+    'native-checkpoint-primitives': {
+      code: [[nativeCheckpoint, sqlite, `req: ${nativeCheckpoint}`]],
+      tests: [[nativeRollback, 'rust/endo/ironhorse-store-sqlite/tests/native_delivery_checkpoint.rs',
+        'failed_delivery_requires_checkpoint_restore']],
+    },
+    'checkpoint-policy': {
+      code: [
+        ['IH-POLICY-BOOT-1', worker, 'Event::Boot,'],
+        ['IH-POLICY-REQUEST-1', worker, 'let event = Event::Checkpoint {'],
+        ['IH-POLICY-STOP-1', worker, 'Event::Close,'],
+      ],
+      tests: [['IH-POLICY-BOOT-1', workerTest,
+        'fn supervised_bootstrap_is_durable_only_after_an_explicit_checkpoint(']],
+    },
+    'worker-checkpoint-recovery': {
+      code: [
+        ['IH-RECOVERY-BOOT-1', worker, 'fn supervise_lock('],
+        ['IH-RECOVERY-RESYNC-1', worker, 'SqliteHeapStore::open_with_wal_fence('],
+        [heap, sqlite, 'fn commit_verified('],
+        ['IH-RECOVERY-INPUT-1', store, 'appendJournal: entry =>'],
+        ['IH-RECOVERY-CUT-1', transport, 'store.setMeta({ ...store.getMeta(), pendingSnapshot: prepared });'],
+        ['IH-RECOVERY-STORAGE-1', transport, 'publishSnapshot(snapshot, base, hubDelivery);'],
+        ['IH-RECOVERY-REPLAY-1', store, 'truncateJournal: upTo =>'],
+        ['IH-RECOVERY-REPLAY-1', transport, 'const entries = store.readJournal(cut);'],
+        ['IH-RECOVERY-EFFECT-1', transport, 'sequenceNumber: outboundBase + seenOutbound,'],
+        ['IH-RECOVERY-EFFECT-1', host + 'net/hub.js', 'deliverBatch: frames =>'],
+      ],
+      tests: [
+        ['IH-RECOVERY-REPLAY-1', workerTest,
+          'fn lost_torn_and_complete_successor_wal_select_the_matching_checkpoint('],
+        ['IH-RECOVERY-EFFECT-1', 'packages/thixotrope/test/ironhorse/reliability.js',
+          'multi-frame worker effects replay across SIGKILL boundaries'],
+        ['IH-RECOVERY-STORAGE-1', native + 'test_first_publication.py',
+          'def test_journal_transition_interruptions('],
+        ['IH-RECOVERY-FOLD-1', native + 'virtual_power.py',
+          'observations["interrupted"] = start(PARTIAL_FOLD)'],
+        ['IH-RECOVERY-FOLD-1', native + 'test_writeback_evidence.py', 'def test_recorded_partial_fold('],
+      ],
+    },
+  };
+  for (const [unitId, groups] of Object.entries(witnesses)) {
+    const unit = report.units.find(entry => entry.id === unitId);
+    ok(unit, unitId);
+    for (const group of /** @type {const} */ (['code', 'tests'])) {
+      for (const [id, file, name] of groups[group]) {
+        const hit = unit[group].find(entry =>
+          entry.file === file && entry.name === name && entry.ids?.includes(id));
+        ok(hit, `${unitId} needs a ${id} ${group} anchor in ${file} for ${name}`);
+        anchored([hit], file);
+      }
+    }
   }
 });
 

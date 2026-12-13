@@ -360,6 +360,28 @@ The [checker](power_oracle.py) verifies the trace against the expected phase,
 then checks recovery from the original disk on a fresh guest.
 The ordinary worker and the probe must never alternate on one state disk.
 
+## Repeat after checking the WAL name on reopen
+
+The December 13 rerun exercised the [early directory check](../../spec/registries/worker-storage-fault-vectors.md#wal-creation-on-reopen)
+with the same LinuxKit ext4 configuration described below.
+The ordinary release worker had SHA-256
+`fd228c3b55c81d3ddc0b44064611afc69badf26ca1dd13de20f20bb00271db47`.
+The SQLite test worker had SHA-256
+`ca8ce7e52175b285f89e252840b91e9384006e8b55446ccc47c5ae7458f6ba59`.
+The archived reports linked below describe the earlier runs.
+Rebuild both workers and rerun these suites for a new binary or boot bundle.
+
+| Suite | Boots | Abrupt stops | Observed recovery |
+| --- | ---: | ---: | --- |
+| `ordinary` | 25 | 9 | The lost initial rename needed six inputs, the prepared intent needed two, and the committed heap needed none. |
+| `sqlite` | 17 | 6 | Before WAL sync the old cut needed two inputs. After sync and during the published fold the new cut needed none. |
+| `flush` | 9 | 4 | The interrupted wait selected the predecessor. The released control selected the successor. |
+| `partial-fold` | 4 | 1 | The mixed page and intact WAL recovered the published cut of six without replay. |
+
+Each counter check returned one on two successive reads after interruption.
+The final restart replayed no inputs.
+The host retained power during every trial.
+
 ## December 13, 2026 observations
 
 The [ordinary release](evidence/virtual-power.json) ran 25 boots with nine abrupt stops.

@@ -15,6 +15,10 @@ callers and tests across both projects, then verify the change against that requ
 Start with the [recovery path](spec/README.md#trace-the-crash-recovery-path).
 Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
 
+- [x] Make [crash consistency](spec/decisions/worker-crash-consistency.md) traceable
+  across the journal, hub, worker, SQLite store and checkpoint policy.
+  Run `specgraph impact worker-crash-consistency` and review every affected handoff.
+  The CLI tests check the implementation and test links and reject stale recovery reviews.
 - [x] Start [impact analysis from a changed document](spec/README.md#start-from-a-changed-document).
   Follow all vector registries to their requirements and mapped code and tests.
   Check their declarations and the links from requirements with `specgraph doctor`.
@@ -47,6 +51,10 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   A surviving WAL and its directory must be synced before the consumer can trim.
   Trace the [startup check](spec/registries/worker-storage-fault-vectors.md#writer-exit-before-wal-sync)
   with `impact IH-RECOVERY-RESYNC-1`.
+- [x] Establish the [WAL name on supervised reopen](spec/registries/worker-storage-fault-vectors.md#wal-creation-on-reopen)
+  before startup writes or folding can damage the published predecessor.
+  Inject both sync failures and compare the surviving files after cleanup.
+  A new worker is required for this guarantee.
 - [x] Limit supervised reads of a large retained buffer across wake, idle sleep,
   first delivery, sparse update, checkpoint and reopen.
   [SQLite read requests](../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md#demand-reads-on-supervised-wake)
@@ -243,12 +251,26 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   Reuse a single connection for the four status requests in each measurement.
   Across eight requests the guest wrote about 6 MB less in each of two runs.
   The hub and endpoint still persist routing changes on this path.
+- [x] Check the [Tokyo protocol measurements](../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md#tokyo-checkpoint-protocol-measurements)
+  at `1b7d43d89` against the eight archived rows.
+  At 100 MiB the scalar control copied 1,058,119,680 logical bytes across five cycles.
+  The incremental path made no heap copies or whole-file hashes.
+  These samples predate the new WAL directory check.
+- [ ] Repeat on representative session heaps and exercise interruption under load.
+  Pin the executable and both boot bundles for each vat across restart.
+  Changing the runtime for existing state needs a separate compatibility plan.
+- [ ] Measure inbound bytes through the installed SES hardener and peer at several sizes.
+  Separate cold boot, message transfer, application initialization and warm deliveries.
+  Check the [measurement protocol](spec/decisions/worker-measurements.md) before attributing
+  a different runtime's per-byte cost to this branch.
 - [ ] Measure restore and sleep by published heap size on the target service.
   Separate journal replay from restore and distinguish clean sleep from sleep
   with a final snapshot.
 - [ ] Compare target-service writes during confirmed quiet intervals and during
   sleep with a final snapshot, using the same devices and daemon generation.
   Identify which files account for the writes before changing storage policy.
+  The reported 47–212 kB/s window included a final 57 MB snapshot and a 10.5 MB
+  hub compaction, so it cannot establish the cost of a settled idle daemon.
 
 The December 13 tower report motivates whole-heap copy removal (item 1) and reducing
 boot and wake work (part of item 6).

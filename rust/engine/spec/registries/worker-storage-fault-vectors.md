@@ -187,7 +187,7 @@ second interruption after promotion cannot lose the only copy of the consumed in
 Independently refuse the WAL sync and its parent directory sync during recovery.
 Neither failure may reach the ready reply.
 Check that a successful recovery synchronizes the file before the directory and
-that an empty or absent WAL makes no extra sync calls.
+that a previously absent or empty WAL requires only the directory sync after open.
 Repeat the transport recovery and compare the journal cut, frames and guest state.
 This models loss of a writer while the kernel stays up.
 It cannot demonstrate which writes a device retains across power loss.
@@ -279,24 +279,33 @@ The [virtual power vectors](worker-virtual-power-vectors.md) cover checkpoint
 selection, a promotion rename and the destination journal on a fresh guest.
 Track the remaining cuts in the [storage gap](../holes/worker-recovery-power-loss.md).
 
-## First live commit after reopening
+## WAL creation on reopen
 
-A closed heap can reopen without a WAL.
-The first live commit can therefore create a directory entry essential to recovery.
-The pinned SQLite Unix VFS can return success from file sync even when its attempt
-to sync the directory failed.
-The consumer must check the stable directory sync after that first commit reply,
-before accepting the result for promotion.
-A missing WAL at startup does not waive the check.
-Reuse that check only for the same open connection while the WAL name remains in place.
-First publication closes the private database and separately syncs its destination.
+A closed, published database can have no WAL.
+When SQLite opens a new one, even a successful FULL sync on the file does not
+report every directory sync failure in the pinned Unix VFS.
+The WAL must remain discoverable if the main file is only partly updated.
+A transaction exceeding the automatic checkpoint threshold can start that update
+before the worker replies.
+The directory check therefore belongs in the native open sequence.
 
-Use the ordinary worker, an already published predecessor and another input
-after the requested cut.
-Refuse the directory sync after a live checkpoint reply.
-Verify that the worker is abandoned, both recovery records remain, no input
-was trimmed and a fresh worker selects the matching token before replay.
-Compare the guest result and outbound numbering through a second restart.
-Also check that an unchanged wake and sleep never needs the live publication sync.
-A process test cannot establish that an unsynced WAL name survives power loss.
-Exercise both token choices in the [recovery table](worker-recovery-vectors.md).
+1. Disable automatic folds and folds on close before any database read.
+   Take the exclusive lock, open the WAL and verify it is a regular file.
+   Do this before any schema write, including repair of derived indexes.
+2. With a closed predecessor and no sidecar, require a directory sync after
+   creation of the empty WAL, even if this wake will do no work.
+   Refuse the sync and require startup failure without a ready reply.
+3. With a surviving committed WAL, capture both files before opening.
+   Check WAL sync followed by directory sync.
+   Refuse each sync separately, allow normal error cleanup, and compare both
+   files byte for byte before the next open.
+   No failure may cause a close-time fold, unlink the surviving WAL or permit
+   the consumer to promote a proposal or trim input.
+4. On success restore ordinary close behavior and automatic checkpointing.
+   Reopen the surviving transaction and verify its token and contents.
+   Reuse the directory check only while this connection retains the same WAL name.
+   Keep the separate first-publication close, file sync, rename and directory sync.
+
+A returned-error check cannot establish what the physical device retained.
+Repeat the [fold tests](worker-virtual-power-vectors.md#fold-after-journal-trimming)
+on the target storage stack before claiming device-level coverage.
