@@ -160,7 +160,9 @@
         "packages/thixotrope/test/ironhorse/storage-faults.js": "native SQLite first close fold sync error retains the unpublished journal",
         "rust/engine/targets/native/test_worker_io.py": "def verify_wal_write_failure(binary, directory):",
         "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/build.py": "def main():",
-        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int sync_probe("
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int sync_probe(",
+        "packages/thixotrope/test/ironhorse/reliability.js": "await verifyInterruption('failed-destination-append');",
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('failed-destination-append')"
       }
     },
     "IH-RECOVERY-RESYNC-1": {
