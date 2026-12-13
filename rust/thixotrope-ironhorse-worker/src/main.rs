@@ -3,14 +3,16 @@
 
 use ironhorse_snapshot::{
     machine::{begin_store_session, checkpoint_to_store, resume_from_store, StoreSession},
-    store::migrate_store,
+    store::{migrate_store, mint_token, CommitToken, CommitTokenSource, RandomTokens, StoreError},
     Signature,
 };
 use ironhorse_store_sqlite::SqliteHeapStore;
 use ironhorse_vm::{parse_symbols, CompiledSource, Interp, SourceCompileError, SourceCompiler};
 use serde_json::{json, Value};
 use std::{
-    io::{self, BufRead, Write},
+    fs::{File, OpenOptions},
+    io::{self, BufRead, Read, Write},
+    path::Path,
     rc::Rc,
 };
 
@@ -312,7 +314,7 @@ fn supervise_lock(state: &str) -> Result<(), String> {
         }
     };
     // Cleanup is requested only AFTER the host validates persistent compatibility.
-    eprintln!("{{\"op\":\"locked\"}}");
+    eprintln!("{}", json!({"op":"locked", "incremental":true}));
     io::stderr().flush().map_err(|e| e.to_string())?;
     let mut input = io::stdin().lock();
     let mut command = String::new();
@@ -364,11 +366,19 @@ fn reply(stdout: &mut impl Write, message: Value) -> Result<(), String> {
     stdout.flush().map_err(|e| e.to_string())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HeapMode {
+    Standalone,
+    Create,
+    Resume,
+}
+
 struct WorkerLimits {
     crank_budget: u64,
     bootstrap_budget: u64,
     slot_ceiling: u32,
     chunk_ceiling: u32,
+    heap_mode: HeapMode,
 }
 
 impl WorkerLimits {
@@ -381,6 +391,12 @@ impl WorkerLimits {
                 .map_err(|_| "slotCeiling exceeds the u32 address space")?,
             chunk_ceiling: u32::try_from(positive_integer(&value["chunkCeiling"], "chunkCeiling")?)
                 .map_err(|_| "chunkCeiling exceeds the u32 address space")?,
+            heap_mode: match value.get("heapMode") {
+                None => HeapMode::Standalone,
+                Some(Value::String(mode)) if mode == "create" => HeapMode::Create,
+                Some(Value::String(mode)) if mode == "resume" => HeapMode::Resume,
+                _ => return Err("heapMode must be create or resume".into()),
+            },
         })
     }
 
@@ -395,19 +411,60 @@ impl WorkerLimits {
     }
 }
 
-/// Open the worker's heap. A new heap starts a session on a fresh machine;
-/// an existing one is first upgraded in place to the current store schema,
-/// as the daemon's opener does, since resume refuses an older schema. The
-/// thixotrope host never hands a rebuilt worker an older heap (its runtime
-/// profile covers the worker binary's hash, so the signature gate refuses
-/// such a heap here as it would at resume); the upgrade serves a worker run
-/// directly under an unchanged profile.
+/// SQLite may ignore trailing bytes that do not make a full database page.
+/// Check the fixed-size header of a self-contained heap. With a WAL, SQLite
+/// must be allowed to recover an interrupted write to the main file.
+fn check_heap_file(path: &str) -> Result<(), String> {
+    let metadata = std::fs::metadata(path).map_err(|e| format!("stat heap: {e}"))?;
+    if !metadata.is_file() || metadata.len() == 0 {
+        return Err("published heap is not a nonempty regular file".into());
+    }
+    match std::fs::metadata(format!("{path}-wal")) {
+        Ok(wal) if wal.len() > 0 => return Ok(()),
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("stat heap WAL: {e}")),
+    }
+    let mut file = File::open(path).map_err(|e| format!("open heap: {e}"))?;
+    let mut header = [0; 18];
+    file.read_exact(&mut header)
+        .map_err(|e| format!("read heap header: {e}"))?;
+    if &header[..16] != b"SQLite format 3\0" {
+        return Err("published heap is not a SQLite database".into());
+    }
+    let page_size = match u16::from_be_bytes([header[16], header[17]]) {
+        1 => 65536,
+        size => u64::from(size),
+    };
+    if page_size < 512 || !page_size.is_power_of_two() || !metadata.len().is_multiple_of(page_size)
+    {
+        return Err("published heap has invalid SQLite page geometry".into());
+    }
+    Ok(())
+}
+
+/// Incremental mode creates only a fresh private incarnation or opens an
+/// existing published heap. Standalone users can also resume older schemas.
 fn open_heap(
     path: &str,
     signature: &Signature,
     limits: &WorkerLimits,
 ) -> Result<(SqliteHeapStore, StoreSession, bool), String> {
-    let fresh = !std::path::Path::new(path).exists();
+    let fresh = match limits.heap_mode {
+        HeapMode::Standalone => !Path::new(path).exists(),
+        HeapMode::Create => {
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+                .map_err(|e| format!("create heap: {e}"))?;
+            true
+        }
+        HeapMode::Resume => {
+            check_heap_file(path)?;
+            false
+        }
+    };
     let mut store = SqliteHeapStore::open(path).map_err(|e| format!("open: {e:?}"))?;
     let mut session = if fresh {
         let mut machine = Interp::new();
@@ -415,7 +472,9 @@ fn open_heap(
         begin_store_session(machine, signature, &mut store)
             .map_err(|(_, e)| format!("begin: {e:?}"))?
     } else {
-        migrate_store(&mut store, signature).map_err(|e| format!("migrate: {e:?}"))?;
+        if limits.heap_mode == HeapMode::Standalone {
+            migrate_store(&mut store, signature).map_err(|e| format!("migrate: {e:?}"))?;
+        }
         resume_from_store(&store, signature).map_err(|e| format!("restore: {e:?}"))?
     };
     // Arena policy is not snapshot state. Reapply it after every restoration.
@@ -423,18 +482,28 @@ fn open_heap(
     Ok((store, session, fresh))
 }
 
-/// Commit every crank since the heap's last checkpoint and close the file,
-/// which leaves it self-contained: the host copies it as the worker's image
-/// once `close` has been answered by the process's exit.
-fn close_heap(
-    mut session: StoreSession,
+/// A checkpoint may only consume the successor announced to the host.
+struct ReservedToken(Option<CommitToken>);
+
+impl CommitTokenSource for ReservedToken {
+    fn next_token(&mut self) -> Result<CommitToken, StoreError> {
+        self.0
+            .take()
+            .ok_or(StoreError::TokenSource("reserved token already used"))
+    }
+}
+
+fn checkpoint(
+    session: &mut StoreSession,
     signature: &Signature,
-    mut store: SqliteHeapStore,
+    store: &mut SqliteHeapStore,
 ) -> Result<(), String> {
-    checkpoint_to_store(&mut session, signature, &mut store)
-        .map_err(|e| format!("checkpoint: {e:?}"))?;
-    drop(session);
-    store.close().map_err(|e| format!("close: {e:?}"))
+    checkpoint_to_store(session, signature, store).map_err(|e| format!("checkpoint: {e:?}"))?;
+    Ok(())
+}
+
+fn reserve_token(current: CommitToken) -> Result<CommitToken, String> {
+    mint_token(&mut RandomTokens, current).map_err(|e| format!("reserve checkpoint token: {e:?}"))
 }
 
 fn run() -> Result<(), String> {
@@ -463,16 +532,49 @@ fn run() -> Result<(), String> {
         checkpoint_to_store(&mut session, &signature, &mut store)
             .map_err(|e| format!("boot checkpoint: {e:?}"))?;
     }
-    let stdin = io::stdin();
     let mut stdout = io::stdout().lock();
-    writeln!(
-        stdout,
-        "{}",
-        json!({"op":"ready", "features":["deliver-v1"]})
-    )
-    .map_err(|e| e.to_string())?;
-    stdout.flush().map_err(|e| e.to_string())?;
-    for line in stdin.lock().lines() {
+    let final_reply = serve_heap(
+        io::stdin().lock(),
+        &mut stdout,
+        store,
+        session,
+        &signature,
+        &limits,
+    )?;
+    if let Some(response) = final_reply {
+        // SQLite's connection close can leave a WAL after a failed fold.
+        // Do not acknowledge an image the supervisor cannot rename alone.
+        if Path::new(&format!("{path}-wal"))
+            .try_exists()
+            .map_err(|e| format!("stat heap WAL: {e}"))?
+        {
+            return Err("closing the heap left a WAL sidecar".into());
+        }
+        reply(&mut stdout, response)?;
+    }
+    Ok(())
+}
+
+fn serve_heap(
+    input: impl BufRead,
+    mut stdout: impl Write,
+    mut store: SqliteHeapStore,
+    mut session: StoreSession,
+    signature: &Signature,
+    limits: &WorkerLimits,
+) -> Result<Option<Value>, String> {
+    let mut next_token = reserve_token(session.token())?;
+    reply(
+        &mut stdout,
+        json!({
+            "op":"ready",
+            "token":session.token().to_hex(),
+            "nextToken":next_token.to_hex(),
+            "features":["deliver-v1"]
+        }),
+    )?;
+    let mut final_reply = None;
+    for line in input.lines() {
         let line = line.map_err(|e| e.to_string())?;
         let request: Value = match serde_json::from_str(&line) {
             Ok(request) => request,
@@ -485,7 +587,42 @@ fn run() -> Result<(), String> {
             }
         };
         if request["op"] == "close" {
+            if limits.heap_mode == HeapMode::Standalone {
+                session.set_token_source(Box::new(RandomTokens));
+                checkpoint(&mut session, signature, &mut store)?;
+            }
             break;
+        }
+        if request["op"] == "checkpoint" {
+            let Some(close) = request["close"].as_bool() else {
+                reply(
+                    &mut stdout,
+                    json!({"op":"error", "message":"checkpoint close must be a boolean"}),
+                )?;
+                continue;
+            };
+            if request["token"].as_str() != Some(next_token.to_hex().as_str()) {
+                reply(
+                    &mut stdout,
+                    json!({"op":"error", "message":"checkpoint token does not match the reserved token"}),
+                )?;
+                continue;
+            }
+
+            session.set_token_source(Box::new(ReservedToken(Some(next_token))));
+            checkpoint(&mut session, signature, &mut store)?;
+            next_token = reserve_token(session.token())?;
+            let response = json!({
+                "op":"result",
+                "token":session.token().to_hex(),
+                "nextToken":next_token.to_hex()
+            });
+            if close {
+                final_reply = Some(response);
+                break;
+            }
+            reply(&mut stdout, response)?;
+            continue;
         }
         let (source, budget) = match parse_request(&request, limits.crank_budget) {
             Ok(parsed) => parsed,
@@ -518,13 +655,13 @@ fn run() -> Result<(), String> {
                 return Err(error);
             }
         };
-        // The heap is committed at close, not per crank. The host recovers
-        // a worker from its last image plus its journal, never from this
-        // file, so a checkpoint here bought no durability and cost a rewrite
-        // of every side table the collection above marked dirty.
+        // Results leave the live heap speculative until the host checkpoints.
         reply(&mut stdout, json!({"op":"result", "result":result}))?;
     }
-    close_heap(session, &signature, store)
+    // Disconnect and ordinary incremental close discard speculative state.
+    drop(session);
+    store.close().map_err(|e| format!("close: {e:?}"))?;
+    Ok(final_reply)
 }
 
 fn main() {
@@ -844,7 +981,16 @@ mod tests {
         }
         // A crank commits nothing by itself: the file still holds only the boot.
         assert_eq!(store.manifest().unwrap().epoch, booted);
-        close_heap(session, &signature, store).unwrap();
+        assert!(serve_heap(
+            &b"{\"op\":\"close\"}\n"[..],
+            io::sink(),
+            store,
+            session,
+            &signature,
+            &limits,
+        )
+        .unwrap()
+        .is_none());
 
         let (store, mut session, fresh) = open_heap(path, &signature, &limits).unwrap();
         assert!(!fresh);
