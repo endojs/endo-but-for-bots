@@ -2,7 +2,7 @@
 id: worker-measurements
 kind: decision
 status: decided
-affects: [IH-RECOVERY-FRAME-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-OBJECTS-1]
+affects: [IH-RECOVERY-HEAP-1, IH-RECOVERY-FRAME-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-OBJECTS-1]
 sources: [ironhorse-baseline]
 ---
 
@@ -27,6 +27,13 @@ array entries.
 The [wake checks](../registries/worker-wake-vectors.md) report these shapes separately.
 Keep full validation and collection enabled even when they dominate a measurement.
 A zero-byte read count in one phase may mean that a previous phase read everything.
+
+Measure [guest block writes](../registries/worker-device-write-vectors.md) separately
+on the worker state volume.
+Count a whole cycle so that both restore and publication enter the comparison.
+Repeat unchanged wakes independently of dirty sleeps and keep both quiet controls.
+An interval with the worker asleep and one with a resident worker can reveal writes
+that a count of checkpoints would miss.
 
 ## Alternatives
 

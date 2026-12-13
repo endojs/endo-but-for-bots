@@ -70,12 +70,16 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   the first fold and the initial heap rename.
   The guest replayed two inputs before sync, zero after sync and all six before
   first publication, matching the journal byte for byte in each case.
+- [x] Prevent an older worker's single-file snapshot from publishing a stale heap.
+  Trace `IH-RECOVERY-COPY-1` for the
+  [failed fold and WAL inspection tests](spec/registries/worker-storage-fault-vectors.md#older-single-file-snapshots).
+  Both preserve the published predecessor and the input needed for replay.
 - [ ] Qualify the [remaining storage cuts](spec/holes/worker-recovery-power-loss.md),
   including an in-flight kernel flush and a fold of a published heap.
   Test physical power loss separately on the target storage stack.
 - [x] Compare [guest disk writes](targets/native/device-writes.md) in idle intervals,
   unchanged wakes and dirty checkpoints on a dedicated volume.
-  Five clean cycles with 100 MiB retained wrote 1,060,155,392 bytes under the legacy
+  Five clean cycles with 100 MiB retained wrote 1,060,122,624 bytes under the legacy
   protocol and 245,760 bytes under the incremental protocol.
   Both protocols recorded zero bytes in the isolated 25-second quiet intervals.
 - [ ] Measure production writes on a matched workload and locate the idle traffic
@@ -154,9 +158,8 @@ Physical power loss and the M4 goal of reading only demanded objects remain open
 
 ## Next change
 
-On the checkpoint branch, check single-file publication when SQLite leaves a WAL
-after closing an older worker.
-Test interruption during a fold after the consumer has trimmed the journal.
+On the checkpoint branch, interrupt a fold after the consumer has trimmed the journal.
+Verify that a fresh mount recovers the published token and counter without replay.
 Trace the remaining clean wake writes before changing the storage policy.
 Keep primitive qualification and selective access to persisted Maps on the other
 roadmap branches.
