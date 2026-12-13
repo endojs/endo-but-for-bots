@@ -32,39 +32,49 @@ SHAPES = {
 }
 
 
-def verify_object_reads(binary, shape):
+def seed_objects(binary, directory, shape):
     initialize, append, marker = SHAPES[shape]
-    with TemporaryDirectory() as scratch:
-        directory = Path(scratch)
-        (directory / "boot.js").write_text(
-            f"{initialize}\n"
-            f"for (let i = 0; i < {COUNT}; i++) {{\n  {append}\n}}\n"
-            f"globalThis.thixotropeTakeOutbound = () => [{marker}];\n",
-            encoding="utf-8",
-        )
-        heap, token, *_ = publish(binary, directory)
-        digest = hashlib.sha256(heap.read_bytes()).digest()
-        report = {"shape": shape, "count": COUNT, "database_bytes": heap.stat().st_size}
+    (directory / "boot.js").write_text(
+        f"{initialize}\n"
+        f"for (let i = 0; i < {COUNT}; i++) {{\n  {append}\n}}\n"
+        f"globalThis.thixotropeTakeOutbound = () => [{marker}];\n",
+        encoding="utf-8",
+    )
+    heap, token, *_ = publish(binary, directory)
+    return heap, token
 
-        for name, mode, op, source in (
-            ("standalone", None, "eval", f"JSON.stringify([{marker}])"),
-            ("supervised", "resume", "deliver", "void 0;"),
-        ):
-            copy = directory / f"{name}.sqlite"
-            shutil.copyfile(heap, copy)
-            phases = {}
-            with traced_worker(binary, copy, mode, name) as (proc, ready, trace):
-                expect(ready["token"], token)
-                measure_reads(trace, phases, "ready")
-                result, _ = request(proc, op, source=source)
-                expect(json.loads(result["result"]), [COUNT - 1])
-                measure_reads(trace, phases, "marker")
-                finish(proc, close=mode is not None)
-                measure_reads(trace, phases, "close")
-            expect(copy.with_name(f"{copy.name}-wal").exists(), False)
-            expect(hashlib.sha256(copy.read_bytes()).digest(), digest)
-            report[name] = phases
-        return report
+
+def measure_object_probe(binary, heap, token, *, eager_marker=None):
+    """Use a private copy and a fresh trace for every worker, including paired runs."""
+    digest = hashlib.sha256(heap.read_bytes()).digest()
+    with TemporaryDirectory() as scratch:
+        copy = Path(scratch) / "objects.sqlite"
+        shutil.copyfile(heap, copy)
+        mode, op, source = "resume", "deliver", "void 0;"
+        if eager_marker is not None:
+            mode, op, source = None, "eval", f"JSON.stringify([{eager_marker}])"
+        phases = {}
+        with traced_worker(binary, copy, mode, "objects") as (proc, ready, trace):
+            expect(ready["token"], token)
+            measure_reads(trace, phases, "ready")
+            result, _ = request(proc, op, source=source)
+            expect(json.loads(result["result"]), [COUNT - 1])
+            measure_reads(trace, phases, "marker")
+            finish(proc, close=mode is not None)
+            measure_reads(trace, phases, "close")
+        expect(copy.with_name(f"{copy.name}-wal").exists(), False)
+        expect(hashlib.sha256(copy.read_bytes()).digest(), digest)
+        return phases
+
+
+def verify_object_reads(binary, shape):
+    with TemporaryDirectory() as scratch:
+        heap, token = seed_objects(binary, Path(scratch), shape)
+        return {
+            "shape": shape, "count": COUNT, "database_bytes": heap.stat().st_size,
+            "standalone": measure_object_probe(binary, heap, token, eager_marker=SHAPES[shape][2]),
+            "supervised": measure_object_probe(binary, heap, token),
+        }
 
 
 def main():
