@@ -39,6 +39,8 @@ A resident worker can handle deliveries without a new wake.
 The [daemon comparison](../registries/worker-device-write-vectors.md#daemon-and-hub-activity)
 therefore records worker activity, store submissions and guest block counters together.
 Measure host inspection separately from querying the guest through the hub.
+Releasing answers can cause a protocol delivery after an application call has finished.
+Count these releases in the journal to distinguish background work from quiet intervals.
 
 ## Alternatives
 

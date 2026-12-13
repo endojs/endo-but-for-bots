@@ -80,12 +80,15 @@ Keep setup, restart and final verification outside the measured windows.
 Measure each of the following separately in order.
 
 1. A no-operation control with both workers asleep.
-2. A 25-second interval with both workers asleep and no requests.
+2. A 25-second interval starting with both workers asleep and no new application requests.
+   Allow a background delivery to wake a worker and count each such start.
+   After recording the interval, put any awakened workers back to sleep and verify
+   both published checkpoints outside the next sample.
 3. Five calls to the daemon's worker inspection used for supervisor status.
    Require the same two sleeping workers and unchanged journal positions and tokens.
 4. One call through the guest to read the counter.
    Require both workers to start and the call to return one.
-5. A 25-second interval with both workers resident and no requests.
+5. A 25-second interval with both workers resident and no new application requests.
 6. Five sequential calls through the resident guest to read the counter.
    Require five answers of one and zero new worker starts.
 7. Explicitly put both workers to sleep and observe the dirty checkpoints.
@@ -99,7 +102,17 @@ Count starts, deliveries and snapshot requests using the supervisor's engine
 instrumentation.
 Also count completed store writes and UTF-8 bytes submitted for the hub, worker
 journals, worker metadata and all other store files.
+Count durable journal appends separately from rewrites.
+Decode the outer Syrup selector to count `op:gc-answers` messages among those appends.
+After a guest answer, drain both active transport queues before ending the sample.
+Require positive sector deltas for both guest read samples and the final dirty sleep.
+
 A quiet observation requires no starts, deliveries or snapshots.
+A period without application requests may still include protocol deliveries.
+In both 25-second intervals, match the delivery count to journal appends and permit
+no snapshots.
+Do not require the host collector to run at any particular time.
+Report any such activity separately from inspection and the no-operation control.
 Record any storage traffic even in the absence of these operations.
 Use the guest reads as positive controls for deliveries, hub writes and journal appends.
 Keep the per-window observations even if a comparison fails.
