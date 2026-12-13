@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { readDelivery, readMarker } from './effect-replay.js';
@@ -32,7 +33,8 @@ import { readDelivery, readMarker } from './effect-replay.js';
  * @property {string[]} queueSequences
  */
 
-const [action, statePath] = process.argv.slice(2);
+const [action, statePath, mode] = process.argv.slice(2);
+const writebackTrial = mode === 'writeback';
 const sqliteCuts = harden([
   'first-fold',
   'published-fold',
@@ -49,6 +51,11 @@ const checkpointCuts = harden([
 ]);
 ok(
   statePath &&
+    (mode === undefined ||
+      (writebackTrial &&
+        ['first-rename', 'failed-destination-append', 'read'].includes(
+          action,
+        ))) &&
     (checkpointCuts.includes(action) ||
       [
         'seed',
@@ -62,7 +69,7 @@ ok(
         'effect-read',
         'effect-recovery-sync',
       ].includes(action)),
-  'Usage: node virtual-power.mjs <action> <statePath>',
+  'Usage: node virtual-power.mjs <action> <statePath> [writeback]',
 );
 const effect =
   action.startsWith('effect-') || action === 'failed-destination-append';
@@ -95,7 +102,8 @@ const readJournal = journal => {
   const headerEnd = journal.indexOf(0x0a);
   ok(headerEnd >= 0, 'Journal header is missing its newline');
   const text = new TextDecoder().decode(journal);
-  const [header, ...lines] = text.split('\n').filter(Boolean);
+  const rawLines = text.split('\n');
+  const [header, ...lines] = rawLines.filter(Boolean);
   const { base } = /** @type {{ base: number }} */ (JSON.parse(header));
   ok(Number.isInteger(base) && base >= 0, 'Invalid journal base');
   /** @type {JournalEntry[]} */
@@ -113,6 +121,8 @@ const readJournal = journal => {
       .update(journal.subarray(0, headerEnd + 1))
       .digest('hex'),
     journal: createHash('sha256').update(journal).digest('hex'),
+    lineCount: rawLines.length - 1,
+    terminated: journal.at(-1) === 0x0a,
     base,
     entries,
   };
@@ -142,20 +152,35 @@ const inspectJournal = ({ journal, base, entries }) => ({
 const readFixtureConfig = () =>
   /** @type {FixtureConfig} */ (JSON.parse(readText('process.json')));
 
-const inspectState = () => {
+const inspectState = ({
+  digestHeaps = false,
+  oneRecorderLine = false,
+} = {}) => {
   const { ownerId, recorderId } = readFixtureConfig();
   const { sessions } = /** @type {{ sessions: Record<string, HubSession> }} */ (
     JSON.parse(readText('hub.json'))
   );
   const owner = readWorker(ownerId);
+  const snapshots = join(statePath, 'heaps', 'snapshots');
+  const heapRefs = readdirSync(snapshots)
+    .filter(name => /^[a-f0-9]{64}\.sqlite$/.test(name))
+    .map(name => name.slice(0, -'.sqlite'.length))
+    .sort();
   const common = {
     meta: owner.meta,
     watermark: sessions[ownerId].processedUpTo,
     ...inspectJournal(owner),
-    heapRefs: readdirSync(join(statePath, 'heaps', 'snapshots'))
-      .filter(name => /^[a-f0-9]{64}\.sqlite$/.test(name))
-      .map(name => name.slice(0, -'.sqlite'.length))
-      .sort(),
+    heapRefs,
+    ...(digestHeaps && {
+      heapDigests: Object.fromEntries(
+        heapRefs.map(ref => [
+          ref,
+          createHash('sha256')
+            .update(readFileSync(join(snapshots, `${ref}.sqlite`)))
+            .digest('hex'),
+        ]),
+      ),
+    }),
   };
   if (observationPath === undefined) return common;
 
@@ -181,6 +206,14 @@ const inspectState = () => {
     .map(line => JSON.parse(line))
     .filter(({ event }) => event === 'dispatch' || event === 'batch');
   const destination = readWorker(recorderId);
+  if (oneRecorderLine) {
+    ok(
+      destination.terminated &&
+        destination.lineCount === 2 &&
+        destination.entries.length === 1,
+      'Expected one complete recorder line after the journal header',
+    );
+  }
   /** @type {number[]} */
   const markerIndices = [];
   const markers = destination.entries.flatMap(({ b64, hubSequence }, index) => {
@@ -195,6 +228,7 @@ const inspectState = () => {
     recorderMeta: destination.meta,
     recorderJournal: destination.journal,
     recorderHeader: destination.header,
+    recorderTerminated: destination.terminated,
     recorderJournalBase: destination.base,
     recorderJournalEnd: destination.base + destination.entries.length,
     queue,
@@ -217,7 +251,13 @@ const emit = (event, details, state = inspectState()) => {
 
 const beforeRead =
   action === 'read' ? readWorker(readFixtureConfig().ownerId) : undefined;
-if (!seed) emit('before');
+if (!seed) {
+  emit(
+    'before',
+    undefined,
+    inspectState({ digestHeaps: writebackTrial && action === 'read' }),
+  );
+}
 const startupCut =
   action === 'checkpoint-recovery' || action === 'effect-recovery-sync';
 const child = fork(
@@ -237,6 +277,58 @@ const child = fork(
 );
 const messages = on(child, 'message', { close: ['exit'] });
 const exited = once(child, 'exit');
+
+/** @param {string} setting */
+const readVmInterval = setting => {
+  const interval = readFileSync(`/proc/sys/vm/${setting}`, 'utf8').trim();
+  ok(/^\d+$/.test(interval), `Invalid Linux VM setting ${setting}`);
+  return Number(interval);
+};
+
+/** @param {string} phase */
+const observeWriteback = async phase => {
+  await null;
+  const { pid } = child;
+  ok(pid !== undefined, 'Missing daemon PID at writeback boundary');
+  const stopped = () =>
+    /^State:[ \t]+T\b/m.test(readFileSync(`/proc/${pid}/status`, 'utf8'));
+  const stopDeadline = performance.now() + 1000;
+  // The boundary message can arrive just before the daemon stops itself.
+  while (!stopped()) {
+    ok(performance.now() < stopDeadline, 'Daemon did not stop at boundary');
+    // eslint-disable-next-line no-await-in-loop
+    await delay(10);
+  }
+  const dirtyExpireCentisecs = readVmInterval('dirty_expire_centisecs');
+  const dirtyWritebackCentisecs = readVmInterval('dirty_writeback_centisecs');
+  const options = {
+    digestHeaps: phase === 'first-rename',
+    oneRecorderLine: phase === 'failed-destination-append',
+  };
+  const before = inspectState(options);
+  const started = performance.now();
+  const minimumMs = 45_000;
+  let elapsedMs = 0;
+  // Give Linux time for background writeback while the daemon stays stopped.
+  while (elapsedMs < minimumMs) {
+    // eslint-disable-next-line no-await-in-loop
+    await delay(minimumMs - elapsedMs);
+    elapsedMs = Math.floor(performance.now() - started);
+  }
+  ok(stopped(), 'Daemon is no longer stopped after background writeback');
+  const state = inspectState(options);
+  deepStrictEqual(state, before, 'Observed state changed during writeback');
+  return {
+    state,
+    writeback: {
+      elapsedMs,
+      dirtyExpireCentisecs,
+      dirtyWritebackCentisecs,
+      stoppedBefore: true,
+      stoppedAfter: true,
+    },
+  };
+};
 
 /** @param {string} event */
 const receive = async event => {
@@ -264,14 +356,20 @@ const waitForPowerCut = async phase => {
     ok(journalBeforeTrim instanceof Uint8Array, 'Missing journal before trim');
     beforeTrim = inspectJournal(readJournal(journalBeforeTrim));
   }
-  emit('cut', {
-    phase,
-    checkpointRequest,
-    rename,
-    sqliteTrace,
-    ownerStart,
-    beforeTrim,
-  });
+  const observed = writebackTrial ? await observeWriteback(phase) : undefined;
+  emit(
+    'cut',
+    {
+      phase,
+      checkpointRequest,
+      rename,
+      sqliteTrace,
+      ownerStart,
+      beforeTrim,
+      writeback: observed?.writeback,
+    },
+    observed?.state,
+  );
   // Leave the stopped daemon and its workers in the guest until the external
   // controller terminates the guest without shutdown.
   const [code, signal] = await exited;

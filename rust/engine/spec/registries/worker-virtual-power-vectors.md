@@ -130,5 +130,40 @@ After shutdown require a fresh published checkpoint covering the original suffix
 and a trimmed journal.
 Require direct resume of that checkpoint and the same count on the next boot.
 
+## Background writeback before interruption
+
+Repeat the first rename and destination append on separate disks using the ordinary
+release worker and the same pre-sync boundaries.
+This additional trial covers IH-RECOVERY-HEAP-1, IH-RECOVERY-INPUT-1 and
+IH-RECOVERY-EFFECT-1.
+Keep the immediate interruptions as independent controls that permit either outcome.
+
+For each trial observe the daemon stopped at the boundary in the guest.
+Allow Linux background writeback while the daemon stays stopped.
+Record the guest's dirty page expiration and writeback intervals and the elapsed
+monotonic time.
+Wait at least 45 seconds, allowing the fixture's usual 30 seconds for dirty page
+expiration and three 5-second writeback intervals.
+This delay gives the kernel an opportunity to write and provides no durability guarantee.
+Check again that the daemon is stopped and the observed state has not changed.
+Do not request a flush, change kernel settings, resume the daemon or modify the disk
+between boots.
+Kill the guest as in the immediate cases and require the following observations on remount.
+
+- The unpublished heap derived from the requested token still exists, byte for byte.
+  Compare its SHA-256 digest at the boundary and before starting the new daemon.
+  Apply the [first publication checks](#first-publication), including fresh bootstrap,
+  full replay and a new publication distinct from the orphan.
+- The recorder's first complete newline-terminated line survives with the original
+  journal digest and queue head.
+  Repeat the [destination checks](#destination-append), including the second interruption
+  after the recovery file sync and before directory sync.
+  Compare the resumed source batch and the three destination markers with the control.
+  The second interruption gets no writeback delay.
+
+Keep the raw observations so these requirements can be checked again without a VM.
+If either file disappears, the corresponding survivor case remains unverified.
+The results concern guest writeback while the host remains powered.
+
 Report remaining boundaries in the [storage gap](../holes/worker-recovery-power-loss.md).
 These checks do not interrupt the host cache or a physical device.

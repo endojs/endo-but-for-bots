@@ -92,6 +92,58 @@ Compare the decisions, sequences and counts across runs.
 The controller copies closed seed disks to isolate cases.
 Those test setup copies are outside the measured worker path.
 
+## Background writeback
+
+Run the ordinary release command again with `--suite writeback`.
+Use the same worker binary and a fresh guest disk for each workload.
+The [survivor cases](../../spec/registries/worker-virtual-power-vectors.md#background-writeback-before-interruption)
+use ten boots, including two waits of at least 45 seconds.
+They leave the daemon stopped before the first heap directory sync and before
+the first destination append can be synced or accepted.
+
+The guest checks the daemon's stopped state in `/proc` before and after each wait.
+It compares application state across the wait and records the kernel settings.
+Only the test driver reads and hashes snapshot files here.
+The controller kills the VM after the wait without requesting a flush.
+The second interruption during journal recovery still happens immediately.
+The check fails if the required heap or journal line disappears.
+This is stricter than the ordinary suite, which accepts either outcome at these cuts.
+
+The report contains the boot records used to check both recoveries.
+To rerun the checks on the saved report without a guest, run from the repository root.
+
+```sh
+python3 -B -m unittest discover -s rust/engine/targets/native -p 'test_writeback_evidence.py'
+```
+
+### December 13 survivor observations
+
+The [recorded writeback trial](evidence/virtual-power-writeback.json) used the same
+release worker and guest driver as the immediate controls below.
+The kernel reported 30 seconds for dirty page expiration and 5 seconds between
+writeback checks.
+The following results describe what survived each fresh mount.
+They do not identify the kernel operation that wrote the data.
+
+| Boundary before sync | Immediate stop | Time stopped before VM loss | Delayed stop |
+| --- | --- | ---: | --- |
+| First heap rename | File absent | 45,047 ms | Matching file SHA-256 |
+| First destination append | Header only | 45,045 ms | Matching journal SHA-256 and complete line |
+
+The daemon ignored the surviving unpublished heap, booted fresh and replayed all six
+inputs, including the increment at index 4.
+It published a different heap and resumed that checkpoint without replay.
+Both reads returned one.
+This checks whether the orphan affected recovery.
+It leaves reclamation of that file unmeasured.
+
+The hub still owned the first queued frame when the destination journal remounted
+with the same complete line.
+The next interruption came after syncing that file and before syncing its directory.
+The second remount preserved the same journal and queue.
+The destination accepted sequences 3 through 5, and both reads returned one increment
+and exactly the three markers `sync`, `job`, `nested` in order.
+
 ## Run the SQLite probe separately
 
 The [probe builder](../../../thixotrope-ironhorse-worker/tests/sqlite-fault/build.py)
@@ -176,10 +228,10 @@ on either boot.
 The first page write may have remained in the lost kernel cache.
 This run cannot establish which part of that page reached the disk.
 
-The first renamed file disappeared on remount.
+In the immediate test the first renamed file disappeared on remount.
 Both first-publication cases retained the entire journal, including the increment at index 4.
 They booted without a heap reference, published a fresh checkpoint and resumed it directly.
-The VM did not exercise a surviving unreferenced file in this run.
+The [delayed test](#background-writeback) covers the surviving file.
 
 The pre-sync result differs from the
 [same-host worker exit](../../spec/registries/worker-storage-fault-vectors.md#writer-exit-before-wal-sync),

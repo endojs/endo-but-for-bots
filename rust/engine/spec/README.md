@@ -140,6 +140,10 @@ The [storage fault vectors](registries/worker-storage-fault-vectors.md) distingu
 returned errors, reconstructed heap images, virtual machine loss and physical power loss.
 For a fresh guest without the old kernel's page cache, run the
 [virtual interruption test](../targets/native/virtual-power.md) separately.
+Use the [writeback suite](../targets/native/virtual-power.md#background-writeback)
+to require survival of the unpublished heap and the first destination journal line.
+Trace `IH-RECOVERY-HEAP-1`, `IH-RECOVERY-INPUT-1` and `IH-RECOVERY-EFFECT-1` to
+find the production paths and the offline check of the recorded guest observations.
 To measure [guest disk writes](../targets/native/device-writes.md) with a counting
 program and the same release worker, use the separate `writes` suite.
 Both `worker-check` and `writes` verify the [logical copy lengths](registries/worker-device-write-vectors.md#active-cases)

@@ -80,6 +80,12 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   The worker resumed the expected token at cut 6 and both restarts returned one
   without replay.
   Trace `IH-RECOVERY-FOLD-1` from publication and trimming through worker shutdown.
+- [x] Check [surviving files before sync](targets/native/virtual-power.md#background-writeback)
+  after a guest interruption at the first heap rename and the first destination append.
+  Recovery ignored the unpublished heap and replayed six inputs on the first restart.
+  The next restart resumed directly without replay.
+  The destination journal kept its first line across two interruptions and the
+  recorder accepted sequences 3 through 5 in order without duplicates.
 - [ ] Qualify the [remaining storage cuts](spec/holes/worker-recovery-power-loss.md),
   including an in-flight kernel flush.
   Test physical power loss separately on the target storage stack.
