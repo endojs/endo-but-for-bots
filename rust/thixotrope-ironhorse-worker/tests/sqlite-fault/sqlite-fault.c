@@ -37,6 +37,51 @@ static unsigned page_size;
 static CommitFrame synced_commit;
 static int fold_sync_flags = -1, fold_started;
 
+static int same_file(const char *name, const char *target_name) {
+    struct stat opened, target;
+    return name && target_name && !stat(name, &opened) &&
+        !stat(target_name, &target) && opened.st_dev == target.st_dev &&
+        opened.st_ino == target.st_ino;
+}
+
+static int select_probe(unsigned event, void *context, void *statement, void *detail) {
+    (void)event;
+    (void)context;
+    (void)detail;
+    sqlite3_stmt *stmt = statement;
+    const char *sql = sqlite3_sql(stmt);
+    if (!sql) return 0;
+
+    const char *table = NULL;
+    if (!strcmp(sql, "SELECT bytes FROM slot_pages WHERE page = ?1"))
+        table = "slot_pages";
+    else if (!strcmp(sql, "SELECT bytes FROM chunk_exts WHERE ext = ?1"))
+        table = "chunk_exts";
+    else if (!strcmp(sql, "SELECT bytes FROM free_segs WHERE seg = ?1"))
+        table = "free_segs";
+    else if (!strcmp(sql, "SELECT value FROM meta WHERE key = ?1")) {
+        char *expanded = sqlite3_expanded_sql(stmt);
+        if (!expanded) abort();
+        if (!strcmp(expanded, "SELECT value FROM meta WHERE key = 'manifest'"))
+            table = "manifest";
+        sqlite3_free(expanded);
+    }
+    if (table) {
+        FILE *out = fopen(trace, "a");
+        if (!out || fprintf(out, "{\"op\":\"select\",\"table\":\"%s\"}\n", table) < 0 ||
+            fclose(out)) abort();
+    }
+    return 0;
+}
+
+static int install_select_probe(sqlite3 *db, char **error,
+                                const sqlite3_api_routines *api) {
+    (void)error;
+    (void)api;
+    if (!same_file(sqlite3_db_filename(db, "main"), heap)) return SQLITE_OK;
+    return sqlite3_trace_v2(db, SQLITE_TRACE_STMT, select_probe, NULL);
+}
+
 static ProbeFile *probe(sqlite3_file *file) {
     return (ProbeFile *)((char *)file + extra_offset);
 }
@@ -232,9 +277,7 @@ static int open_probe(sqlite3_vfs *vfs, const char *name, sqlite3_file *file,
     int wal = (flags & SQLITE_OPEN_WAL) != 0;
     if (rc || !name || !(wal || (flags & SQLITE_OPEN_MAIN_DB))) return rc;
     /* Compare the opened name after creation so path aliases work on macOS. */
-    struct stat opened, target;
-    if (stat(name, &opened) || stat(wal ? wal_name : heap, &target) ||
-        opened.st_dev != target.st_dev || opened.st_ino != target.st_ino) return rc;
+    if (!same_file(name, wal ? wal_name : heap)) return rc;
     ProbeFile *p = probe(file);
     *p = (ProbeFile){0};
     p->wal = wal;
@@ -269,4 +312,16 @@ __attribute__((constructor)) static void sqlite_fault_install(void) {
     native_open = vfs->xOpen;
     vfs->szOsFile = (int)(extra_offset + sizeof(ProbeFile));
     vfs->xOpen = open_probe;
+    /* The macOS SDK deprecates this API for system SQLite. The worker
+     * links the bundled SQLite, which supports automatic extensions. */
+#ifdef __APPLE__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#endif
+    if (observe_reads &&
+        sqlite3_auto_extension((void (*)(void))install_select_probe) != SQLITE_OK)
+        abort();
+#ifdef __APPLE__
+#pragma clang diagnostic pop
+#endif
 }

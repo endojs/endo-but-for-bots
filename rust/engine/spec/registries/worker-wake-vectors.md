@@ -72,6 +72,13 @@ Compare uninstrumented release workers in alternating order with warm file cache
 Report medians for readiness and through the first reply, including process launch.
 Check the recovered token, marker and unchanged database after each object run.
 Wall time is diagnostic and the query counts are the regression check.
+For these fixtures allow up to four manifest queries before supervised readiness.
+They cover file open, session identity, small state and the first point read.
+Allow one more at standalone startup for migration.
+Require a positive manifest count and actual slot and extent reads at readiness.
+Require no further manifest query during the marker delivery, the sparse edit
+or reading back its bytes on a new connection.
+Checkpoint work includes independent transaction checks and is counted separately.
 
 For IH-NATIVE-CHECKPOINT-1 the store may reuse a successful manifest check
 for row reads while the same exclusive connection holds unchanged state.

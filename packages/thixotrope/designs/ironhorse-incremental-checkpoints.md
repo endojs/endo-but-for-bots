@@ -327,3 +327,65 @@ and the [full collector](../../../rust/engine/ironhorse-vm/src/gc.rs) traces the
 The first delivery has already touched the chain before the outbound hook reads its marker.
 Neither shape shows a reduction in total reads through that delivery.
 Use `rust/engine/spec/specgraph impact IH-RECOVERY-OBJECTS-1` for the affected code and checks.
+
+### Manifest queries through the first delivery
+
+The [SQLite store](../../../rust/endo/ironhorse-store-sqlite/src/lib.rs) checks
+that a committed manifest exists before returning a slot page, chunk extent or
+free segment.
+On an exclusive connection with a private page cache it can reuse a successful
+check until the next commit or migration attempt.
+It drops the check before starting either transaction, including one that fails.
+The transaction reads its own durable predecessor and the first subsequent point
+read validates the manifest again.
+A SQLite URI can select a shared cache, so URI opens still check each point read.
+The stored bytes, format and restore validation are unchanged.
+
+On December 13, we compared the release worker at `6f23d0fb9` with the same
+worker using this change.
+The [first run](../../../rust/engine/targets/native/evidence/object-wake.json) and
+[repeat](../../../rust/engine/targets/native/evidence/object-wake-repeat.json)
+used separate seeds on macOS arm64.
+Within each run the two builds read copies of the same closed database per shape.
+The probes count executed statements, including queries served by SQLite's cache.
+Both runs returned the expected marker and token and preserved the file digest.
+
+| Shape and phase | Prior manifest queries | New manifest queries | Slot page queries in both |
+| --- | ---: | ---: | ---: |
+| Head through ready | 14 | 4 | 7 |
+| Head first delivery | 1,171 | 0 | 1,171 |
+| Array through ready | 1,185 | 4 | 1,178 |
+| Array first delivery | 0 | 0 | 0 |
+
+This saves 1,181 manifest lookups and decodes per object workload.
+It leaves the underlying SQLite file read volume unchanged in both comparisons.
+The worker still checks array entries at startup and traces the graph at collection.
+
+For timing, run the ordinary workers with warm file caches and one warmup each.
+Alternate the order of the two workers over 20 pairs per shape.
+Start the clock before launching the process and stop at the first delivery reply.
+The medians below include startup.
+File preparation, result checks and shutdown fall outside the interval.
+
+| Shape | Run | Prior median, ms | New median, ms | Pairs with earlier reply |
+| --- | ---: | ---: | ---: | ---: |
+| Head | 1 | 42.83 | 41.34 | 17 of 20 |
+| Head | 2 | 48.50 | 48.69 | 9 of 20 |
+| Array | 1 | 54.21 | 52.01 | 16 of 20 |
+| Array | 2 | 60.54 | 57.13 | 15 of 20 |
+
+The array workload improved in both runs.
+The head-only workload showed no consistent latency improvement.
+These measurements do not establish a change in production latency.
+
+To reproduce this comparison, build the release worker on each revision.
+Build both disposable probes with the same version of
+[the SQL observer](../../../rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c)
+using its sibling `build.py`.
+Pass the four executable paths to the [driver](../../../rust/engine/targets/native/measure_object_wake.py).
+
+```sh
+python3 -B rust/engine/targets/native/measure_object_wake.py --samples 20 \
+  --baseline "$BASE" --candidate "$CANDIDATE" \
+  --baseline-probe "$BASE_PROBE" --candidate-probe "$CANDIDATE_PROBE"
+```
