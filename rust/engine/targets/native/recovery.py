@@ -37,12 +37,12 @@ def anchors(paths):
 def audit(recipe, built=False):
     """Check unique anchors, both bundle outputs and coverage of all Rust worker sources."""
     node = (NATIVE.parents[1] / "spec/nodes/worker-checkpoint-recovery.md").read_text()
-    ids = set(re.findall(r"^- \*\*(IH-RECOVERY-[A-Z]+-1)\*\*", node, re.MULTILINE))
+    ids = set(re.findall(r"^- \*\*(IH-RECOVERY-[A-Z0-9-]+-[0-9]+)\*\*", node, re.MULTILINE))
     if (recipe["node"] != "worker-checkpoint-recovery" or not ids
             or ids != recipe["requirements"].keys()):
         raise ValueError("recovery requirement inventory disagrees with graph")
     policy = (NATIVE.parents[1] / "spec/nodes/checkpoint-policy.md").read_text()
-    ids = set(re.findall(r"^- \*\*(IH-POLICY-[A-Z]+-1)\*\*", policy, re.MULTILINE))
+    ids = set(re.findall(r"^- \*\*(IH-POLICY-[A-Z0-9-]+-[0-9]+)\*\*", policy, re.MULTILINE))
     if not ids or ids != recipe.get("callers", {}).keys():
         raise ValueError("checkpoint policy caller inventory disagrees with graph")
     sources, bundles = set(), set()
@@ -111,6 +111,7 @@ def check():
                    "rust/engine/Cargo.toml", "rust/engine/Cargo.lock",
                    "rust/engine/targets/native/recipes/worker-recovery.json",
                    "rust/engine/spec/nodes/worker-checkpoint-recovery.md",
+                   "rust/engine/spec/decisions/worker-crash-consistency.md",
                    "rust/engine/spec/registries/worker-recovery-vectors.md",
                    "rust/engine/spec/registries/worker-wake-vectors.md",
                    "rust/engine/spec/registries/worker-array-encoding-vectors.md",

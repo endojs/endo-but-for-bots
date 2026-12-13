@@ -42,7 +42,7 @@ use ironhorse_snapshot::store_sections::{
     SmallSection, SECTIONED_SCHEMA, SMALL_SECTION_COUNT, WEAK_SECTIONS_SCHEMA,
 };
 use ironhorse_snapshot::SnapshotError;
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+use rusqlite::{config::DbConfig, params, Connection, OpenFlags, OptionalExtension};
 
 /// Map a rusqlite failure into the store vocabulary. SQLite errors are
 /// I/O-class faults (a crashed crank at the machine surface), never
@@ -328,6 +328,8 @@ pub struct SqliteHeapStore {
     point_manifest_checked: Option<Cell<bool>>,
 }
 
+type WalFence<'a> = &'a mut dyn FnMut(&Path) -> Result<(), StoreError>;
+
 impl SqliteHeapStore {
     /// Open (creating if absent) the heap store at `path`, applying the
     /// daemon's connection discipline (WAL, foreign keys) and the
@@ -339,14 +341,29 @@ impl SqliteHeapStore {
         let private = !path.as_os_str().as_encoded_bytes().starts_with(b"file:");
         let flags = OpenFlags::default() | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE;
         let conn = Connection::open_with_flags(path, flags).map_err(sql_err)?;
-        Self::init(conn, false, private)
+        Self::init(conn, false, private, None)
+    }
+
+    /// Resume a supervised worker's existing on-disk heap. Under the exclusive writer
+    /// lock, pass the WAL path to the durability fence before stamping the
+    /// database, initializing its schema, repairing indexes or allowing a fold.
+    /// If the fence fails, closing the connection preserves the surviving WAL.
+    pub fn open_with_wal_fence(
+        path: impl AsRef<Path>,
+        mut fence: impl FnMut(&Path) -> Result<(), StoreError>,
+    ) -> Result<SqliteHeapStore, StoreError> {
+        let flags = (OpenFlags::default() | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE)
+            - OpenFlags::SQLITE_OPEN_URI
+            - OpenFlags::SQLITE_OPEN_CREATE;
+        let conn = Connection::open_with_flags(path, flags).map_err(sql_err)?;
+        Self::init(conn, false, true, Some(&mut fence))
     }
 
     /// An in-memory store for tests and ephemeral use. Same schema and
     /// semantics; nothing durable.
     pub fn open_in_memory() -> Result<SqliteHeapStore, StoreError> {
         let conn = Connection::open_in_memory().map_err(sql_err)?;
-        Self::init(conn, true, true)
+        Self::init(conn, true, true, None)
     }
 
     /// The `PRAGMA application_id` stamp: `IRON` as a big-endian u32 —
@@ -360,7 +377,18 @@ impl SqliteHeapStore {
         conn: Connection,
         in_memory: bool,
         private: bool,
+        wal_fence: Option<WalFence<'_>>,
     ) -> Result<SqliteHeapStore, StoreError> {
+        // req: IH-RECOVERY-RESYNC-1
+        // A failed open drops this connection. Inhibit SQLite's implicit
+        // checkpoints before even reading the header or recovering the WAL.
+        if wal_fence.is_some() {
+            conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+                .map_err(sql_err)?;
+            conn.execute_batch("PRAGMA wal_autocheckpoint = 0")
+                .map_err(sql_err)?;
+        }
+
         // A read-only database (a write-protected file, or a `mode=ro`
         // URI) cannot take the exclusive lock below: SQLite runs BEGIN
         // IMMEDIATE there as a plain read transaction, with no lock and no
@@ -398,6 +426,10 @@ impl SqliteHeapStore {
         let app_id: i32 = conn
             .query_row("PRAGMA application_id", [], |r| r.get(0))
             .map_err(sql_err)?;
+        let stamp = || {
+            conn.execute_batch(&format!("PRAGMA application_id = {}", Self::APPLICATION_ID))
+                .map_err(sql_err)
+        };
         if app_id == 0 {
             // Unstamped: acceptable only for a genuinely fresh database
             // (no tables at all) — an unstamped populated database is
@@ -414,8 +446,9 @@ impl SqliteHeapStore {
                     "sqlite: foreign database (populated, unstamped)",
                 )));
             }
-            conn.execute_batch(&format!("PRAGMA application_id = {}", Self::APPLICATION_ID))
-                .map_err(sql_err)?;
+            if wal_fence.is_none() {
+                stamp()?;
+            }
         } else if app_id != Self::APPLICATION_ID {
             // Not a heap store, which a retry cannot change: the file
             // store's foreign-magic refusal, in the same vocabulary.
@@ -443,6 +476,18 @@ impl SqliteHeapStore {
         // and EXCLUSIVE keeps it until close.
         conn.execute_batch("BEGIN IMMEDIATE; COMMIT;")
             .map_err(sql_err)?;
+        let defer_stamp = app_id == 0 && wal_fence.is_some();
+        if let Some(fence) = wal_fence {
+            // Ask SQLite for the resolved main filename. The fence opens only
+            // the WAL and its directory: closing another fd for the main file
+            // could release SQLite's process-scoped POSIX locks.
+            let main = conn.path().filter(|name| !name.is_empty()).ok_or_else(|| {
+                StoreError::Io("sqlite: worker heap has no filesystem path".into())
+            })?;
+            fence(Path::new(&format!("{main}-wal")))?;
+            conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)
+                .map_err(sql_err)?;
+        }
         conn.execute_batch("PRAGMA wal_autocheckpoint = 1000")
             .map_err(sql_err)?;
         // Pin durability explicitly rather than riding the build-time
@@ -461,6 +506,9 @@ impl SqliteHeapStore {
             return Err(StoreError::Io(format!(
                 "sqlite: synchronous=FULL refused (got {sync})"
             )));
+        }
+        if defer_stamp {
+            stamp()?;
         }
         conn.execute_batch(
             "PRAGMA foreign_keys=ON;
@@ -2903,6 +2951,44 @@ mod tests {
             error.classify(),
             ironhorse_snapshot::store::StoreFailure::Poisoned
         );
+    }
+
+    #[test]
+    fn wal_fence_precedes_stamp_and_schema_initialization() {
+        let dir = tmp_dir("open-wal-fence");
+        let path = dir.join("unstamped.sqlite");
+        let wal = dir.join("unstamped.sqlite-wal");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA user_version=1;")
+            .unwrap();
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+            .unwrap();
+        conn.close().unwrap();
+        let main_bytes = std::fs::read(&path).unwrap();
+        let wal_bytes = std::fs::read(&wal).unwrap();
+        assert!(!wal_bytes.is_empty());
+
+        let error = SqliteHeapStore::open_with_wal_fence(&path, |_| {
+            Err(StoreError::Io("injected fence failure".into()))
+        })
+        .unwrap_err();
+        assert_eq!(error, StoreError::Io("injected fence failure".into()));
+        assert_eq!(std::fs::read(&path).unwrap(), main_bytes);
+        assert_eq!(std::fs::read(&wal).unwrap(), wal_bytes);
+
+        let store = SqliteHeapStore::open_with_wal_fence(&path, |_| Ok(())).unwrap();
+        let stamp: i32 = store
+            .conn
+            .query_row("PRAGMA application_id", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stamp, SqliteHeapStore::APPLICATION_ID);
+        let threshold: i32 = store
+            .conn
+            .query_row("PRAGMA wal_autocheckpoint", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(threshold, 1000);
+        store.close().unwrap();
+        assert!(!wal.exists());
     }
 
     /// A SQLite database that is not a heap store (another application's
