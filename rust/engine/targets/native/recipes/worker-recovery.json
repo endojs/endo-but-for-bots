@@ -208,6 +208,20 @@
         "rust/engine/targets/native/test_virtual_power.py": "def test_missing_or_unrelated_cut("
       }
     },
+    "IH-RECOVERY-COPY-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "if request[\"op\"] == \"close\"",
+        "packages/thixotrope/src/ironhorse/ironhorse-runtime.js": "incremental: locked.incremental === true",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": ".stat(`${heap}-wal`, { followLinks: false })",
+        "packages/thixotrope/src/platform/node/files.js": "stat: async (path, { followLinks = true } = {})",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "? running.snapshot()"
+      },
+      "checks": {
+        "packages/thixotrope/test/ironhorse/storage-faults.js": "native legacy snapshot rejects a WAL left by a failed SQLite fold",
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int write_probe(",
+        "rust/engine/targets/native/recovery.py": "native legacy snapshot preserves recovery state when WAL stat fails"
+      }
+    },
     "IH-RECOVERY-RESYNC-1": {
       "sources": {
         "rust/thixotrope-ironhorse-worker/src/main.rs": "// req: IH-RECOVERY-RESYNC-1",

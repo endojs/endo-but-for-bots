@@ -22,6 +22,7 @@ import { makeFsStore } from '../../src/store/store-fs.js';
 /** @import { WorkerMeta } from '../../src/store/store.js' */
 
 const powers = makeNodePowers();
+const legacySnapshot = 'legacy snapshot';
 const workerId = 'd'.repeat(32);
 const binary =
   process.env.THIXOTROPE_IRONHORSE_WORKER ??
@@ -189,6 +190,12 @@ const observeStorage = (statePath, phase, step) => {
     randomUUID,
     getUserId: () => process.getuid?.(),
   };
+  const files = makeFilePowers({
+    ...fsHost,
+    fsp: asyncFs,
+    createReadStream: path => fs.createReadStream(path),
+  });
+  const { hashes } = powers;
   return {
     events,
     failure,
@@ -196,11 +203,33 @@ const observeStorage = (statePath, phase, step) => {
       events.length = 0;
       armed = true;
     },
-    files: makeFilePowers({
-      ...fsHost,
-      fsp: asyncFs,
-      createReadStream: path => fs.createReadStream(path),
-    }),
+    files:
+      phase === legacySnapshot
+        ? harden({
+            ...files,
+            stat: (path, options) => {
+              if (path.endsWith('heap.sqlite-wal')) {
+                events.push('legacy snapshot:wal-stat');
+                inject(legacySnapshot, 'wal-stat');
+              }
+              return files.stat(path, options);
+            },
+            copyFile: (from, to) => {
+              if (from.endsWith('.sqlite')) events.push('legacy snapshot:copy');
+              return files.copyFile(from, to);
+            },
+          })
+        : files,
+    hashes:
+      phase === legacySnapshot
+        ? harden({
+            ...hashes,
+            sha256File: path => {
+              if (path.endsWith('.sqlite')) events.push('legacy snapshot:hash');
+              return hashes.sha256File(path);
+            },
+          })
+        : hashes,
     syncFiles: makeSyncFilePowers({ ...fsHost, fs: syncFs }),
   };
 };
@@ -209,11 +238,12 @@ const observeStorage = (statePath, phase, step) => {
  * @param {ExecutionContext} t
  * @param {string} phase
  * @param {string} step
- * @param {{ binary: string, mode: 'wal-sync' | 'fold-sync' | 'wal-stop', target: number }} [sqliteFault]
+ * @param {{ binary: string, mode: 'wal-sync' | 'fold-sync' | 'wal-stop' | 'fold-write', target: number }} [sqliteFault]
  * @param {string} [bootstrap]
  */
 const setup = async (t, phase, step, sqliteFault, bootstrap = boot) => {
   t.timeout(30_000);
+  const legacy = phase === legacySnapshot;
   const statePath = await fsp.mkdtemp(join(tmpdir(), 'thix-host-storage-'));
   /** @type {(() => Promise<void>) | undefined} */
   let release;
@@ -245,6 +275,8 @@ const setup = async (t, phase, step, sqliteFault, bootstrap = boot) => {
     heap: string,
     token?: string,
     exited: boolean,
+    exitCode?: number | null,
+    walBytesOnExit?: number,
     readyState?: RecoveryState,
     deliveries: string[],
     beforeReplay?: RecoveryState,
@@ -254,8 +286,25 @@ const setup = async (t, phase, step, sqliteFault, bootstrap = boot) => {
   const processes = harden({
     ...powers.processes,
     spawn: (executable, args, options) => {
-      if (!args[0]?.endsWith('.sqlite'))
-        return powers.processes.spawn(executable, args, options);
+      if (!args[0]?.endsWith('.sqlite')) {
+        const child = powers.processes.spawn(executable, args, options);
+        if (!legacy || !args.includes('--lock-state')) return child;
+        return harden({
+          ...child,
+          lines: fd =>
+            fd !== 2
+              ? child.lines(fd)
+              : {
+                  async *[Symbol.asyncIterator]() {
+                    for await (const line of child.lines(fd)) {
+                      const message = JSON.parse(line);
+                      if (message.op === 'locked') delete message.incremental;
+                      yield JSON.stringify(message);
+                    }
+                  },
+                },
+        });
+      }
       const inject = sqliteFault && workers.length === sqliteFault.target;
       const child = powers.processes.spawn(
         executable,
@@ -277,6 +326,12 @@ const setup = async (t, phase, step, sqliteFault, bootstrap = boot) => {
       workers.push(worker);
       const exited = child.exited.then(status => {
         worker.exited = true;
+        worker.exitCode = status;
+        if (inject && sqliteFault.mode === 'fold-write') {
+          worker.walBytesOnExit = fs.statSync(`${worker.heap}-wal`, {
+            throwIfNoEntry: false,
+          })?.size;
+        }
         storage.events.push('worker:exit');
         return status;
       });
@@ -290,6 +345,17 @@ const setup = async (t, phase, step, sqliteFault, bootstrap = boot) => {
           if (fd !== 0 || !stream) return stream;
           return harden({
             ...stream,
+            end: text => {
+              if (
+                legacy &&
+                text !== undefined &&
+                JSON.parse(text).op === 'close'
+              ) {
+                storage.events.push('worker:close');
+                if (inject) fs.writeFileSync(`${tracePath}.armed`, '');
+              }
+              stream.end(text);
+            },
             write: text => {
               const request = JSON.parse(text);
               if (request.op === 'checkpoint') {
@@ -345,7 +411,7 @@ const setup = async (t, phase, step, sqliteFault, bootstrap = boot) => {
   const start = async () => {
     await release?.();
     const engine = makeIronhorseEngine(
-      { ...powers, files: storage.files, processes },
+      { ...powers, files: storage.files, hashes: storage.hashes, processes },
       {
         workerBinary: sqliteFault?.binary ?? binary,
         bootPaths: [bootPath],
@@ -368,7 +434,7 @@ const setup = async (t, phase, step, sqliteFault, bootstrap = boot) => {
       workerId,
       onFrame: (bytes, sequence) => {
         frames.push([sequence, bytes[0]]);
-        if (sqliteFault) priorCounts.push(bytes[1]);
+        if (sqliteFault || legacy) priorCounts.push(bytes[1]);
       },
     });
     return { worker, store, frames, priorCounts };
@@ -726,8 +792,115 @@ const findCommitPage = events => {
   return -1;
 };
 
+/**
+ * @param {ExecutionContext} t
+ * @param {string} [probe] native SQLite fault worker
+ */
+const assertLegacySnapshotRecovery = async (t, probe) => {
+  const fixture = await setup(
+    t,
+    legacySnapshot,
+    probe ? 'fold-write' : 'wal-stat',
+    probe ? { binary: probe, mode: 'fold-write', target: 2 } : undefined,
+  );
+  const first = await fixture.start();
+  t.true(first.worker.write(mutation(), '1'));
+  await first.worker.wake();
+  await first.worker.sleep();
+  const baseline = fixture.backing.getMeta();
+  const { snapshot: predecessor } = baseline;
+  if (typeof predecessor?.ref !== 'string') throw Error('Expected predecessor');
+  t.deepEqual(baseline, {
+    snapshot: { cut: 1, ref: predecessor.ref },
+    outboundBase: 1,
+    hubDelivery: '1',
+  });
+  const previousHeap = fixture.heapPath(predecessor.ref);
+  const snapshots = dirname(previousHeap);
+  t.true(first.worker.write(mutation(), '2'));
+  await first.worker.wake();
+  t.deepEqual(first.frames, [
+    [1, 1],
+    [2, 2],
+  ]);
+  const journal = fixture.journalBytes();
+  fixture.storage.arm();
+  const failure = await t.throwsAsync(() => first.worker.sleep(), {
+    instanceOf: Error,
+    message: probe
+      ? /Ironhorse legacy snapshot has a WAL sidecar after close/
+      : /injected legacy snapshot wal-stat/,
+  });
+  if (!probe) t.is(failure, fixture.storage.failure);
+  const { events } = fixture.storage;
+  t.deepEqual(events, [
+    'worker:close',
+    'worker:exit',
+    'legacy snapshot:wal-stat',
+    ...(probe ? [] : ['failed:legacy snapshot:wal-stat']),
+  ]);
+  t.is(fixture.workers[2].exitCode, 0);
+  if (probe) {
+    t.true((fixture.workers[2].walBytesOnExit ?? 0) > 0);
+    const trace = fixture.readTrace();
+    const failed = trace.filter(event => event.rc !== 0);
+    t.is(failed.length, 1);
+    t.like(failed[0], { role: 'main', op: 'write', rc: 778, armed: true });
+    const beforeFailure = trace.slice(0, trace.indexOf(failed[0]));
+    const commit = findCommitPage(beforeFailure);
+    const syncedWal = beforeFailure.findIndex(
+      (event, index) =>
+        index > commit &&
+        event.armed &&
+        event.role === 'wal' &&
+        event.op === 'sync' &&
+        event.rc === 0,
+    );
+    t.true(commit >= 0 && syncedWal > commit);
+  }
+  t.deepEqual(fixture.backing.getMeta(), baseline);
+  t.is(fixture.journalBytes(), journal);
+  t.is(await fixture.journalBase(), 1);
+  t.deepEqual(fixture.backing.readJournal(), [journalEntry(2)]);
+  t.deepEqual(await fsp.readdir(snapshots), [basename(previousHeap)]);
+
+  const resumed = await fixture.start();
+  await resumed.worker.wake();
+  t.deepEqual(resumed.frames, [[2, 2]]);
+  t.deepEqual(resumed.priorCounts, [1]);
+  await resumed.worker.sleep();
+  const published = fixture.backing.getMeta();
+  t.like(published, {
+    snapshot: { cut: 2 },
+    outboundBase: 2,
+    hubDelivery: '2',
+  });
+  t.not(published.snapshot?.ref, predecessor.ref);
+  t.is(published.snapshot?.token, undefined);
+  t.is(await fixture.journalBase(), 2);
+  t.deepEqual(fixture.backing.readJournal(), []);
+
+  const restarted = await fixture.start();
+  await restarted.worker.wake();
+  t.deepEqual(restarted.frames, []);
+  t.deepEqual(fixture.backing.getMeta(), published);
+  t.true(restarted.worker.write(mutation(), '3'));
+  await restarted.worker.wake();
+  t.deepEqual(restarted.frames, [[3, 3]]);
+  t.deepEqual(restarted.priorCounts, [2]);
+};
+
+test.serial(
+  'native legacy snapshot preserves recovery state when WAL stat fails',
+  t => assertLegacySnapshotRecovery(t),
+);
+
 const sqliteWorker = process.env.IH_SQLITE_TEST_WORKER;
 if (sqliteWorker) {
+  test.serial(
+    'native legacy snapshot rejects a WAL left by a failed SQLite fold',
+    t => assertLegacySnapshotRecovery(t, sqliteWorker),
+  );
   for (const mode of /** @type {const} */ (['wal-sync', 'wal-stop'])) {
     const interruptedSync = mode === 'wal-stop';
     test.serial(

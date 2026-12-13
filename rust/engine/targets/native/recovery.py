@@ -164,6 +164,7 @@ def check():
         "multi-frame worker effects replay across SIGKILL boundaries",
         "a failed intent write leaves the journal recoverable",
         "native deferred heap read failure preserves the input for replay",
+        "native legacy snapshot preserves recovery state when WAL stat fails",
         "native first sleep publishes without relaunch and restores the published heap directly",
         *[f"native host {phase} recovers after {step} fails"
           for phase, steps in (
@@ -193,6 +194,7 @@ def check():
         "native SQLite WAL sync error recovers the token SQLite actually exposes",
         "native SQLite WAL stop before sync recovers the surviving commit",
         "native SQLite first close fold sync error retains the unpublished journal",
+        "native legacy snapshot rejects a WAL left by a failed SQLite fold",
     ]
     with TemporaryDirectory(prefix="worker-sync-check-") as scratch:
         probe = Path(scratch) / crate

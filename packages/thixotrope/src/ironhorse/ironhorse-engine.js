@@ -511,7 +511,27 @@ export const makeIronhorseEngine = (
             }
             return ref;
           }
-          await close(); // SQLite folds the WAL before the file is copied.
+          await close();
+          // IH-RECOVERY-COPY-1: SQLite can exit successfully after a failed
+          // WAL fold. The legacy snapshot copies only the main database.
+          const wal = await files
+            .stat(`${heap}-wal`, { followLinks: false })
+            .catch((/** @type {unknown} */ error) => {
+              if (
+                typeof error === 'object' &&
+                error !== null &&
+                'code' in error &&
+                error.code === 'ENOENT'
+              ) {
+                return undefined;
+              }
+              throw error;
+            });
+          if (wal !== undefined) {
+            throw Error(
+              'Ironhorse legacy snapshot has a WAL sidecar after close',
+            );
+          }
           const ref = await hashFile(hashes, heap);
           const temporary = join(dirname(heap), 'snapshot.sqlite');
           await copyFile(heap, temporary);
