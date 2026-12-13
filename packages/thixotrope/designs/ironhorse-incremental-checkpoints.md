@@ -490,3 +490,65 @@ The run measured these host transport operations on a synthetic fixture.
 The results give no measurement of physical device writes, full daemon or production
 session behavior, or crash recovery.
 The later native durability experiments use separate fixtures and evidence.
+
+### December 14 rerun
+
+Tokyo repeated the protocol benchmark at `57f2953a1e959f5364fb4f029c6685798964bc0e`
+with a release worker built using Rust 1.97.1 and fresh scratch state.
+This revision includes the checked WAL directory sync on open and the batched text decoder.
+The [rerun packet](../../../rust/engine/targets/native/evidence/tokyo-checkpoints-57f2953a1.json)
+retains all five timing samples per phase in each protocol row and the logged results of two
+additional checks at the same revision.
+
+| Retained payload | Workload | Legacy median sleep / wake, ms | Incremental median sleep / wake, ms | Legacy logical bytes copied in five cycles |
+| --- | --- | ---: | ---: | ---: |
+| 1 MiB | Scalar | 26.01 / 16.33 | 6.66 / 10.30 | 11,919,360 |
+| 16 MiB | Scalar | 85.05 / 58.23 | 6.99 / 11.82 | 170,434,560 |
+| 100 MiB | Scalar | 354.05 / 263.74 | 7.24 / 11.20 | 1,058,119,680 |
+| 16 MiB | Idle | — | 0.91 / 11.05 | — |
+| 100 MiB | Idle | — | 0.89 / 10.72 | — |
+
+In both runs the scalar legacy path made ten copies, ten whole-file hashes and ten worker
+starts across the five cycles at each size.
+The scalar incremental path made zero heap copies and whole-file hashes and started five
+workers, with five snapshot requests in each protocol.
+The incremental idle rows again recorded zero snapshot requests and zero worker metadata
+and journal writes, with five worker starts at each size.
+The incremental scalar medians ranged from 6.66 to 7.24 ms for sleep and 10.30 to
+11.82 ms for wake over the tested sizes.
+The timings start after untimed first publication.
+Each scalar delivery settles before its timed sleep, and the subsequent wake opens the
+committed checkpoint with no delivery pending.
+
+The [final-byte benchmark](#measuring-a-final-byte-edit) also ran directly against the
+candidate worker on Tokyo with its benchmark limits of 100 million crank computrons,
+two million slots and a 512 MiB chunk ceiling.
+Each size used five timed trials with fresh databases and a separate SQLite observer trial.
+The publication phase includes the initial checkpoint, worker exit, file sync, rename and
+directory sync.
+In each trial the driver checked the edited byte, retained markers and committed token
+after reopening the heap.
+
+| Retained payload | Boot to ready, ms | First publication, ms | Wake to ready, ms | First delivery, ms | Final-byte checkpoint, ms | Open WAL length, bytes | Submitted chunk payload, bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 MiB | 42.83 | 96.33 | 9.52 | 1.17 | 1.87 | 74,192 | 17,470 |
+| 64 MiB | 113.33 | 336.57 | 7.64 | 1.11 | 1.88 | 74,192 | 17,470 |
+| 100 MiB | 165.47 | 547.30 | 7.66 | 1.22 | 1.76 | 74,192 | 17,472 |
+
+First publication grew from 96.33 to 547.30 ms as the retained array grew from 16 to
+100 MiB.
+The subsequent final-byte checkpoint submitted one chunk row at each size.
+The WAL column measures file length immediately after the checkpoint while the worker
+still holds it open.
+The observer counts the logical blob bytes submitted for the chunk row.
+Physical storage writes require separate instrumentation.
+
+The [inbound text regression](#inbound-text-delivery) passed on Tokyo in 4.7 s.
+It checked two 23,000-byte ASCII arguments and one mixed-width Unicode argument at default
+limits.
+The 64 KiB result at 10 and 50 million computrons comes from the earlier local probe.
+
+These are fixture measurements in fresh state.
+Hosted sessions, interruption under load and reuse of existing state with a different
+executable or boot bundles still require separate staging and validation.
+Existing state continues to require the pinned executable and both boot bundles.

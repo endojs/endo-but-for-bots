@@ -763,9 +763,11 @@
         "rust/engine/targets/native/evidence/virtual-power-publication.json": "\"suite\": \"publication\"",
         "rust/engine/targets/native/test_tokyo_checkpoints.py": [
           "def test_scalar_protocols(",
-          "def test_incremental_idle_cycles("
+          "def test_incremental_idle_cycles(",
+          "def test_recorded_sparse_checkpoint("
         ],
-        "rust/engine/targets/native/evidence/tokyo-checkpoints.json": "\"revision\": \"1b7d43d892ebe738a83a72edc70b112bd4779946\""
+        "rust/engine/targets/native/evidence/tokyo-checkpoints.json": "\"revision\": \"1b7d43d892ebe738a83a72edc70b112bd4779946\"",
+        "rust/engine/targets/native/evidence/tokyo-checkpoints-57f2953a1.json": "\"revision\": \"57f2953a1e959f5364fb4f029c6685798964bc0e\""
       }
     },
     "IH-RECOVERY-CUT-1": {
@@ -914,7 +916,9 @@
       "checks": {
         "packages/thixotrope/test/ironhorse/_fixture.js": "export const makeFixture = async (",
         "packages/thixotrope/test/ironhorse/scenarios.js": "native worker decodes repeated 23000-byte text arguments at default limits",
-        "rust/engine/targets/native/recovery.py": "\"native worker decodes repeated 23000-byte text arguments at default limits\","
+        "rust/engine/targets/native/recovery.py": "\"native worker decodes repeated 23000-byte text arguments at default limits\",",
+        "rust/engine/targets/native/test_tokyo_checkpoints.py": "def test_recorded_text_delivery(",
+        "rust/engine/targets/native/evidence/tokyo-checkpoints-57f2953a1.json": "\"title\": \"native worker decodes repeated 23000-byte text arguments at default limits\""
       }
     },
     "IH-RECOVERY-STORAGE-1": {

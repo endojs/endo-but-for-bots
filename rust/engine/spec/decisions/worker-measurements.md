@@ -62,10 +62,12 @@ for the build under test.
 Count whole-file copies, hashes and worker starts across five complete cycles.
 A legacy cycle can copy twice, once on sleep and once on wake.
 Keep idle wakes separate from scalar changes.
-The [Tokyo samples](../../targets/native/evidence/tokyo-checkpoints.json) use one retained
-buffer and a counter on the revision recorded in the file.
-The [offline checks](../../targets/native/test_tokyo_checkpoints.py) recompute medians
-and logical copy totals independently of current worker timings.
+The [first Tokyo run](../../targets/native/evidence/tokyo-checkpoints.json) and
+[December 14 rerun](../../targets/native/evidence/tokyo-checkpoints-57f2953a1.json) use
+one retained buffer and a counter for the host protocol timing.
+The rerun also reports first publication, final-byte edit and default-limit text delivery.
+The [offline checks](../../targets/native/test_tokyo_checkpoints.py) recompute protocol
+medians and logical copy totals and check the recorded sparse and text results.
 Repeat the benchmark on the changed executable whenever the open sequence changes.
 Include the directory sync on an idle wake.
 Do not infer production savings, physical writes or crash behavior from these samples.
