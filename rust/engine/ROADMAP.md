@@ -16,7 +16,7 @@ Start with the [recovery path](spec/README.md#trace-the-crash-recovery-path).
 Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
 
 - [x] Start [impact analysis from a changed document](spec/README.md#start-from-a-changed-document).
-  Follow all ten vector registries to their requirements and mapped code and tests.
+  Follow all vector registries to their requirements and mapped code and tests.
   Check their declarations and the links from requirements with `specgraph doctor`.
   Trace the durable intent write and the adapter request with `IH-RECOVERY-CUT-1`.
   The worker check now exercises startup rediscovery of a journal suffix under all
@@ -168,6 +168,10 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   For four alternating empty and three-frame batches the combined WAL length
   fell from 11,177,688 to 1,339,128 bytes with a 4 KiB initial reserve.
   The worker still encodes and submits the whole changed array section.
+- [x] [Borrow live Array rows](targets/native/device-writes.md#borrowed-array-rows-during-checkpoint-encoding)
+  while encoding a dirty section and pass the validated updates directly to SQLite.
+  The sparse fixture avoids copying 50,001 items and preserves the section bytes.
+  The retry test checks ordinary Arrays and Arguments across a failed publication.
 - [x] Compare [guest disk writes through close](targets/native/device-writes.md#array-writes-on-the-guest-disk)
   with and without the reserve on the same peer workload.
   Four alternating deliveries fell from 23,822,336 to 4,136,960 bytes.

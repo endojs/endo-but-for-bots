@@ -113,6 +113,7 @@ def check():
                    "rust/engine/spec/nodes/worker-checkpoint-recovery.md",
                    "rust/engine/spec/registries/worker-recovery-vectors.md",
                    "rust/engine/spec/registries/worker-wake-vectors.md",
+                   "rust/engine/spec/registries/worker-array-encoding-vectors.md",
                    "rust/engine/spec/registries/worker-device-write-vectors.md",
                    "rust/engine/spec/registries/worker-status-write-vectors.md",
                    "rust/engine/spec/registries/worker-journal-append-vectors.md",
@@ -166,7 +167,7 @@ def check():
     print(frames, flush=True)
     snapshot = subprocess.check_output([
         "cargo", "test", "--locked", "--release", "--manifest-path", "rust/engine/Cargo.toml",
-        "-p", "ironhorse-snapshot", "--lib", "eager_restore_",
+        "-p", "ironhorse-snapshot", "--lib", "--", "eager_restore_", "extraction_counts::",
     ], cwd=ROOT, env=env, text=True)
     print(snapshot, flush=True)
     for output, names in [

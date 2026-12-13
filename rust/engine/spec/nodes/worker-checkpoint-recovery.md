@@ -55,6 +55,10 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   Include deliveries producing no frames and changes in batch size.
   Measure how often the stored array section changes and its size separately
   from the cost of the first drain and from writes to the log.
+  During [incremental encoding](../registries/worker-array-encoding-vectors.md),
+  borrow Array items from the live machine and submit validated section updates
+  to SQLite without duplicating their payloads.
+  Preserve the canonical section bytes, digest and retry behavior.
 - **IH-RECOVERY-RESERVE-1** — A small change in the length of a large stored
   array section must permit reuse of the unchanged, aligned part of the record.
   On the [SQLite workload](../registries/worker-device-write-vectors.md#array-record-capacity)

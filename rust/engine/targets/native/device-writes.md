@@ -1328,3 +1328,70 @@ another.
 Do not assume a steady-state benefit for a constant batch size.
 These counts include the filesystem journal and database fold.
 They do not measure production write rates, physical SSD writes or latency.
+
+## Borrowed Array rows during checkpoint encoding
+
+The [Array encoding requirement](../../spec/registries/worker-array-encoding-vectors.md)
+covers two copies on the path from a live machine to SQLite.
+The incremental checkpoint used to build a vector of items for every Array before
+encoding the section.
+It now borrows the same ordered rows as the whole-heap streaming writer
+(`a6b452a58`), preserving the single canonical Array section.
+SQLite also borrows the validated update buffers for the duration of the write.
+Validation still decodes and re-encodes each supplied payload.
+A dirty Array section is still encoded and hashed in full, and submitted if it changed.
+
+The earlier `codex/ironhorse-persistent-vm` experiment (`1580e1a0a`) published
+changes by owner and depended on a different store layout.
+The follow-up on `codex/ironhorse-sparse-array-checkpoints` (`491b8ba58`) wrote
+one item for an edit to a two-item Array among 40,256 Map values.
+That result depended on separate owner and item records.
+It does not establish the cost of editing one element of a single large Array.
+This worker keeps the existing heap format and can reopen the predecessor heap.
+
+To check the producer's temporary storage and canonical output, run from the root
+
+```sh
+cargo test --locked --release --manifest-path rust/engine/Cargo.toml \
+  -p ironhorse-snapshot --lib dirty_array_checkpoint_encodes_borrowed_rows -- --nocapture
+cargo test --locked --release -p ironhorse-store-sqlite --lib \
+  mixed_arrays_and_arguments_survive_rollback_retry_and_reopen
+```
+
+The first test retains 50,000 sparse items, edits a second Array and keeps an empty one.
+On the native arm64 release build, the full materialization used 1,600,128 bytes
+of item-vector capacity for 50,001 items.
+The checkpoint used 64 bytes of owner-view capacity and no owned item vectors.
+Both produced the same 1,200,064 bytes, including the empty owner.
+These counts describe specific vectors and exclude other allocations and disk traffic.
+The second test interrupts the manifest update, checks the previous values after
+reopening, retries and compares the resulting heap to a full snapshot.
+
+For a paired timing comparison, build the release worker before and after the
+change and pass the two executable paths from the repository root.
+
+```sh
+python3 -B rust/engine/targets/native/measure_array_encoding.py \
+  --before "$before" --after "$after" --samples 20
+```
+
+Each pair starts from the same closed database, alternates execution order and
+changes one item of a small Array beside a dense 100,000-item Array.
+Only the checkpoint request through its reply is timed.
+The comparison checks committed Array and meter bytes, reopens the heap at its
+acknowledged token and verifies the edited values and every retained item.
+
+[Two local runs](evidence/array-encoding.json) compared the release build at
+`1f6aed1fa` with both copies removed.
+The same machine was also running the worker integration suite.
+Each run used a fresh seed and twenty timed pairs after a warmup pair.
+
+| Run | Before, median ms | After, median ms | Median paired change, ms | Faster pairs |
+| --- | ---: | ---: | ---: | ---: |
+| First | 28.53 | 28.02 | +0.04 | 10/20 |
+| Repeat | 22.32 | 22.11 | −0.18 | 14/20 |
+
+The paired column takes the median of the individual after-minus-before differences.
+Both builds produced identical 2,400,304-byte Array and 78-byte meter payloads.
+The timings do not establish a consistent latency improvement.
+The demonstrated saving is in temporary copies.

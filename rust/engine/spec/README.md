@@ -145,6 +145,8 @@ count SQLite mutations separately and check query results after rebuild and roll
 The [array comparison](registries/worker-device-write-vectors.md#outbound-batches-and-saved-arrays)
 uses the actual peer and boot bundle, replays each input and checks the resulting
 frames and meter against a resident worker at every checkpoint.
+The [Array encoding checks](registries/worker-array-encoding-vectors.md) compare
+borrowed rows with a full snapshot, count copies and retry after a failed SQLite write.
 Elapsed times are observations and have no CI threshold.
 The frame checks require the freshly built SES bundle and run with assertions enabled.
 Use `impact IH-RECOVERY-FRAME-1` for the pipe, the SES hardener and its 1 MiB fixture.

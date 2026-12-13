@@ -38,7 +38,7 @@ use crate::store::{
     slot_page_count, CheckpointBatch, CommitToken, CommitTokenSource, HeapStore, RandomTokens,
     SmallState, StoreError, StoreManifest, FREE_SEG_ENTRIES, STORE_SCHEMA_VERSION,
 };
-use crate::store_sections::SMALL_SECTION_COUNT;
+use crate::store_sections::{SmallSection, SMALL_SECTION_COUNT};
 use crate::stream::LiveSnapshot;
 use ironhorse_vm::{Interp, RestoreSession};
 
@@ -1163,16 +1163,39 @@ fn checkpoint_to_store_core(
 
     // Select before extraction and encoding; hash only dirty candidates.
     let dirty = interp.snapshot_dirty_sections(&tracking.snapshot_baseline);
-    let small = small_state_of(interp, dirty);
+    let small = small_state_of(interp, dirty.without(ironhorse_vm::SnapshotSection::Arrays));
     let mut next_sections = prior_sections;
-    let small_updates = crate::store_sections::SmallSection::ALL
+    let small_updates = SmallSection::ALL
         .into_iter()
         .filter(|section| dirty.contains(section.vm_section()))
         .filter_map(|section| {
-            let bytes = small.encode_section(section);
+            let bytes = if section == SmallSection::Arrays {
+                // Use the same canonical view as the streaming snapshot writer.
+                // Preserve the ledger check of owned Array materialization.
+                #[cfg(debug_assertions)]
+                {
+                    let (reserved, derived) = interp.side_storage_parity();
+                    debug_assert_eq!(
+                        reserved, derived,
+                        "side-storage ledger drifted from the tables"
+                    );
+                }
+                let rows = interp.arrays_rows();
+                let mut bytes = Vec::new();
+                crate::image::encode_array_rows_into(&rows, &mut bytes);
+                #[cfg(test)]
+                extraction_counts::borrowed_arrays(&rows, rows.capacity(), bytes.len());
+                bytes
+            } else {
+                small.encode_section(section)
+            };
             let digest = crate::store_sections::section_hash(section, &bytes);
             let id = section.id() as usize;
             (digest != prior_sections[id]).then(|| {
+                #[cfg(test)]
+                if section == SmallSection::Arrays {
+                    extraction_counts::submit_arrays();
+                }
                 next_sections[id] = digest;
                 crate::store_sections::SectionUpdate { section, bytes }
             })
@@ -2893,12 +2916,23 @@ mod tests {
 
 #[cfg(test)]
 pub(crate) mod extraction_counts {
+    use ironhorse_vm::snapshot_api::ArrayRowView;
     use std::cell::Cell;
+    use std::mem::size_of;
+
+    struct BorrowedArrays {
+        items: usize,
+        view_bytes: usize,
+        payload_bytes: usize,
+    }
+
     thread_local! {
         static EXTRACT: Cell<[usize; crate::store_sections::SMALL_SECTION_COUNT]> =
             const { Cell::new([0; crate::store_sections::SMALL_SECTION_COUNT]) };
         static ENCODE: Cell<[usize; crate::store_sections::SMALL_SECTION_COUNT]> =
             const { Cell::new([0; crate::store_sections::SMALL_SECTION_COUNT]) };
+        static BORROWED_ARRAYS: Cell<Option<BorrowedArrays>> = const { Cell::new(None) };
+        static ARRAY_SUBMISSIONS: Cell<usize> = const { Cell::new(0) };
     }
     pub(super) fn record(section: ironhorse_vm::SnapshotSection) {
         EXTRACT.with(|counts| {
@@ -2914,9 +2948,115 @@ pub(crate) mod extraction_counts {
             counts.set(n);
         });
     }
+    pub(super) fn borrowed_arrays(
+        rows: &[ArrayRowView<'_>],
+        capacity: usize,
+        payload_bytes: usize,
+    ) {
+        encode(crate::store_sections::SmallSection::Arrays);
+        BORROWED_ARRAYS.set(Some(BorrowedArrays {
+            items: rows.iter().map(ArrayRowView::item_count).sum(),
+            view_bytes: capacity * size_of::<ArrayRowView<'_>>(),
+            payload_bytes,
+        }));
+    }
+
+    pub(super) fn submit_arrays() {
+        ARRAY_SUBMISSIONS.set(ARRAY_SUBMISSIONS.get() + 1);
+    }
+
     fn reset() {
+        BORROWED_ARRAYS.set(None);
+        ARRAY_SUBMISSIONS.set(0);
         EXTRACT.set([0; crate::store_sections::SMALL_SECTION_COUNT]);
         ENCODE.set([0; crate::store_sections::SMALL_SECTION_COUNT]);
+    }
+
+    // req: IH-RECOVERY-ARRAYS-1
+    #[test]
+    fn dirty_array_checkpoint_encodes_borrowed_rows() {
+        use super::*;
+        use crate::store::MemoryStore;
+        use crate::store_sections::{section_hash, split_small_state};
+        use ironhorse_vm::{parse_symbols, SnapshotDirty};
+
+        fn run(interp: &mut Interp, source: &str) {
+            let (program, names) = ironhorse_compile::compile_atoms(source).unwrap();
+            let program = interp
+                .relink_crank(&program, &parse_symbols(&names))
+                .unwrap();
+            assert!(interp.run(&program).completed, "{source}");
+        }
+
+        let signature = Signature::new("ironhorse-worker-v1");
+        let arrays = SmallSection::Arrays;
+        let id = arrays.id() as usize;
+        let mut interp = Interp::new();
+        run(
+            &mut interp,
+            "var retained = []; for (var i = 0; i < 50000; i++) retained[2*i] = i;
+             var edited = []; edited[7] = 1; var empty = []; 0",
+        );
+        let mut store = MemoryStore::new();
+        let mut session = begin_store_session(interp, &signature, &mut store)
+            .map_err(|(_, error)| error)
+            .unwrap();
+        run(
+            session.machine_mut(),
+            "edited[7] = 2; edited.length = 20; 0",
+        );
+
+        reset();
+        let owned = small_state_of(session.machine(), SnapshotDirty::all());
+        assert_eq!(EXTRACT.get()[id], 1);
+        assert_eq!(owned.arrays.iter().filter(|row| row.length == 0).count(), 1);
+        let copied_items: usize = owned.arrays.iter().map(|row| row.items.len()).sum();
+        let copied_item_bytes: usize = owned
+            .arrays
+            .iter()
+            .map(|row| row.items.capacity() * size_of::<(u32, ironhorse_vm::Slot)>())
+            .sum();
+        assert_eq!(copied_items, 50001);
+        let expected = owned.encode_section(arrays);
+
+        reset();
+        checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        assert_eq!(EXTRACT.get()[id], 0, "owned Array extractions");
+        assert_eq!(ENCODE.get()[id], 1, "Array encodes");
+        assert_eq!(ARRAY_SUBMISSIONS.get(), 1);
+        let receipt = BORROWED_ARRAYS.take().expect("borrowed Array encode");
+        assert_eq!(receipt.items, copied_items);
+        assert_eq!(receipt.payload_bytes, expected.len());
+        assert!(receipt.view_bytes < copied_item_bytes);
+        eprintln!(
+            "Array encoding: {copied_items} owned items ({copied_item_bytes} bytes of item vector capacity), \
+             zero owned items on checkpoint ({} bytes of owner view capacity), {} encoded bytes",
+            receipt.view_bytes, receipt.payload_bytes
+        );
+
+        let saved = store.read_small_state().unwrap();
+        assert_eq!(split_small_state(&saved).unwrap()[id], expected);
+        assert_eq!(
+            store.small_section_hashes().unwrap()[id],
+            section_hash(arrays, &expected)
+        );
+
+        // A mutation followed by its inverse leaves the section dirty but
+        // its canonical bytes match the committed digest.
+        run(session.machine_mut(), "edited[7] = 3; edited[7] = 2; 0");
+        reset();
+        checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        assert_eq!(EXTRACT.get()[id], 0);
+        assert_eq!(ENCODE.get()[id], 1);
+        assert_eq!(ARRAY_SUBMISSIONS.get(), 0);
+        assert!(BORROWED_ARRAYS.take().is_some());
+
+        reset();
+        checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        assert_eq!(EXTRACT.get()[id], 0);
+        assert_eq!(ENCODE.get()[id], 0);
+        assert_eq!(ARRAY_SUBMISSIONS.get(), 0);
+        assert!(BORROWED_ARRAYS.take().is_none());
     }
 
     #[test]
