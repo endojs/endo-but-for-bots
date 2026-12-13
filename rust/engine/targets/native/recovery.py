@@ -35,7 +35,8 @@ def audit(recipe, built=False):
     for req, groups in (recipe["requirements"] | recipe["callers"]).items():
         if not groups.get("sources") or not groups.get("checks"):
             raise ValueError(f"{req} needs source and witness mappings")
-        if req in ("IH-RECOVERY-BOOT-1", "IH-RECOVERY-EFFECT-1", "IH-RECOVERY-FRAME-1"):
+        if req in ("IH-RECOVERY-BOOT-1", "IH-RECOVERY-EFFECT-1",
+                   "IH-RECOVERY-FRAME-1", "IH-RECOVERY-IDLE-1"):
             if set(groups.get("bundles", {})) != BUNDLES:
                 raise ValueError(f"{req}: incorrect boot bundles")
         if req in ids:

@@ -91,6 +91,12 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   A direct resume followed by EOF reproduced all 49,152 bytes per cycle at both
   heap sizes in the exploratory run.
   The contribution of individual SQLite sidecars and filesystem metadata is unknown.
+- [x] Separate [daemon inspection, answer releases and guest reads](targets/native/device-writes.md#daemon-and-hub).
+  Five status inspections caused no worker starts, deliveries or disk writes.
+  Two answer releases woke sleeping workers without new application requests.
+  Five reads on already awake workers caused 25 deliveries and 4,362,240 guest disk
+  bytes without a worker start or checkpoint.
+  Use `trace IH-RECOVERY-IDLE-1` for both paths.
 - [ ] Measure production writes on a matched workload and locate the idle traffic
   absent from the isolated worker test.
 
@@ -167,8 +173,12 @@ Physical power loss and the M4 goal of reading only demanded objects remain open
 
 ## Next change
 
-On the checkpoint branch, extend the quiet interval comparison to the daemon and hub.
-Separate a resident worker from incidental deliveries and monitoring that wakes a vat.
+On the checkpoint branch, repeat the five resident guest reads with increasing
+amounts of unrelated hub state.
+Compare hub bytes, journal appends and guest disk writes at matched delivery counts.
+This checkout replaces the entire hub file, whereas the reported deployment writes
+changed rows.
+Keep results from the two stores distinct.
 Keep the production rate and storage qualification open until measured on the target
 system.
 Keep primitive qualification and selective access to persisted Maps on the other

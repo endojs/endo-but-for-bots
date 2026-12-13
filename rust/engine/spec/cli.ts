@@ -102,11 +102,13 @@ function formatTrace(root: string, trace: TraceReport, req: Requirement): string
     const label = command.endsWith(' worker-check') ? 'integration check' : 'native impact';
     out.push(`  ${label}: ${command}`);
   }
-  if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/virtual_power.py')) {
+  if (trace.tests.some(hit => hit.file === 'packages/thixotrope/test/ironhorse/virtual-power.mjs')) {
     out.push('  separate VM interruption test: see rust/engine/targets/native/virtual-power.md');
   }
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/device_writes.py')) {
-    out.push('  separate VM write measurement: see rust/engine/targets/native/device-writes.md');
+    const section = trace.tests.some(hit => hit.file.endsWith('/measure-ironhorse-daemon.mjs'))
+      ? '#daemon-and-hub' : '';
+    out.push(`  separate VM write measurement: see rust/engine/targets/native/device-writes.md${section}`);
   }
   out.push(
     `implementation (${trace.impl.length}):`,

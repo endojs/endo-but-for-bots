@@ -30,6 +30,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 TEST = Path("packages/thixotrope/test/ironhorse")
 BENCHMARK = Path("packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs")
+DAEMON_BENCHMARK = BENCHMARK.with_name("measure-ironhorse-daemon.mjs")
+SAMPLER = BENCHMARK.with_name("device-sample.mjs")
+DAEMON = "daemon-writes"
 QEMU = "qemu-system-aarch64"
 CUTS = ("checkpoint-intent", "checkpoint-commit", "promotion-rename", "snapshot")
 WAL_CUTS = ("wal-before-sync", "wal-after-sync")
@@ -77,14 +80,18 @@ def stage_runtime(app, suite):
             out = app / location / file.relative_to(source)
             out.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(file, out)
-    if suite == "writes":
-        (app / BENCHMARK).parent.mkdir()
-        shutil.copyfile(ROOT / BENCHMARK, app / BENCHMARK)
-        return
-    (app / TEST).mkdir(parents=True)
-    for name in ("process-daemon.mjs", "observed-daemon.mjs", "observed-hub.mjs",
-                 "effect-replay.js", "virtual-power.mjs"):
-        shutil.copyfile(ROOT / TEST / name, app / TEST / name)
+    if suite in ("writes", "daemon"):
+        driver = BENCHMARK if suite == "writes" else DAEMON_BENCHMARK
+        (app / driver).parent.mkdir()
+        for path in (driver, SAMPLER):
+            shutil.copyfile(ROOT / path, app / path)
+        if suite == "writes":
+            return
+    else:
+        (app / TEST).mkdir(parents=True)
+        for name in ("process-daemon.mjs", "observed-daemon.mjs", "observed-hub.mjs",
+                     "effect-replay.js", "virtual-power.mjs"):
+            shutil.copyfile(ROOT / TEST / name, app / TEST / name)
     bundles = Path("packages/thixotrope/dist-ironhorse")
     (app / bundles).mkdir()
     for name in ("boot.js", "worker-peer.js"):
@@ -133,7 +140,7 @@ def serial_lines(process, timeout):
 def boot(args, system, disk, action, report):
     cut = action in (*CUTS, *WAL_CUTS, *FIRST_CUTS.values(), PUBLISHED_FOLD,
                      "checkpoint-recovery", APPEND, "effect-recovery-sync")
-    measuring = action.startswith("writes-")
+    measuring = action == DAEMON or action.startswith("writes-")
     params = f"console=ttyAMA0 loglevel=2 root=/dev/vdb rootfstype=ext4 ro init=/init panic=1 -- {action}"
     command = [
         QEMU, "-machine", f"virt,accel={args.accel},gic-version=3",
@@ -155,6 +162,10 @@ def boot(args, system, disk, action, report):
             for line in serial_lines(process, args.timeout):
                 if line.startswith("IH-STACK "):
                     stack = line.removeprefix("IH-STACK ")
+                elif line.startswith("IH-DAEMON "):
+                    if action != DAEMON or "observation" in records:
+                        raise ValueError(f"unexpected daemon measurement for {action}")
+                    records["observation"] = json.loads(line.removeprefix("IH-DAEMON "))
                 elif line.startswith("IH-WRITES "):
                     row = json.loads(line.removeprefix("IH-WRITES "))
                     if not measuring or action != f"writes-{row['mode']}-{row['payloadMiB']}":
@@ -199,7 +210,7 @@ def boot(args, system, disk, action, report):
     if measuring:
         if "noatime" not in stack or "data=ordered" not in stack:
             raise ValueError(f"unexpected measurement mount: {stack}")
-        expected = ["samples"]
+        expected = ["observation"] if action == DAEMON else ["samples"]
     if list(records) != expected:
         raise ValueError(f"{action}: expected {expected}, got {list(records)}")
     report["boots"].append({"action": action, "termination": "SIGKILL" if cut else "unmounted"})
@@ -214,16 +225,18 @@ def run(args, scratch):
     args = argparse.Namespace(**{**vars(args), "kernel": kernel})
     system = system_image(args, scratch)
     app = scratch / "root/app"
-    fixtures = (
-        ("driver", app / BENCHMARK),
-        ("oracle", HERE / "device_writes.py"),
-    ) if args.suite == "writes" else (
-        ("oracle", HERE / "power_oracle.py"),
-        ("daemon_fixture", app / TEST / "process-daemon.mjs"),
-        ("driver", app / TEST / "virtual-power.mjs"),
-        ("boot", app / "packages/thixotrope/dist-ironhorse/boot.js"),
-        ("peer", app / "packages/thixotrope/dist-ironhorse/worker-peer.js"),
-    )
+    fixtures = []
+    if args.suite in ("writes", "daemon"):
+        driver = BENCHMARK if args.suite == "writes" else DAEMON_BENCHMARK
+        fixtures.extend([("driver", app / driver), ("sampler", app / SAMPLER),
+                         ("oracle", HERE / "device_writes.py")])
+    else:
+        fixtures.extend([("oracle", HERE / "power_oracle.py"),
+                         ("daemon_fixture", app / TEST / "process-daemon.mjs"),
+                         ("driver", app / TEST / "virtual-power.mjs")])
+    if args.suite != "writes":
+        bundles = app / "packages/thixotrope/dist-ironhorse"
+        fixtures.extend([("boot", bundles / "boot.js"), ("peer", bundles / "worker-peer.js")])
     report = {
         "suite": args.suite,
         "machine": "virt / virtio-blk-pci / cache=writeback / guest flushes enabled",
@@ -238,6 +251,18 @@ def run(args, scratch):
         )},
         "boots": [], "checks": {},
     }
+
+    if args.suite == "daemon":
+        from device_writes import verify_daemon_writes
+
+        disk = scratch / f"{DAEMON}.raw"
+        image(disk, 2048)
+        report["observation"] = boot(args, system, disk, DAEMON, report)["observation"]
+        try:
+            report["checks"] = verify_daemon_writes(report["observation"])
+        except ValueError as error:
+            report["invalid"] = str(error)
+        return report
 
     if args.suite == "writes":
         from device_writes import verify_device_writes, write_regressions
@@ -325,7 +350,7 @@ def main():
     parser.add_argument("--kernel", type=Path, required=True)
     parser.add_argument("--rootfs", type=Path, required=True)
     parser.add_argument("--worker", type=Path, required=True)
-    parser.add_argument("--suite", choices=(*FIRST_CUTS, "writes"), default="ordinary",
+    parser.add_argument("--suite", choices=(*FIRST_CUTS, "writes", "daemon"), default="ordinary",
                         help="use sqlite only with the separate VFS probe executable")
     parser.add_argument("--accel", choices=("hvf", "kvm", "tcg"), required=True)
     parser.add_argument("--timeout", type=int, default=180, help="seconds per guest")

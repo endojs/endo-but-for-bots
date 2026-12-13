@@ -3,27 +3,18 @@ import '@endo/init';
 import { encodeBase64 } from '@endo/base64';
 import { Fail, q } from '@endo/errors';
 import harden from '@endo/harden';
-import { execFile } from 'node:child_process';
 import { writeSync } from 'node:fs';
-import {
-  access,
-  mkdtemp,
-  readFile,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { access, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 
 import { makeDurableWorkerTransport } from '../src/core/durable-worker-transport.js';
 import { makeIronhorseEngine } from '../src/ironhorse/ironhorse-engine.js';
 import { makeNodePowers } from '../src/platform/node/powers.js';
 import { makeFsStore } from '../src/store/store-fs.js';
+import { measureDeviceSample, waitQuietInterval } from './device-sample.mjs';
 
 /** @import { PlatformPowers } from '../src/platform/powers.js' */
 
@@ -63,73 +54,6 @@ const guestWorkloads = harden(
     'sparse',
   ]),
 );
-const quietMs = 25_000;
-const runCommand = promisify(execFile);
-
-const readDeviceCounters = async () => {
-  await runCommand('sync', ['-f', guestStateRoot]);
-  const deadline = performance.now() + 5_000;
-  for (;;) {
-    const fields = (await readFile('/sys/block/vda/stat', 'utf8'))
-      .trim()
-      .split(/\s+/);
-    // Linux fields 5, 7, 9 and 16 are completed writes, written sectors,
-    // I/O in progress and completed flushes.
-    const values = [4, 6, 8, 15].map(index => fields[index]);
-    if (!values.every(value => /^\d+$/.test(value))) {
-      throw Error('Missing vda block counters');
-    }
-    const [writes, sectors, inFlight, flushes] = values.map(BigInt);
-    if (inFlight === 0n) return { writes, sectors, flushes };
-    if (performance.now() >= deadline) throw Error('vda did not drain');
-    await delay(10);
-  }
-};
-
-/** @param {bigint} value */
-const jsonCount = value => {
-  if (value > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw Error('vda counter cannot be represented exactly in the result');
-  }
-  return Number(value);
-};
-
-/** @param {() => Promise<void>} operation */
-const measureDeviceSample = async operation => {
-  const before = await readDeviceCounters();
-  const started = performance.now();
-  await operation();
-  const elapsedMs = performance.now() - started;
-  const after = await readDeviceCounters();
-  if (
-    after.sectors < before.sectors ||
-    after.writes < before.writes ||
-    after.flushes < before.flushes ||
-    (after.sectors > before.sectors && after.writes === before.writes)
-  ) {
-    throw Error('Inconsistent vda block counters');
-  }
-  return {
-    sectorsBefore: jsonCount(before.sectors),
-    sectorsAfter: jsonCount(after.sectors),
-    writesBefore: jsonCount(before.writes),
-    writesAfter: jsonCount(after.writes),
-    flushesBefore: jsonCount(before.flushes),
-    flushesAfter: jsonCount(after.flushes),
-    elapsedMs,
-  };
-};
-
-const waitQuietInterval = async () => {
-  const end = performance.now() + quietMs;
-  for (
-    let remaining = quietMs;
-    remaining > 0;
-    remaining = end - performance.now()
-  ) {
-    await delay(Math.ceil(remaining));
-  }
-};
 
 // The device workload uses a nonzero scalar seed, plus a different interior
 // byte for each sparse edit. The verification commands only read guest state.
