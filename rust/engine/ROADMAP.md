@@ -89,7 +89,7 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
 - [x] Trace parsing, reopen, same-lease repair and append in one file with
   `impact IH-RECOVERY-INPUT-1`.
   The reverse trace of `packages/thixotrope/src/store/store-fs.js` lists all four
-  locations and the native audit checks each one.
+  original locations plus passive inspection, and the native audit checks each one.
 - [x] Exercise [short destination appends](targets/native/virtual-power.md#short-destination-appends)
   and interrupt repair before directory sync.
   A complete record missing its newline and an incomplete object both recovered
@@ -162,6 +162,12 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
 - [x] Cross-check the [reported no-wake interval](targets/native/device-writes.md#service-writes-without-a-wake).
   Two workers went to sleep and the daemon recorded two snapshots during the
   24.748 seconds in which the sampled counter rose by 41,041,920 bytes.
+- [x] Compare [automatic sleep and quiet windows](targets/native/device-writes.md#observing-automatic-sleep-on-linux)
+  on an isolated Linux supervisor with the regular control adapter and worker.
+  Five first sleep snapshots coincided with 272,019,456 service write bytes on the
+  state device and the next quiet window with 147,456.
+  `IH-RECOVERY-IDLE-1` traces the sampler, pending work flag, cached journal
+  inspection and saved windows.
 - [ ] Compare target-service writes during confirmed quiet intervals and during
   sleep with a final snapshot, using the same devices and daemon generation.
   Identify which files account for the writes before changing storage policy.

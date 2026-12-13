@@ -214,6 +214,14 @@ experiments; it is not a measure of physical heap reclamation.
 `status` reports cumulative daemon-wide engine timings and a separate
 `workers[].timings` record for each full worker ID.
 Reading status leaves sleeping workers asleep.
+The `workers[].pending` flag covers queued and running transport operations,
+a scheduled crash retry and a detached worker waiting for termination.
+The filesystem store also marks a journal awaiting repair as pending.
+Status shows the last acknowledged absolute journal end without triggering repair.
+For example, `awake` can be false while a detached worker is still terminating.
+Check both endpoints before treating unchanged counts as a quiet interval.
+The [Linux sampler](../../rust/engine/targets/native/device-writes.md#passive-comparison-on-the-target-service)
+pairs these observations with separate service and volume write counters.
 For each phase, subtract the earlier `count` and `milliseconds` from a later sample
 of the same worker during the same daemon run.
 Each attempt contributes when it finishes, including a failed attempt.
