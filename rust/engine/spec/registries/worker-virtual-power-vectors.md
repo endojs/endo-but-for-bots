@@ -1,3 +1,15 @@
+---
+affects:
+  - IH-RECOVERY-CUT-1
+  - IH-RECOVERY-EFFECT-1
+  - IH-RECOVERY-FOLD-1
+  - IH-RECOVERY-HEAP-1
+  - IH-RECOVERY-INPUT-1
+  - IH-RECOVERY-REPLAY-1
+  - IH-RECOVERY-RESYNC-1
+  - IH-RECOVERY-STORAGE-1
+---
+
 # Interrupt an entire virtual machine
 
 Extend [storage fault coverage](worker-storage-fault-vectors.md#device-power-interruption)

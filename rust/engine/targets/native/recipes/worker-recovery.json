@@ -58,6 +58,7 @@
         "packages/thixotrope/src/store/store.js": "[inspectJournal]"
       },
       "checks": {
+        "packages/thixotrope/test/daemon-journal-recovery.test.js": "startup resumes healthy journal work despite a newly quarantined worker",
         "packages/thixotrope/test/ironhorse/process-daemon.mjs": [
           "boundary('journal')",
           "boundary('effect-repair-rename',",
@@ -749,12 +750,20 @@
     "IH-RECOVERY-CUT-1": {
       "sources": {
         "rust/thixotrope-ironhorse-worker/src/main.rs": "fn reserve_token(",
-        "packages/thixotrope/src/core/durable-worker-transport.js": "const checkpointInternal =",
+        "packages/thixotrope/src/core/durable-worker-transport.js": [
+          "const checkpointInternal =",
+          "store.setMeta({ ...store.getMeta(), pendingSnapshot: prepared });",
+          "running.snapshot(prepare, sleeping)"
+        ],
         "packages/thixotrope/src/core/worker-engine.js": "snapshot capture the guest heap",
         "packages/thixotrope/src/control/measured-engine.js": "worker.snapshot(prepare, sleeping)",
         "packages/thixotrope/src/store/store.js": "@typedef {object} WorkerPendingSnapshot",
         "packages/thixotrope/src/platform/node/sync-files.js": "writeTextAtomic:",
-        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "prepare?.(ref, nextToken)"
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": [
+          "prepare?.(ref, nextToken)",
+          "op: 'checkpoint',",
+          "token: nextToken,"
+        ]
       },
       "checks": {
         "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "a failed intent write never asks the worker to commit",

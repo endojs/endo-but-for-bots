@@ -1,3 +1,8 @@
+---
+affects:
+  - IH-RECOVERY-IDLE-1
+---
+
 # Writes caused by observing supervisor status
 
 For [IH-RECOVERY-IDLE-1](../nodes/worker-checkpoint-recovery.md), distinguish

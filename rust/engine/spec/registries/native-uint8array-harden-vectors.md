@@ -1,3 +1,10 @@
+---
+affects:
+  - IH-U8H-RESUME-1
+  - IH-U8H-SEM-1
+  - IH-U8H-WORK-1
+---
+
 # Native Uint8Array hardening vector packet
 
 ## Execution profile

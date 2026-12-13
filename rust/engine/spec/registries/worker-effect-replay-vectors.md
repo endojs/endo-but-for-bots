@@ -1,3 +1,10 @@
+---
+affects:
+  - IH-RECOVERY-EFFECT-1
+  - IH-RECOVERY-INPUT-1
+  - IH-RECOVERY-REPLAY-1
+---
+
 # Worker effect replay vectors
 
 These vectors verify [worker input, effects and replay](../nodes/worker-checkpoint-recovery.md)

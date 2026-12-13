@@ -9,6 +9,8 @@ import {
   runAsync,
 } from '../.specgraph/workflow/tools/specgraph.ts';
 import { retainedStatus, retainedTraceHits } from '../targets/rust/retained.ts';
+import { impactDocuments } from './document-impact.ts';
+import { registryDoctor, registryTrace } from './registries.ts';
 
 type RetainedHit = ReturnType<typeof retainedTraceHits>[number];
 type Hit = Impact['units'][number]['code'][number] | RetainedHit;
@@ -82,7 +84,7 @@ function formatImpact(root: string, impact: ImpactReport): string {
   out.push('', `totals: ${units} unit(s), ${requirements} requirement(s), ${tests} test(s), ${code} code location(s); ${dependents} dependent unit(s)`);
   const touched = impact.units.map(group =>
     `${group.id} ${group.requirements.length}/${group.total} (${Math.round(group.fraction * 100)}%)`);
-  out.push(`touched: ${touched.join(', ')}`);
+  if (touched.length) out.push(`touched: ${touched.join(', ')}`);
   return out.join('\n') + '\n';
 }
 
@@ -226,15 +228,22 @@ async function run(argv: string[], cwd: string): Promise<RunResult> {
   let root = cwd;
   let json = false;
   let command;
+  const args: string[] = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] ?? '';
     if (arg === '--root') root = resolve(cwd, argv[++i] ?? '');
     else if (arg.startsWith('--root=')) root = resolve(cwd, arg.slice(7));
     else if (arg === '--json') json = true;
-    else if (!arg.startsWith('--') && command === undefined) command = arg;
+    else if (!arg.startsWith('--')) {
+      if (command === undefined) command = arg;
+      else args.push(arg);
+    }
   }
   const textQuery = !json && (command === 'impact' || command === 'trace');
   const result = await runAsync(textQuery ? ['--json', ...argv] : argv, cwd, options);
+  if (command === 'doctor' && result.code !== 2 && result.stdout.startsWith(json ? '{' : 'doctor:')) {
+    return registryDoctor(loadSpec(root), result, json);
+  }
   if (!json && command === 'status' && result.code === 0) {
     return { ...result, stdout: formatStatus(result.stdout) };
   }
@@ -243,14 +252,29 @@ async function run(argv: string[], cwd: string): Promise<RunResult> {
   }
   if (!result.stdout.startsWith('{')) return result;
   if (command === 'impact') {
-    const impact = withRetainedImpact(root, JSON.parse(result.stdout) as Impact);
+    const original = JSON.parse(result.stdout) as Impact;
+    const documents = impactDocuments(root, cwd, args, original);
+    if (documents) {
+      const report = withRetainedImpact(root, documents) ?? documents;
+      const errors = documents.unknown.map(arg =>
+        `impact: '${arg}' is not a decision, upstream record, hole, requirement ID or node id, or a graph document path`);
+      return {
+        code: errors.length ? 1 : 0,
+        stdout: json ? JSON.stringify(report, null, 2) + '\n' : formatImpact(root, report),
+        stderr: !json && errors.length ? errors.join('\n') + '\n' : '',
+      };
+    }
+    const impact = withRetainedImpact(root, original);
     if (json) return impact ? { ...result, stdout: JSON.stringify(impact, null, 2) + '\n' } : result;
     if (impact && result.code === 0) return { ...result, stdout: formatImpact(root, impact) };
     const native = await runAsync(argv, cwd, options);
     return impact ? { ...native, stdout: formatImpact(root, impact) } : native;
   }
   if (command === 'trace' && result.code === 0) {
-    const trace = JSON.parse(result.stdout) as TraceReport;
+    const trace = JSON.parse(result.stdout) as TraceReport & { file?: string; line: number | null };
+    if (trace.file && /^spec\/registries\/[^/]+\.md$/.test(trace.file)) {
+      return registryTrace(loadSpec(root), trace.file, trace.line, json);
+    }
     const req = trace.requirement;
     if (req) {
       const hits = retainedTraceHits(root, [req.id]);
