@@ -2,7 +2,8 @@
 
 ## Current goal — SpecGraph and checkpoint performance across Thixotrope and IronHorse
 
-Prioritize this work on `codex/ironhorse-incremental-checkpoints`, based on `llm`.
+Prioritize this work on `codex/ironhorse-incremental-checkpoints`, branched from
+`bots/llm` at `e23f7f57fc2b9348fd1882073bf52c55a43323b6`.
 Keep the other roadmap milestones on `codex/ironhorse-persistent-vm` and their
 dedicated branches.
 This branch covers the specification, implementation and measurement of the worker's
@@ -84,9 +85,14 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   Test physical power loss separately on the target storage stack.
 - [x] Compare [guest disk writes](targets/native/device-writes.md) in idle intervals,
   unchanged wakes and dirty checkpoints on a dedicated volume.
-  Five clean cycles with 100 MiB retained wrote 1,060,114,432 bytes under the legacy
+  Five clean cycles with 100 MiB retained wrote 1,060,126,720 bytes under the legacy
   protocol and 245,760 bytes under the incremental protocol.
   Both protocols recorded zero bytes in the isolated 25-second quiet intervals.
+- [x] Count [logical heap copy bytes](targets/native/device-writes.md#logical-heap-copy-bytes)
+  independently of guest disk writes.
+  With 100 MiB retained, five legacy cycles copied 529,059,840 bytes at wake and
+  529,059,840 at snapshot in both the native and guest scalar runs.
+  The incremental path performed neither copy.
 - [x] Compare [direct worker and transport wakes](targets/native/device-writes.md#exploratory-results-on-december-13).
   A direct resume followed by EOF reproduced all 49,152 bytes per cycle at both
   heap sizes in the exploratory run.
@@ -150,7 +156,7 @@ Local timings do not establish the production write rate, memory use or session 
 Deployment settings, multi-session fairness, session-program round trips, general collector
 redesign and host job scheduling have separate owners or milestones.
 
-This branch implements the [December 6 handoff][plan] starting at upstream `llm` revision
+The original IronHorse roadmap follows the [December 6 handoff][plan] from `llm` revision
 `372e6adc087e4ca66700caa6380001a5b6cffc73`.
 The comparison, test drivers and original requirements are preserved on `bots/codex/pigiron`
 at `43958514e62f8bb16cd5cbc5ce27d8340d445b54`.
