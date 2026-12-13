@@ -21,14 +21,15 @@ import { makeNodePowers } from '../../src/platform/node/powers.js';
 
 const nodePowers = makeNodePowers();
 
-const [statePath] = process.argv.slice(2);
+const [statePath, startupPhase] = process.argv.slice(2);
 const packagePath = fileURLToPath(new URL('../../', import.meta.url));
 const workerBinary =
   process.env.THIXOTROPE_IRONHORSE_WORKER ??
   join(packagePath, '../../target/release/thixotrope-ironhorse-worker');
 const rawStore = makeFsStore(nodePowers, statePath);
 let ownerId;
-let armed;
+/** @type {string | undefined} */
+let armed = startupPhase;
 const increment = b64 => {
   const r = syrupCodec.makeReader(decodeBase64(b64));
   r.enterRecord();
@@ -60,23 +61,90 @@ const store = harden({
           boundary('journal');
       },
       setMeta: meta => {
+        if (id !== ownerId || armed === undefined) {
+          s.setMeta(meta);
+          return;
+        }
+        const previous = s.getMeta();
+        if (meta.pendingSnapshot && armed === 'fail-intent-write') {
+          armed = undefined;
+          throw Error('injected checkpoint intent write failure');
+        }
         s.setMeta(meta);
-        if (id === ownerId && meta.snapshot) boundary('snapshot');
+        if (meta.pendingSnapshot && !previous.pendingSnapshot) {
+          boundary('checkpoint-intent');
+        }
+        if (previous.pendingSnapshot && !meta.pendingSnapshot) {
+          boundary('checkpoint-recovery');
+        }
+        if (
+          meta.snapshot &&
+          !meta.pendingSnapshot &&
+          (meta.snapshot.token !== previous.snapshot?.token ||
+            meta.snapshot.cut !== previous.snapshot?.cut)
+        ) {
+          boundary('snapshot');
+        }
       },
     });
   },
 });
-const rawEngine = makeIronhorseEngine(nodePowers, {
-  workerBinary,
-  bootPaths: ['boot.js', 'worker-peer.js'].map(name =>
-    join(
-      process.env.THIXOTROPE_BOOT_DIR ?? join(packagePath, 'dist-ironhorse'),
-      name,
-    ),
-  ),
-  storePath: join(statePath, 'heaps'),
-  ...readIronhorseLimits(nodePowers.environment),
+const processes = harden({
+  ...nodePowers.processes,
+  spawn: (executable, args, options) => {
+    const child = nodePowers.processes.spawn(executable, args, options);
+    if (!args[0]?.endsWith('.sqlite')) return child;
+    let checkpointRequested = false;
+    return harden({
+      ...child,
+      input: fd => {
+        const stream = child.input(fd);
+        if (!stream || fd !== 0) return stream;
+        return harden({
+          ...stream,
+          write: text => {
+            if (armed === 'checkpoint-commit') {
+              const request = JSON.parse(text);
+              checkpointRequested =
+                request.op === 'checkpoint' && request.close === false;
+            }
+            stream.write(text);
+          },
+        });
+      },
+      lines: fd =>
+        fd !== 1
+          ? child.lines(fd)
+          : {
+              async *[Symbol.asyncIterator]() {
+                for await (const line of child.lines(fd)) {
+                  if (checkpointRequested && JSON.parse(line).op === 'result') {
+                    checkpointRequested = false;
+                    // The checkpoint committed. Stop before passing the reply
+                    // to the engine that would let the host promote the intent.
+                    boundary('checkpoint-commit');
+                  }
+                  yield line;
+                }
+              },
+            },
+    });
+  },
 });
+const rawEngine = makeIronhorseEngine(
+  { ...nodePowers, processes },
+  {
+    workerBinary,
+    bootPaths: ['boot.js', 'worker-peer.js'].map(name =>
+      join(
+        process.env.THIXOTROPE_BOOT_DIR ?? join(packagePath, 'dist-ironhorse'),
+        name,
+      ),
+    ),
+    storePath: join(statePath, 'heaps'),
+    ...readIronhorseLimits(nodePowers.environment),
+  },
+);
 const engine = harden({
   ...rawEngine,
   start: async options => {
@@ -162,7 +230,12 @@ process.on('message', async message => {
   try {
     if (command === 'kill-at') {
       const caller = await daemon.lookup(publication);
-      if (phase === 'snapshot') {
+      if (
+        phase === 'snapshot' ||
+        phase === 'checkpoint-intent' ||
+        phase === 'checkpoint-commit' ||
+        phase === 'fail-intent-write'
+      ) {
         await E(caller).incr();
         armed = phase;
         await daemon.getWorker(ownerId).sleep();

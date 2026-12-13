@@ -19,9 +19,13 @@ import { makeTcpNetLayer } from '@endo/ocapn/netlayer/tcp-testing';
 import { syrupCodec } from '@endo/ocapn/syrup';
 
 import { makeThixotropeDaemon } from '../src/core/daemon.js';
-import { makePeerJournalReplayEngine } from '../src/core/peer-replay-engine.js';
+import {
+  makePeerJournalReplayEngine,
+  makePeerSnapshottingReplayEngine,
+} from '../src/core/peer-replay-engine.js';
 import { MAX_TIMER_DELAY_MS } from '../src/platform/timers.js';
 import { makeFsStore } from '../src/store/store-fs.js';
+import { makeMemoryStore } from '../src/store/store-memory.js';
 import { makeTestOcapn } from './_util.js';
 import { sleepWorkers } from './_sleep-workers.js';
 
@@ -95,6 +99,67 @@ const makeDaemon = async (t, { onDeleteWorker = () => {} } = {}) => {
   t.teardown(() => daemon.shutdown());
   return daemon;
 };
+
+for (const ephemeral of [false, true]) {
+  const retirement = ephemeral ? 'ephemeral startup' : 'explicit retirement';
+  test.serial(
+    `${retirement} releases the image only after deleting worker state`,
+    async t => {
+      const store = makeMemoryStore();
+      let refuseDeletion = true;
+      let deleted = false;
+      /** @type {unknown[]} */
+      const released = [];
+      const start = async () => {
+        const daemon = await makeThixotropeDaemon(nodePowers, {
+          store: {
+            ...store,
+            deleteWorker: id => {
+              if (refuseDeletion) throw Error('worker deletion failed');
+              store.deleteWorker(id);
+              deleted = true;
+            },
+          },
+          engine: {
+            ...makePeerSnapshottingReplayEngine(nodePowers),
+            releaseSnapshot: async ref => {
+              t.true(deleted);
+              released.push(ref);
+            },
+          },
+          codec: syrupCodec,
+          makeNetlayer: ({ handlers, logger }) =>
+            makeTcpNetLayer({ handlers, logger }),
+        });
+        t.teardown(() => daemon.shutdown());
+        return daemon;
+      };
+      const daemon = await start();
+      const worker = await daemon.createWorker({ ephemeral });
+      await worker.wake();
+      await worker.sleep();
+      const { workerId } = worker;
+      const { snapshot } = store.provideWorkerStore(workerId).getMeta();
+      t.truthy(snapshot);
+      if (ephemeral) await daemon.crash();
+
+      const retire = async () => {
+        if (ephemeral) await start();
+        else await worker.retire();
+      };
+      await t.throwsAsync(retire, { message: /worker deletion failed/ });
+      t.deepEqual(released, []);
+      t.true(store.listWorkerIds().includes(workerId));
+      t.is(store.provideWorkerStore(workerId).getMeta().snapshot, snapshot);
+      if (!ephemeral) t.true(daemon.listWorkerIds().includes(workerId));
+
+      refuseDeletion = false;
+      await retire();
+      t.false(store.listWorkerIds().includes(workerId));
+      t.deepEqual(released, [snapshot?.ref]);
+    },
+  );
+}
 
 test.serial(
   'workers create workers; vat GC sweeps the unreachable',

@@ -1,0 +1,374 @@
+// @ts-check
+import test from '@endo/ses-ava/test.js';
+
+import { encodeBase64 } from '@endo/base64';
+import { makePromiseKit } from '@endo/promise-kit';
+
+import { makeMeasuredEngine } from '../src/control/measured-engine.js';
+import { makeDurableWorkerTransport } from '../src/core/durable-worker-transport.js';
+import { makeNodePowers } from '../src/platform/node/powers.js';
+import { makeMemoryStore } from '../src/store/store-memory.js';
+
+/** @import { ExecutionContext } from 'ava' */
+/** @import { PromiseKit } from '@endo/promise-kit' */
+/** @import { WorkerEngine } from '../src/core/worker-engine.js' */
+/** @import { WorkerMeta, WorkerStore } from '../src/store/store.js' */
+
+const powers = makeNodePowers();
+const workerId = 'd'.repeat(32);
+const ref = 'stable heap reference';
+
+/** @param {ExecutionContext} t */
+const setup = t => {
+  const backing = makeMemoryStore().provideWorkerStore(workerId);
+  backing.setMeta({ startNotify: 'preserve me' });
+  const events = {
+    starts: 0,
+    inits: 0,
+    commits: 0,
+    releases: 0,
+    /** @type {Array<[number, number]>} */
+    frames: [],
+  };
+  const faults = {
+    /** @type {(count: number) => Promise<void>} */
+    beforeDeliver: async () => {},
+    beforeCommit: () => {},
+    afterCommit: () => {},
+    /** @type {(meta: WorkerMeta) => void} */
+    beforeSetMeta: () => {},
+    /** @type {(meta: WorkerMeta) => void} */
+    afterSetMeta: () => {},
+    beforeExit: async () => {},
+  };
+  let open = false;
+  let nextToken = 1n;
+  const reserve = () => {
+    const token = nextToken.toString(16).padStart(32, '0');
+    nextToken += 1n;
+    return token;
+  };
+  /** @type {{ token: string, count: number } | undefined} */
+  let heap;
+  /** @type {WorkerStore} */
+  const store = {
+    ...backing,
+    setMeta: meta => {
+      faults.beforeSetMeta(meta);
+      backing.setMeta(meta);
+      faults.afterSetMeta(meta);
+    },
+  };
+  /** @type {WorkerEngine} */
+  const engine = {
+    canSnapshot: true,
+    start: async ({ onOutbound, snapshot }) => {
+      t.false(open, 'the previous writer has exited');
+      let count = 0;
+      let checkpointToken;
+      if (snapshot === null) {
+        checkpointToken = reserve();
+      } else {
+        t.is(snapshot, ref);
+        if (heap === undefined) throw Error('missing fake heap');
+        ({ count, token: checkpointToken } = heap);
+      }
+      events.starts += 1;
+      open = true;
+      return {
+        checkpointToken,
+        deliver: async message => {
+          if (message.t === 'init') {
+            events.inits += 1;
+          } else {
+            count += 1;
+            await faults.beforeDeliver(count);
+            onOutbound({ t: 'f', b64: encodeBase64(Uint8Array.of(count)) });
+          }
+        },
+        snapshot: async prepare => {
+          if (prepare === undefined) throw Error('missing prepare callback');
+          const token = reserve();
+          prepare(ref, token);
+          faults.beforeCommit();
+          heap = { token, count };
+          events.commits += 1;
+          faults.afterCommit();
+          return ref;
+        },
+        terminate: async () => {
+          await faults.beforeExit();
+          open = false;
+        },
+      };
+    },
+    releaseSnapshot: async snapshot => {
+      t.is(snapshot, ref);
+      t.false(open, 'the last writer has exited');
+      events.releases += 1;
+    },
+  };
+  const measured = makeMeasuredEngine(engine, powers.timers);
+  /** @param {number} [snapshotEveryDeliveries] */
+  const startTransport = snapshotEveryDeliveries => {
+    const transport = makeDurableWorkerTransport(powers, {
+      workerId,
+      store,
+      engine: measured.engine,
+      snapshotEveryDeliveries,
+      onFrame: (bytes, seq) => events.frames.push([seq, bytes[0]]),
+    });
+    t.teardown(() => transport.crash());
+    return transport;
+  };
+  return { events, faults, store, startTransport, timings: measured.timings };
+};
+
+test('incremental cadence advances the cut with the same incarnation', async t => {
+  t.timeout(5000);
+  const { events, faults, store, startTransport } = setup(t);
+  const worker = startTransport(1);
+  await worker.wake();
+  for (const sequence of [1, 2]) {
+    /** @type {PromiseKit<void>} */
+    const published = makePromiseKit();
+    faults.afterSetMeta = meta => {
+      if (
+        meta.snapshot?.cut === sequence &&
+        meta.pendingSnapshot === undefined
+      ) {
+        published.resolve();
+      }
+    };
+    t.true(worker.write(Uint8Array.of(0), String(sequence)));
+    // eslint-disable-next-line no-await-in-loop
+    await published.promise;
+  }
+  await worker.wake();
+  t.true(worker.isAwake());
+  t.is(events.starts, 1);
+  t.is(events.commits, 2);
+  t.is(events.releases, 0);
+  t.is(store.readJournal().length, 0);
+  t.like(store.getMeta().snapshot, { ref, cut: 2 });
+  t.deepEqual(events.frames, [
+    [1, 1],
+    [2, 2],
+  ]);
+});
+
+test('closing the transport leaves the journal for in-flight output it dropped', async t => {
+  t.timeout(5000);
+  const { events, faults, store, startTransport } = setup(t);
+  const worker = startTransport(1);
+  await worker.wake();
+  /** @type {PromiseKit<void>} */
+  const delivering = makePromiseKit();
+  /** @type {PromiseKit<void>} */
+  const finish = makePromiseKit();
+  t.teardown(() => finish.resolve());
+  faults.beforeDeliver = async count => {
+    if (count === 2) {
+      delivering.resolve();
+      await finish.promise;
+    }
+  };
+  t.true(worker.write(Uint8Array.of(0), '1'));
+  t.true(worker.write(Uint8Array.of(0), '2'));
+  await delivering.promise;
+  // The first delivery queued a checkpoint behind the second delivery.
+  worker.end();
+  finish.resolve();
+  await worker.crash();
+  t.deepEqual(events.frames, [[1, 1]]);
+  t.is(events.commits, 0);
+  t.is(store.readJournal().length, 2);
+
+  await startTransport().wake();
+  t.deepEqual(events.frames, [
+    [1, 1],
+    [1, 1],
+    [2, 2],
+  ]);
+});
+
+test('the first snapshot publishes only after success', async t => {
+  const { events, faults, store, startTransport, timings } = setup(t);
+  const worker = startTransport();
+  t.true(worker.write(Uint8Array.of(0), '1'));
+  faults.afterCommit = () => {
+    t.is(store.getMeta().pendingSnapshot, undefined);
+    t.is(store.getMeta().snapshot, undefined);
+    throw Error('lost first checkpoint reply');
+  };
+  await t.throwsAsync(worker.sleep(), {
+    message: /lost first checkpoint reply/,
+  });
+  t.is(store.readJournal().length, 1);
+  t.is(store.getMeta().snapshot, undefined);
+
+  faults.afterCommit = () => {};
+  const successor = startTransport();
+  await successor.wake();
+  await successor.sleep();
+  t.deepEqual(events.frames, [
+    [1, 1],
+    [1, 1],
+  ]);
+  t.is(events.inits, 2);
+  t.is(store.getMeta().snapshot?.ref, ref);
+  t.regex(store.getMeta().snapshot?.token ?? '', /^[a-f0-9]{32}$/);
+  t.is(store.getMeta().hubDelivery, '1');
+  t.is(store.getMeta().startNotify, 'preserve me');
+  t.is(store.readJournal().length, 0);
+  t.is(timings().snapshot.count, 2);
+});
+
+for (const committed of [false, true]) {
+  const boundary = committed ? 'after commit' : 'before commit';
+  test(`restart ${boundary} selects the matching cut before replay`, async t => {
+    const { events, faults, store, startTransport } = setup(t);
+    const worker = startTransport();
+    t.true(worker.write(Uint8Array.of(0), '1'));
+    await worker.sleep();
+    const previous = store.getMeta().snapshot;
+    t.true(worker.write(Uint8Array.of(0), '2'));
+    const interruptCheckpoint = () => {
+      t.is(store.getMeta().snapshot, previous);
+      t.like(store.getMeta().pendingSnapshot, {
+        ref,
+        cut: 2,
+        outboundBase: 2,
+        hubDelivery: '2',
+      });
+      throw Error('interrupted checkpoint');
+    };
+    if (committed) faults.afterCommit = interruptCheckpoint;
+    else faults.beforeCommit = interruptCheckpoint;
+    await t.throwsAsync(worker.sleep(), { message: /interrupted checkpoint/ });
+    t.false(worker.isAwake());
+    t.is(store.readJournal().length, 1);
+    const pending = store.getMeta().pendingSnapshot;
+
+    store.appendJournal({ b64: 'AA==', hubSequence: '3' });
+    const successor = startTransport();
+    await successor.wake();
+    t.is(store.getMeta().pendingSnapshot, undefined);
+    t.is(
+      store.getMeta().snapshot?.token,
+      committed ? pending?.token : previous?.token,
+    );
+    t.is(store.getMeta().hubDelivery, committed ? '2' : '1');
+    t.deepEqual(
+      events.frames,
+      committed
+        ? [
+            [1, 1],
+            [2, 2],
+            [3, 3],
+          ]
+        : [
+            [1, 1],
+            [2, 2],
+            [2, 2],
+            [3, 3],
+          ],
+    );
+    t.is(events.inits, 1);
+
+    const recovered = events.frames.length;
+    await successor.crash();
+    await startTransport().wake();
+    t.deepEqual(
+      events.frames.slice(recovered),
+      committed
+        ? [[3, 3]]
+        : [
+            [2, 2],
+            [3, 3],
+          ],
+    );
+    t.is(events.releases, 0, 'an update to the same ref never releases it');
+  });
+}
+
+test('uncertain metadata publication waits for exit before reopening', async t => {
+  t.timeout(5000);
+  const { events, faults, store, startTransport } = setup(t);
+  const worker = startTransport();
+  t.true(worker.write(Uint8Array.of(0), '1'));
+  await worker.sleep();
+  t.true(worker.write(Uint8Array.of(0), '2'));
+  /** @type {PromiseKit<void>} */
+  const terminating = makePromiseKit();
+  /** @type {PromiseKit<void>} */
+  const exited = makePromiseKit();
+  t.teardown(() => exited.resolve());
+  faults.beforeExit = async () => {
+    terminating.resolve();
+    await exited.promise;
+  };
+  faults.afterSetMeta = meta => {
+    if (meta.snapshot?.cut === 2) throw Error('uncertain metadata publication');
+  };
+  const interrupted = t.throwsAsync(worker.sleep(), {
+    message: /uncertain metadata publication/,
+  });
+  await terminating.promise;
+  const woke = worker.wake();
+  t.is(events.starts, 2);
+  exited.resolve();
+  await interrupted;
+  await woke;
+
+  t.is(events.starts, 3);
+  t.is(store.readJournal().length, 1, 'publication landed before truncation');
+  t.is(store.getMeta().pendingSnapshot, undefined);
+  t.deepEqual(
+    events.frames,
+    [
+      [1, 1],
+      [2, 2],
+    ],
+    'the published cut prevents replay',
+  );
+  await worker.retire();
+  t.is(events.releases, 1);
+});
+
+test('a failed intent write never asks the worker to commit', async t => {
+  const { events, faults, store, startTransport } = setup(t);
+  const worker = startTransport();
+  t.true(worker.write(Uint8Array.of(0), '1'));
+  await worker.sleep();
+  t.true(worker.write(Uint8Array.of(0), '2'));
+  faults.beforeSetMeta = meta => {
+    if (meta.pendingSnapshot !== undefined) throw Error('intent write failed');
+  };
+  await t.throwsAsync(worker.sleep(), { message: /intent write failed/ });
+  t.is(events.commits, 1);
+  t.is(store.getMeta().snapshot?.cut, 1);
+  t.is(store.readJournal().length, 1);
+  await worker.wake();
+  t.deepEqual(events.frames, [
+    [1, 1],
+    [2, 2],
+    [2, 2],
+  ]);
+});
+
+test('an unknown checkpoint token fails closed before replay', async t => {
+  const { events, store, startTransport } = setup(t);
+  const worker = startTransport();
+  t.true(worker.write(Uint8Array.of(0), '1'));
+  await worker.sleep();
+  store.setMeta({
+    ...store.getMeta(),
+    snapshot: { ref, cut: 1, token: 'f'.repeat(32) },
+  });
+  store.appendJournal({ b64: 'AA==', hubSequence: '2' });
+  await t.throwsAsync(worker.wake(), { message: /unknown checkpoint token/ });
+  t.false(worker.isAwake());
+  t.deepEqual(events.frames, [[1, 1]]);
+  t.is(store.readJournal().length, 1);
+});

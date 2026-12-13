@@ -24,6 +24,22 @@
  */
 
 /**
+ * @typedef {object} WorkerSnapshot
+ * @property {unknown} ref the engine's snapshot reference
+ * @property {number} [cut] the absolute journal index subsumed by the snapshot
+ * @property {string} [token] the committed token for an incremental snapshot
+ */
+
+/**
+ * @typedef {object} WorkerPendingSnapshot
+ * @property {string} ref the stable reference to the incremental heap
+ * @property {string} token the reserved successor token
+ * @property {number} cut the absolute journal index the successor subsumes
+ * @property {number} outboundBase the outbound sequence base of the successor
+ * @property {string} hubDelivery the highest hub delivery subsumed by the successor
+ */
+
+/**
  * @typedef {object} WorkerMeta
  * @property {string} [debugLabel] optional human-readable label; used
  *   only in diagnostics, never as an identifier
@@ -44,9 +60,9 @@
  *   progress, kept here so that a supervisor restart does not forget them;
  *   absent once a wake completes
  * @property {string} [hubDelivery] highest hub outbox sequence covered by the snapshot
- * @property {{ ref: unknown, cut?: number } | null} [snapshot]
- *   the engine snapshot and the absolute journal index (`cut`) it
- *   subsumes
+ * @property {WorkerSnapshot | null} [snapshot] the published engine snapshot
+ * @property {WorkerPendingSnapshot} [pendingSnapshot] an incremental checkpoint
+ *   intent, selected on recovery only if the heap committed its token
  * @property {number} [outboundBase] count of worker→host OCapN
  *   frames subsumed by the recorded snapshot; frames number from here
  *   (session-lifetime sequence), so the hub's inbound watermark can

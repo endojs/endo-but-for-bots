@@ -660,8 +660,8 @@ bundles, then runs the original fourteen serial AVA scenarios:
 13. Metered failure quarantine with a healthy sibling.
 14. Corrupt-image refusal and incarnation cleanup.
 
-Nine additional reliability scenarios in `test/ironhorse/reliability.js` cover
-four actual daemon SIGKILL boundaries, competing supervisors, runtime identity,
+The reliability scenarios in `test/ironhorse/reliability.js` cover
+daemon SIGKILL boundaries, competing supervisors, runtime identity,
 inspection of quarantined workers, custom heap-path refusal, and ownership-helper
 loss during worker startup.
 `ava.ironhorse.config.mjs` selects the complete native lane and runs its files serially.
@@ -670,10 +670,11 @@ supervisor lifecycle, capability mail, HTTP, and alarms, including separate HTTP
 It requires the real binary and bundles: missing artifacts fail the lane instead
 of skipping tests.
 Each scenario owns an independent directory and tears down its daemon and workers.
-Fault injection targets the counter delivery before execution and after its heap commit.
+Fault injection targets the counter delivery before execution and after guest completion.
 The original daemon crash helper drains queued transport work before stopping workers.
 The subprocess suite instead stops the daemon synchronously after journal append,
-heap commit, output acceptance, or snapshot metadata publication, then SIGKILLs it.
+guest completion, output acceptance, checkpoint intent, SQLite commit or metadata publication.
+It sends SIGKILL at each boundary and can interrupt recovery itself.
 These tests verify exactly one counter increment after a fresh process restores the store.
 They do not simulate hardware power loss or storage devices that ignore fsync.
 `THIXOTROPE_IRONHORSE_WORKER` can select a different binary.
@@ -688,18 +689,27 @@ are validated on restoration.
 The engine owns snapshot-format and store-schema versions; see
 [`versions.rs`](../../rust/engine/ironhorse-snapshot/src/versions.rs) for their compatibility roles.
 
-Snapshot references identify immutable, content-addressed SQLite files. A
-running incarnation uses a private writable copy, which the worker commits when
-it closes rather than after every crank, since nothing recovers from that copy.
-Sleep closes the worker, which folds the WAL, then saves and syncs an image and
-pairs its reference with the transport's journal cut and outbound sequence
-base. Recovery copies **that exact image**
-and replays the journal suffix; it never adopts an abandoned incarnation's
-newer database. Hub input watermarks and a durable outbox commit together before forwarding.
-Destination journals record stable outbox sequence numbers with each frame, so
-resending a frame after a daemon crash cannot duplicate a guest delivery. This MVP pays
-for a whole database copy on sleep/wake, while ordinary cranks write dirty
-state incrementally. Daemon journal/metadata writes are also synced.
+The current worker uses [incremental SQLite checkpoints](designs/ironhorse-incremental-checkpoints.md).
+A snapshot reference names a stable database.
+Its token identifies the committed state in that database.
+The first checkpoint moves a closed database into place and reopens it once.
+Later checkpoints write dirty rows in place while the worker stays alive.
+Wake opens the database directly and lets SQLite recover its WAL.
+Keep the directory and WAL together when recovering a crashed worker.
+
+Before each in-place checkpoint the transport saves the proposed token, journal cut,
+outbound sequence base and hub delivery watermark alongside the last published record.
+If the worker dies before answering, its committed token selects the correct record.
+Only after publication can the transport trim that journal prefix.
+The hub commits its input watermark with the corresponding effects before forwarding.
+A replayed frame has its original sequence number, so the hub can suppress duplicates.
+
+The runtime manifest pins the executable, bootstrap and host protocol.
+Existing deployments using the original pinned worker keep their immutable image protocol.
+A rebuilt worker requires a fresh state directory or an explicit migration.
+The new path assumes functioning durable storage and no longer computes a digest of every
+heap byte on wake.
+A commit token identifies a generation and cannot detect arbitrary file corruption.
 
 The guest crank budget defaults to 10 million computrons; trusted peer
 initialization has a separate one-billion-computron allowance, and the process
@@ -910,7 +920,7 @@ Durability is snapshot-keyed frame retention:
   snapshot plus its index), and the hub's inbound watermark, which
   commits atomically with the frame's effects, drops the duplicates
   determinism regenerates: exactly once, never lost, never twice;
-- sleep = drain, snapshot, record `{ ref, cut }`, truncate the
+- sleep = drain, snapshot, record the reference, cut and any commit token, truncate the
   subsumed journal prefix, terminate. The OCapN session — and every
   live remote reference through it — stays live; the next inbound
   frame wakes the worker.

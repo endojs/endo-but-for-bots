@@ -1,7 +1,13 @@
 // @ts-check
 import { E } from '@endo/eventual-send';
 import test from '@endo/ses-ava/test.js';
-import { appendFile, readdir, readFile, writeFile } from 'node:fs/promises';
+import {
+  access,
+  appendFile,
+  readdir,
+  readFile,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
@@ -345,6 +351,9 @@ test.serial(
             .snapshot?.ref;
           t.is(typeof ref, 'string');
           imagePath = join(f.statePath, 'heaps', 'snapshots', `${ref}.sqlite`);
+          await t.throwsAsync(() => access(`${imagePath}-wal`), {
+            code: 'ENOENT',
+          });
           original = await readFile(imagePath);
           await appendFile(imagePath, 'corrupt');
         });
@@ -352,14 +361,14 @@ test.serial(
         // owner stays asleep, so explicitly request its image in that case.
         await f.daemon.getWorker(f.ownerId).wake();
       },
-      { message: /digest mismatch/ },
+      { message: /Ironhorse worker exited \(1\)/ },
     );
     // Stop any healthy workers that startup resumed. A failed image load
     // must not leave an untracked incarnation behind after daemon cleanup.
     await f.daemon.crash();
     t.deepEqual(await readdir(join(f.statePath, 'heaps', 'incarnations')), []);
     // Loading refuses an unusable recovery image and cleanup releases ownership.
-    // Restoring the immutable image permits a fresh startup to recover work.
+    // Restoring the uncorrupted image permits a fresh startup to recover work.
     await writeFile(imagePath, original);
     await f.restart(true);
     t.is(await f.daemon.getWorker(f.ownerId).evaluate('40 + 2'), 42);
