@@ -69,6 +69,23 @@ On a fresh start, bootstrap and replay from the journal if there is still no pub
 reference, even if the previous rename left an unreferenced file in `heaps/snapshots`.
 Also run a control with successful first publication and direct resume.
 
+## Older single-file snapshots
+
+Keep a worker pinned to the copy protocol by hiding incremental support on its lock
+helper handshake.
+Use the real SQLite worker and a small counter.
+Arm the probe at the standalone close request after a journaled mutation.
+After the WAL commit frame sync succeeds, refuse the first main file page write.
+Require evidence that SQLite returned a write error on that page and retained a WAL,
+even if the worker exited successfully.
+The host must reject the snapshot before hashing or copying the database.
+The published metadata and untrimmed journal must survive unchanged.
+Restart with the same protocol, replay the journal, check the counter, then publish
+successfully and verify that a further restart resumes without duplicating the change.
+A failure inspecting the WAL path must also prevent publication.
+This check applies to a database being copied alone.
+An in-place checkpoint may retain a committed WAL alongside its main file.
+
 ## Returned storage errors
 
 | Vector | Fault and required observation |

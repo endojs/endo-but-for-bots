@@ -79,6 +79,10 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   No failed promotion may trim the journal.
   A failed WAL sync must leave the intent and untrimmed journal available for recovery.
   A failed fold of the first checkpoint must leave the private heap unpublished.
+  For the older single-file copy protocol, the host must establish after writer exit
+  that the private database has no WAL sidecar before hashing or copying it.
+  If the WAL survives or the check fails, preserve the prior publication and journal.
+  In-place checkpoints keep the database and WAL together.
   A failed trim must preserve the absolute positions of every unconsumed input.
   On reopen, an incomplete final WAL transaction leaves its predecessor visible.
   A complete durable transaction must survive a partial fold into the main file.
