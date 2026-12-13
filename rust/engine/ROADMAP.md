@@ -1,5 +1,32 @@
 # Persistent IronHorse
 
+## Current goal — SpecGraph and checkpoint performance across Thixotrope and IronHorse
+
+Make the specification the source of the crash recovery pipeline, one production module
+at a time, while removing work proportional to the unchanged heap on sleep and wake.
+Track progress by committed guest results after interruptions, actual heap copies, bytes
+submitted to SQLite, worker launches and elapsed time through the first restored delivery.
+
+- [ ] Migrate the Rust worker's checkpoint decisions using the upstream adoption workflow.
+  Pin the old behavior, give independent agents separate implementation and check views,
+  review and mutate the result, lock it, and switch the production caller.
+- [ ] Apply the same standard to Thixotrope's publication and recovery decisions.
+  Trace the real worker, both boot bundles, the journal, hub, heap store and recovery tests.
+  Exercise the actual caller in CI and report unconverted behavior separately.
+  A source inventory, a hand-maintained mapping or a passing integration suite alone
+  cannot qualify a module as graph-driven.
+- [ ] Remove avoidable boot writes, sleep restarts, idle checkpoints, whole-heap restore
+  copies and dirtying of untouched buffer extents.
+  Measure both steady-state scalar edits and late edits to large buffers.
+  Preserve the single-writer fence, durable journal, commit ordering, guest state,
+  collection timing and exact replay across restart.
+- [ ] Verify power-loss boundaries and multi-frame replay before claiming end-to-end
+  recovery qualification.
+
+The December 13 performance report motivates the disk-write and wake work here.
+Deployment settings, multi-session fairness, session-program round trips, general collector
+redesign and host job scheduling have separate owners or milestones.
+
 This branch implements the [December 6 handoff][plan] starting at upstream `llm` revision
 `372e6adc087e4ca66700caa6380001a5b6cffc73`.
 The comparison, test drivers and original requirements are preserved on `bots/codex/pigiron`
