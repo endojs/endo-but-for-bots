@@ -363,8 +363,9 @@ impl Interp {
             if count > 0 {
                 let bytes = self.chunks.payload(record.data)[..count].to_vec();
                 let target = self.array_buffers[&result_ref];
-                let out = self.chunks.slice_mut(target.data, at + count);
-                out[at..at + count].copy_from_slice(&bytes);
+                self.chunks
+                    .payload_range_mut(target.data, at..at + count)
+                    .copy_from_slice(&bytes);
             }
             at += count;
         }
@@ -421,10 +422,9 @@ impl Interp {
         bytes.extend_from_slice(&self.chunks.payload(source_buffer.data)[..copy_length as usize]);
         if copy_length > 0 {
             let target_buffer = self.array_buffers[&result];
-            let out = self
-                .chunks
-                .slice_mut(target_buffer.data, new_length as usize);
-            out[..copy_length as usize].copy_from_slice(&bytes);
+            self.chunks
+                .slice_mut(target_buffer.data, copy_length as usize)
+                .copy_from_slice(&bytes);
         }
         self.detach_array_buffer(source);
         Ok(Slot::of(Kind::Reference, Payload::Reference(result)))
@@ -1208,23 +1208,20 @@ impl Interp {
                 // ascending order (and XS's `fx_TypedArray_prototype_slice`
                 // matches), so an overlapping forward copy re-reads bytes
                 // it already wrote rather than behaving like `memmove`.
-                let out = self.chunks.slice_mut(
+                self.chunks.copy_payload_forward(
                     source_buffer.data,
-                    (source_start + byte_count).max(target_start + byte_count),
+                    source_start..source_start + byte_count,
+                    target_start,
                 );
-                for offset in 0..byte_count {
-                    out[target_start + offset] = out[source_start + offset];
-                }
                 return Ok(result);
             }
             let bytes = self.chunks.payload(source_buffer.data)
                 [source_start..source_start + byte_count]
                 .to_vec();
             let target_buffer = self.array_buffers[&target.buffer];
-            let out = self
-                .chunks
-                .slice_mut(target_buffer.data, target_start + byte_count);
-            out[target_start..target_start + byte_count].copy_from_slice(&bytes);
+            self.chunks
+                .payload_range_mut(target_buffer.data, target_start..target_start + byte_count)
+                .copy_from_slice(&bytes);
         } else {
             for offset in 0..count {
                 let value = self
@@ -1457,10 +1454,9 @@ impl Interp {
             .to_vec();
         let target_buffer = self.array_buffers[&target.buffer];
         let target_start = target.offset as usize + to as usize * size;
-        let out = self
-            .chunks
-            .slice_mut(target_buffer.data, target_start + byte_count);
-        out[target_start..target_start + byte_count].copy_from_slice(&bytes);
+        self.chunks
+            .payload_range_mut(target_buffer.data, target_start..target_start + byte_count)
+            .copy_from_slice(&bytes);
     }
 
     /// The change-array-by-copy family on `%TypedArray%.prototype`
@@ -1542,8 +1538,9 @@ impl Interp {
                     let size = bytes.len();
                     let buffer = self.array_buffers[&target.buffer];
                     let position = target.offset as usize + actual as usize * size;
-                    let out = self.chunks.slice_mut(buffer.data, position + size);
-                    out[position..position + size].copy_from_slice(&bytes);
+                    self.chunks
+                        .payload_range_mut(buffer.data, position..position + size)
+                        .copy_from_slice(&bytes);
                 }
                 Ok(result)
             }
@@ -1818,8 +1815,9 @@ impl Interp {
                         let byte_count = count as usize * size;
                         let snapshot =
                             self.chunks.payload(buffer.data)[src..src + byte_count].to_vec();
-                        let out = self.chunks.slice_mut(buffer.data, dst + byte_count);
-                        out[dst..dst + byte_count].copy_from_slice(&snapshot);
+                        self.chunks
+                            .payload_range_mut(buffer.data, dst..dst + byte_count)
+                            .copy_from_slice(&snapshot);
                     }
                 }
                 Ok(this)
@@ -1841,11 +1839,14 @@ impl Interp {
                 // out-of-bounds view throws, and a shorter one fills only the
                 // elements it still has.
                 let end = end.min(self.checked_ta_length(ta)?);
-                let buffer = self.array_buffers[&ta.buffer];
-                for i in start..end {
-                    let pos = ta.offset as usize + i as usize * size;
-                    let out = self.chunks.slice_mut(buffer.data, pos + size);
-                    out[pos..pos + size].copy_from_slice(&bytes);
+                if start < end {
+                    let buffer = self.array_buffers[&ta.buffer];
+                    let first = ta.offset as usize + start as usize * size;
+                    let last = ta.offset as usize + end as usize * size;
+                    let out = self.chunks.payload_range_mut(buffer.data, first..last);
+                    for element in out.chunks_exact_mut(size) {
+                        element.copy_from_slice(&bytes);
+                    }
                 }
                 Ok(this)
             }
@@ -1859,9 +1860,12 @@ impl Interp {
                         let hpos = ta.offset as usize + hi as usize * size;
                         let left = self.chunks.payload(buffer.data)[lpos..lpos + size].to_vec();
                         let right = self.chunks.payload(buffer.data)[hpos..hpos + size].to_vec();
-                        let out = self.chunks.slice_mut(buffer.data, hpos + size);
-                        out[lpos..lpos + size].copy_from_slice(&right);
-                        out[hpos..hpos + size].copy_from_slice(&left);
+                        self.chunks
+                            .payload_range_mut(buffer.data, lpos..lpos + size)
+                            .copy_from_slice(&right);
+                        self.chunks
+                            .payload_range_mut(buffer.data, hpos..hpos + size)
+                            .copy_from_slice(&left);
                         lo += 1;
                         hi -= 1;
                     }
@@ -1909,10 +1913,12 @@ impl Interp {
                                 .to_vec();
                             let target_buffer = self.array_buffers[&ta.buffer];
                             let target_start = ta.offset as usize + offset as usize * size;
-                            let out = self
-                                .chunks
-                                .slice_mut(target_buffer.data, target_start + byte_count);
-                            out[target_start..target_start + byte_count].copy_from_slice(&snapshot);
+                            self.chunks
+                                .payload_range_mut(
+                                    target_buffer.data,
+                                    target_start..target_start + byte_count,
+                                )
+                                .copy_from_slice(&snapshot);
                         } else {
                             // Different element types convert source values. Read
                             // the complete list first so overlapping views behave
@@ -2109,8 +2115,9 @@ impl Interp {
         let size = le.len();
         let buf = self.array_buffers[&ta.buffer];
         let base = ta.offset as usize + index as usize * size;
-        let out = self.chunks.slice_mut(buf.data, base + size);
-        out[base..base + size].copy_from_slice(&le);
+        self.chunks
+            .payload_range_mut(buf.data, base..base + size)
+            .copy_from_slice(&le);
         Ok(())
     }
 
@@ -2241,8 +2248,9 @@ impl Interp {
             if let Some(index) = self.ta_valid_index(ta, n) {
                 let base = ta.offset as usize + index as usize * 8;
                 let buf = self.array_buffers[&ta.buffer];
-                let out = self.chunks.slice_mut(buf.data, base + 8);
-                out[base..base + 8].copy_from_slice(&u.to_le_bytes());
+                self.chunks
+                    .payload_range_mut(buf.data, base..base + 8)
+                    .copy_from_slice(&u.to_le_bytes());
                 self.meter.tick_raw(TYPED_ARRAY_ELEMENT_METERING);
             }
             return Ok(());
@@ -2286,8 +2294,9 @@ impl Interp {
             let le = encode_element_le(ta.kind, num)
                 .ok_or(Step::Host(Halt::NotImplemented("typed-array-set:bigint")))?;
             let buf = self.array_buffers[&ta.buffer];
-            let out = self.chunks.slice_mut(buf.data, base + size);
-            out[base..base + size].copy_from_slice(&le);
+            self.chunks
+                .payload_range_mut(buf.data, base..base + size)
+                .copy_from_slice(&le);
             self.meter.tick_raw(TYPED_ARRAY_ELEMENT_METERING);
         }
         Ok(())
@@ -2454,8 +2463,9 @@ impl Interp {
             _ => return Err(Step::Host(Halt::EngineInvariant("atomics:op"))),
         };
         if let Some(new) = new {
-            let out = self.chunks.slice_mut(data, bpos + size);
-            out[bpos..bpos + size].copy_from_slice(&new.to_le_bytes()[..size]);
+            self.chunks
+                .payload_range_mut(data, bpos..bpos + size)
+                .copy_from_slice(&new.to_le_bytes()[..size]);
         }
         self.meter.tick_raw(ATOMICS_OP_METERING);
         if op == 6 {
@@ -2592,8 +2602,10 @@ impl Interp {
     ) {
         let size = le.len();
         let buf = self.array_buffers[&buffer];
-        let out = self.chunks.slice_mut(buf.data, abs as usize + size);
-        out[abs as usize..abs as usize + size].copy_from_slice(le);
+        let start = abs as usize;
+        self.chunks
+            .payload_range_mut(buf.data, start..start + size)
+            .copy_from_slice(le);
     }
 
     /// Read a `getBigInt64`/`getBigUint64` element (`kind` 0 signed, 1
