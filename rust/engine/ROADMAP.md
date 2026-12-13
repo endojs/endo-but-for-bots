@@ -120,6 +120,11 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   For four alternating empty and three-frame batches the combined WAL length
   fell from 11,177,688 to 1,339,128 bytes with a 4 KiB initial reserve.
   The worker still encodes and submits the whole changed array section.
+- [x] Compare [guest disk writes through close](targets/native/device-writes.md#array-writes-on-the-guest-disk)
+  with and without the reserve on the same peer workload.
+  Four alternating deliveries fell from 23,822,336 to 4,136,960 bytes.
+  Moving the retained row by 24 bytes per delivery still cost 23,396,352 bytes.
+  Trace `IH-RECOVERY-RESERVE-1` for the workload, offset checks and storage code.
 - [ ] Measure production writes on a matched workload and locate the idle traffic
   absent from the isolated worker test.
 
@@ -196,11 +201,12 @@ Physical power loss and the M4 goal of reading only demanded objects remain open
 
 ## Next change
 
-On the checkpoint branch, measure full guest disk writes on the
-[real peer workload](targets/native/device-writes.md#real-peer-deliveries-and-array-capacity).
-Include the fold and filesystem journal, keep the control copies off the measured
-volume and compare alternating batches against matched workers without the reserve.
-Measure an array whose contents shift before expanding this optimization further.
+On the checkpoint branch, use the
+[passive comparison](targets/native/device-writes.md#passive-comparison-on-the-target-service)
+to distinguish idle wakes from deliveries without waking sleeping workers.
+Keep per-vat elapsed time separate from daemon-wide totals.
+For array writes, check how often retained rows move on representative workloads
+before changing the storage layout.
 Keep the production rate and storage qualification open until measured on the target
 system.
 Keep primitive qualification and selective access to persisted Maps on the other
