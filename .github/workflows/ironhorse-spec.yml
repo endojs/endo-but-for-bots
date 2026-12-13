@@ -43,11 +43,15 @@ jobs:
           package-manager-cache: false
       - name: Check the graph and production inventory
         run: |
+          cargo --version
           "$GRAPH" setup
           npm --prefix rust/engine/.specgraph/workflow install --ignore-scripts --no-package-lock --no-audit --no-fund
           rust/engine/.specgraph/workflow/node_modules/.bin/tsc -p rust/engine/targets/rust/tsconfig.json
           "$GRAPH" doctor
           "$GRAPH" status
+          "$GRAPH" check checkpoint-policy
+          "$GRAPH" impact IH-POLICY-BOOT-1 IH-RECOVERY-HEAP-1
+          node --test rust/engine/spec/test-cli.mjs
           "$GRAPH" trace rust/thixotrope-ironhorse-worker/src/main.rs
           python3 "$GATE" impact IH-RECOVERY-CUT-1
           python3 "$GATE" audit
@@ -95,5 +99,6 @@ jobs:
       - run: corepack yarn install --immutable
       - name: Run the native checkpoint and recovery witnesses
         run: |
+          cargo --version
           rust/engine/spec/specgraph setup
           rust/engine/spec/specgraph worker-check

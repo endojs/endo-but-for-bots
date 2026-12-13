@@ -3,5 +3,5 @@
   "compilerOptions": {
     "typeRoots": ["../../.specgraph/workflow/node_modules/@types"]
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "../../spec/cli.ts"]
 }

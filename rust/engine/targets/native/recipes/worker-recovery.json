@@ -56,11 +56,17 @@
         "rust/engine/ironhorse-snapshot/src/machine.rs": "fn checkpoint_to_store_core(",
         "rust/engine/ironhorse-snapshot/src/store.rs": "pub fn mint_token(",
         "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn commit_verified(",
-        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "snapshot: async prepare =>"
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "snapshot: async (prepare, sleeping = false) =>",
+        "rust/engine/ironhorse-vm/src/value.rs": "fn payload_range_mut(",
+        "rust/engine/ironhorse-vm/src/interp/natives/base64.rs": "fn call_uint8_array_base64(",
+        "rust/engine/ironhorse-vm/src/interp/natives/buffer.rs": "fn ta_indexed_element_set(",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "cut === snapshotCut &&"
       },
       "checks": {
         "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "reserved_token_selects_the_durable_heap_after_process_failure",
-        "packages/thixotrope/test/ironhorse/delivery.js": "native delivery includes cleanup frames and restores"
+        "packages/thixotrope/test/ironhorse/delivery.js": "native first sleep publishes without relaunch and restores the published heap directly",
+        "rust/engine/ironhorse-vm/src/interp/tests/buffer_checkpoint.rs": "fn restored_buffer_native_writes_dirty_only_destination_extents(",
+        "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "incremental sleep preserves a clean cut-zero snapshot and checkpoints deliveries"
       }
     },
     "IH-RECOVERY-CUT-1": {
@@ -68,7 +74,7 @@
         "rust/thixotrope-ironhorse-worker/src/main.rs": "fn reserve_token(",
         "packages/thixotrope/src/core/durable-worker-transport.js": "const checkpointInternal =",
         "packages/thixotrope/src/core/worker-engine.js": "snapshot capture the guest heap",
-        "packages/thixotrope/src/control/measured-engine.js": "worker.snapshot(prepare)",
+        "packages/thixotrope/src/control/measured-engine.js": "worker.snapshot(prepare, sleeping)",
         "packages/thixotrope/src/store/store.js": "@typedef {object} WorkerPendingSnapshot",
         "packages/thixotrope/src/platform/node/sync-files.js": "writeTextAtomic:",
         "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "prepare?.(ref, nextToken)"
@@ -85,12 +91,50 @@
         "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const acceptTokens =",
         "packages/thixotrope/src/core/durable-worker-transport.js": "const recoverSnapshot =",
         "packages/thixotrope/src/core/daemon.js": "const retireWorkerNow =",
-        "packages/thixotrope/src/store/store-fs.js": "truncateJournal: upTo =>"
+        "packages/thixotrope/src/store/store-fs.js": "truncateJournal: upTo =>",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn stored_manifest("
       },
       "checks": {
         "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('checkpoint-commit')",
         "packages/thixotrope/test/ironhorse/reliability.js": "repeated SIGKILL recovery at ${phase} selects the matching heap token",
-        "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "an unknown checkpoint token fails closed before replay"
+        "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "an unknown checkpoint token fails closed before replay",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "fn eager_restore_reuses_the_owned_chunk_allocation("
+      }
+    },
+    "IH-RECOVERY-INTENT-1": {
+      "sources": {
+        "packages/thixotrope/src/core/durable-worker-transport.js": "pendingSnapshot.ref === snapshot.ref &&",
+        "packages/thixotrope/src/store/store.js": "@typedef {object} WorkerPendingSnapshot"
+      },
+      "checks": {
+        "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "restart rejects a checkpoint intent with a ${invalid}"
+      }
+    }
+  },
+  "callers": {
+    "IH-POLICY-BOOT-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "Event::Boot,"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn supervised_bootstrap_is_durable_only_after_an_explicit_checkpoint("
+      }
+    },
+    "IH-POLICY-STOP-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "Event::Close,"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn reserved_token_selects_the_durable_heap_after_process_failure(",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn cranks_are_committed_at_close_and_not_before("
+      }
+    },
+    "IH-POLICY-REQUEST-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "let event = Event::Checkpoint {"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn reserved_token_selects_the_durable_heap_after_process_failure("
       }
     }
   }
