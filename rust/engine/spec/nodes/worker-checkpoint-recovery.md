@@ -83,6 +83,11 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   On reopen, an incomplete final WAL transaction leaves its predecessor visible.
   A complete durable transaction must survive a partial fold into the main file.
   The token and guest contents must agree before replay starts.
+- **IH-RECOVERY-FOLD-1** — Once the consumer publishes an in-place checkpoint and
+  removes its covered journal entries, a stop during the last connection's fold must
+  preserve the published token and heap contents at the stable reference.
+  Resume from that cut with the same outbound base and hub delivery watermark.
+  Never depend on replay of a removed input.
 - **IH-RECOVERY-COPY-1** — For a pinned worker using the older single-file protocol,
   wait for successful writer exit and establish that the private database has no WAL
   sidecar before hashing or copying it.

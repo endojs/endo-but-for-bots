@@ -114,6 +114,7 @@ Use these requirement IDs with `trace` in execution order.
 | IH-RECOVERY-CUT-1 | The transport saves the proposed journal position and sequence numbers. |
 | IH-RECOVERY-HEAP-1 | SQLite commits the reserved token with the heap changes. |
 | IH-RECOVERY-STORAGE-1 | Check the surviving heap, token and journal when a storage operation fails. |
+| IH-RECOVERY-FOLD-1 | Follow an acknowledged checkpoint through journal trimming and SQLite close. |
 | IH-RECOVERY-COPY-1 | Check that a pinned older worker left a self-contained database before copying it. |
 | IH-RECOVERY-RESYNC-1 | Sync a surviving WAL and its directory before readiness can authorize journal trimming. |
 | IH-RECOVERY-WAKE-1 | Inspect lazy attachment, bounded buffer accesses and SQLite read volumes. |

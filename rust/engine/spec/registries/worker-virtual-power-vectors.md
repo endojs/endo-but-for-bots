@@ -1,8 +1,8 @@
 # Interrupt an entire virtual machine
 
 Extend [storage fault coverage](worker-storage-fault-vectors.md#device-power-interruption)
-for IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1
-IH-RECOVERY-STORAGE-1 and IH-RECOVERY-RESYNC-1.
+for IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1,
+IH-RECOVERY-STORAGE-1, IH-RECOVERY-FOLD-1 and IH-RECOVERY-RESYNC-1.
 A new machine cannot access the previous guest's page cache.
 
 Use the real daemon, runtime and boot bundles.
