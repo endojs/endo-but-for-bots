@@ -3,7 +3,9 @@
 [IH-RECOVERY-REPLAY-1 and IH-RECOVERY-INTENT-1](../nodes/worker-checkpoint-recovery.md)
 govern this choice.
 The consumer reads the published snapshot P and optional pending intent N from metadata.
-The worker reports the committed heap token after SQLite recovery.
+The worker reports the committed heap token after SQLite recovery and the
+[recovery sync](worker-storage-fault-vectors.md#writer-exit-before-wal-sync).
+Until readiness, preserve both records and the entire untrimmed journal.
 Only the consumer knows the input position, outbound base and hub watermark for each token.
 Select these fields together before replaying any input.
 
