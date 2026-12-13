@@ -42,6 +42,23 @@ The incremental protocol must perform no whole-heap copy or hash, start one work
 per wake, skip clean checkpoints and publish one checkpoint per dirty sleep.
 Both quiet cases must have zero such operations.
 The legacy control must exercise the actual copy path.
+For both the host benchmark and the device workload, record each completed
+heap copy as a phase (`wake` or `snapshot`) and a logical source length.
+Count bytes in the existing whole-file hash stream under exclusive ownership.
+Match the exact source and credit it only after the copy succeeds.
+Do not read the file again or multiply the initial heap size by the operation count.
+A rename, a WAL write and a SQLite row submission are not file copies.
+
+Report an ordered `heapCopySamples` array of `{ phase, bytes }` records, with
+byte counts as decimal strings.
+Use an empty array for incremental and quiet cases.
+On legacy active workloads require five pairs and a matching hash for each copy.
+The host scalar loop starts awake and snapshots before its next wake.
+Each device cycle starts asleep, wakes and then snapshots.
+Each copy must cover at least the retained payload.
+A wake that follows a snapshot must copy exactly that published length.
+The first device wake must copy the initial published length.
+Keep these logical lengths separate from guest block or physical write counts.
 Check the published journal position and drained suffix.
 After measuring, verify the persisted counter and buffer in a new worker.
 An idle resident must first sleep outside the measurement window.
