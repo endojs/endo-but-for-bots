@@ -90,8 +90,8 @@
       },
       "review": {
         "by": "coordinator",
-        "reason": "Compared the VM remounts with the checkpoint and journal vectors. The guest lost the promotion rename and the unsynced destination line. The second recovery stop covered the header-only journal. Cuts inside SQLite, initial publication and physical device loss remain open.",
-        "at": "2026-12-13T05:50:45.765Z"
+        "reason": "Checked 38 VM boots with 14 interruptions against the selected records and replayed journal suffixes. The WAL probes bracket the native sync. The interrupted fold used an unpublished heap. In-flight flushes, incremental folds and physical power loss remain open.",
+        "at": "2026-12-13T06:06:38.880Z"
       }
     }
   }

@@ -52,13 +52,26 @@ The [virtual power vectors](../registries/worker-virtual-power-vectors.md) also
 exercise checkpoint selection before and after the commit reply, an unsynced
 promotion rename and an interrupted restart after recording the selection.
 
+The [separate SQLite probe](../../targets/native/evidence/virtual-power-sqlite.json)
+stopped the VM after a complete WAL commit frame on either side of the native sync.
+Recovery chose the predecessor before sync and the successor after sync.
+Both selections survived another interruption before pruning.
+The probe also stopped during the first fold, after one main page write.
+The [ordinary worker](../../targets/native/evidence/virtual-power.json) stopped after
+the initial heap rename before directory sync.
+Both first-publication cases replayed the complete six-input journal and then
+resumed a new checkpoint without replay on the next boot.
+
 ## Still open
 
 The second journal interruption occurred with only the header on disk.
 Check the case where a complete unsynced line survives on the VM.
 A torn final line also needs a separate vector and oracle before claiming coverage.
-Interrupt the guest during WAL sync and during the fold into the main file.
-Exercise initial heap publication before its directory sync.
+The first renamed heap disappeared on remount.
+Check a surviving unreferenced heap separately.
+The two WAL cuts bracket the native sync.
+An interruption while the kernel services the flush remains open, as does a fold
+of an already published heap during incremental checkpointing.
 Check the surviving records against the applicable recovery vectors on a fresh mount.
 The controller killed the guest while the host and its caches remained powered.
 Qualifying a physical storage stack requires a separate device test and its own record

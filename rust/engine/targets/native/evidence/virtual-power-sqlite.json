@@ -1,0 +1,325 @@
+{
+  "suite": "sqlite",
+  "machine": "virt / virtio-blk-pci / cache=writeback / guest flushes enabled",
+  "host": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "qemu": "QEMU emulator version 11.1.2",
+  "accel": "hvf",
+  "sha256": {
+    "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
+    "system": "9010f74de39db1fc6037cf687dbc3a682c65919140fac6c687b1966617b33fa4",
+    "worker": "35d82f5c83a90c40cd78c814600aa8b57ac748291baed5d956fdb61f19455f8b",
+    "controller": "448d10b4038d0dfb9341fdcdc488f2c0ec1afcad1a30c85dd85486259038f839",
+    "oracle": "3ab94c899cc6a632060353cc75014ac0621f91d9b986cd931af507389484f21a",
+    "init": "9e5223eebe87c95a129fb6bdeab060752299330896957f35c806cf0251641af5",
+    "daemon_fixture": "20df09760f3d81763acaeacec338b64e3722d01b077db6eca862f87e32027f58",
+    "driver": "a5ad089dfe19f63f39e4a5003b0a1e9c1fb8dd0da42e3169a1c99ce382ed191a",
+    "boot": "56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82",
+    "peer": "8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd"
+  },
+  "boots": [
+    {
+      "action": "first-seed",
+      "termination": "unmounted"
+    },
+    {
+      "action": "first-fold",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "seed",
+      "termination": "unmounted"
+    },
+    {
+      "action": "wal-before-sync",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "checkpoint-recovery",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "wal-after-sync",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "checkpoint-recovery",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    }
+  ],
+  "checks": {
+    "first-fold": {
+      "phase": "first-fold",
+      "checkpoint": {
+        "token": "7254500122ed9c1948a8fcd8d3ca4d84",
+        "ref": "3c9f9f2d966a781879906abe22bf6a2af803d6417f7e204c5f93ff6638756660",
+        "cut": 8,
+        "outbound_base": 10,
+        "hub_delivery": 8
+      },
+      "checkpoint_request": {
+        "heap": "/state/daemon/heaps/incarnations/vat-owner-ed08d5a1-nYAw2D/heap.sqlite",
+        "token": "d96babda88893ebbebb51a92d6867cb0",
+        "close": true
+      },
+      "hub_watermark": 8,
+      "unpruned_journal_sha256": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+      "increment_index": 4,
+      "recovery_start": {
+        "ref": null,
+        "token": "e3fce856d795d1d774b11021e4bd2328"
+      },
+      "restart_start": {
+        "ref": "3c9f9f2d966a781879906abe22bf6a2af803d6417f7e204c5f93ff6638756660",
+        "token": "7254500122ed9c1948a8fcd8d3ca4d84"
+      },
+      "recovered_counts": [
+        1,
+        1
+      ],
+      "replayed_inputs": [
+        6,
+        0
+      ],
+      "sqlite_trace": [
+        {
+          "role": "wal",
+          "op": "write",
+          "offset": 12763792,
+          "length": 24,
+          "commit": true,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "wal",
+          "op": "write",
+          "offset": 12763816,
+          "length": 4096,
+          "commit": false,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "wal",
+          "op": "sync",
+          "offset": 0,
+          "length": 0,
+          "commit": true,
+          "armed": true,
+          "rc": 0,
+          "flags": 2
+        },
+        {
+          "role": "wal",
+          "op": "sync",
+          "offset": 0,
+          "length": 0,
+          "commit": false,
+          "armed": true,
+          "rc": 0,
+          "flags": 2
+        },
+        {
+          "role": "main",
+          "op": "fold-start",
+          "offset": 0,
+          "length": 0,
+          "commit": false,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "main",
+          "op": "write",
+          "offset": 0,
+          "length": 4096,
+          "commit": false,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "main",
+          "op": "cut",
+          "boundary": "first-fold",
+          "offset": 0,
+          "length": 4096,
+          "commit": false,
+          "armed": true,
+          "rc": 0,
+          "pid": 120,
+          "frameOffset": 12763792,
+          "pageSize": 4096,
+          "databasePages": 3067,
+          "syncFlags": 2
+        }
+      ]
+    },
+    "wal-before-sync": {
+      "phase": "wal-before-sync",
+      "selected": "predecessor",
+      "checkpoint": {
+        "token": "fd9af66f7cac8ef0762e482b88bd36b5",
+        "ref": "90ffb87339cacc1ebe1db895f6ff077a15fd29466324dc566083e929d4eb9d12",
+        "cut": 2,
+        "outbound_base": 4,
+        "hub_delivery": 2
+      },
+      "hub_watermark": 6,
+      "unpruned_journal_sha256": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+      "recovered_counts": [
+        1,
+        1
+      ],
+      "replayed_inputs": [
+        2,
+        0
+      ],
+      "checkpoint_request": {
+        "heap": "/state/daemon/heaps/snapshots/90ffb87339cacc1ebe1db895f6ff077a15fd29466324dc566083e929d4eb9d12.sqlite",
+        "token": "97560a477e4c1f8adc75619988d6d263",
+        "close": false
+      },
+      "sqlite_trace": [
+        {
+          "role": "wal",
+          "op": "write",
+          "offset": 486192,
+          "length": 24,
+          "commit": true,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "wal",
+          "op": "write",
+          "offset": 486216,
+          "length": 4096,
+          "commit": false,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "wal",
+          "op": "cut",
+          "boundary": "wal-before-sync",
+          "offset": 486192,
+          "length": 4120,
+          "commit": true,
+          "armed": true,
+          "rc": 0,
+          "pid": 120,
+          "frameOffset": 486192,
+          "pageSize": 4096,
+          "databasePages": 3078,
+          "syncFlags": 2
+        }
+      ],
+      "owner_start": {
+        "ref": "90ffb87339cacc1ebe1db895f6ff077a15fd29466324dc566083e929d4eb9d12",
+        "token": "fd9af66f7cac8ef0762e482b88bd36b5"
+      },
+      "increment_index": 2
+    },
+    "wal-after-sync": {
+      "phase": "wal-after-sync",
+      "selected": "successor",
+      "checkpoint": {
+        "token": "6d0484811a78d4611250b4fe296ff038",
+        "ref": "90ffb87339cacc1ebe1db895f6ff077a15fd29466324dc566083e929d4eb9d12",
+        "cut": 4,
+        "outbound_base": 6,
+        "hub_delivery": 4
+      },
+      "hub_watermark": 6,
+      "unpruned_journal_sha256": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+      "recovered_counts": [
+        1,
+        1
+      ],
+      "replayed_inputs": [
+        0,
+        0
+      ],
+      "checkpoint_request": {
+        "heap": "/state/daemon/heaps/snapshots/90ffb87339cacc1ebe1db895f6ff077a15fd29466324dc566083e929d4eb9d12.sqlite",
+        "token": "6d0484811a78d4611250b4fe296ff038",
+        "close": false
+      },
+      "sqlite_trace": [
+        {
+          "role": "wal",
+          "op": "write",
+          "offset": 486192,
+          "length": 24,
+          "commit": true,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "wal",
+          "op": "write",
+          "offset": 486216,
+          "length": 4096,
+          "commit": false,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "wal",
+          "op": "sync",
+          "offset": 0,
+          "length": 0,
+          "commit": true,
+          "armed": true,
+          "rc": 0,
+          "flags": 2
+        },
+        {
+          "role": "wal",
+          "op": "cut",
+          "boundary": "wal-after-sync",
+          "offset": 486192,
+          "length": 4120,
+          "commit": true,
+          "armed": true,
+          "rc": 0,
+          "pid": 120,
+          "frameOffset": 486192,
+          "pageSize": 4096,
+          "databasePages": 3078,
+          "syncFlags": 2
+        }
+      ],
+      "owner_start": {
+        "ref": "90ffb87339cacc1ebe1db895f6ff077a15fd29466324dc566083e929d4eb9d12",
+        "token": "6d0484811a78d4611250b4fe296ff038"
+      },
+      "increment_index": 2
+    }
+  },
+  "stack": "7.0.14-linuxkit v22.23.4 /dev/vda /state ext4 rw,relatime,data=ordered 0 0 write back"
+}

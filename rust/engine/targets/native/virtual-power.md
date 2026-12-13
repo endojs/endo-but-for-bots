@@ -11,7 +11,7 @@ This LinuxKit build has external initramfs support disabled.
 The [test vectors](../../spec/registries/worker-virtual-power-vectors.md) define the
 expected records at each interruption.
 This is a separate test from `specgraph worker-check`.
-It needs about 5 GiB of temporary disk space and 1.5 GiB of guest RAM.
+It needs about 6 GiB of temporary disk space and 1.5 GiB of guest RAM.
 The host creates all writable images in a private temporary directory and removes
 them when the test exits.
 Only run the guest init script as PID 1 in this VM.
@@ -92,22 +92,91 @@ Compare the decisions, sequences and counts across runs.
 The controller copies closed seed disks to isolate cases.
 Those test setup copies are outside the measured worker path.
 
+## Run the SQLite probe separately
+
+The [probe builder](../../../thixotrope-ironhorse-worker/tests/sqlite-fault/build.py)
+links the test VFS into a separate executable with its own temporary Cargo target.
+Use the same Cargo cross environment as for the ordinary build.
+Set `CC_aarch64_unknown_linux_musl` to the compiler executable for that target.
+For the recorded run this was a wrapper calling `zig cc -target aarch64-linux-musl`.
+The wrapper removed the redundant Rust-style target argument from the C build.
+The archiver wrapper ran `zig ar`.
+The following commands locate the SQLite header bundled with the locked dependency
+and build the test executable.
+
+```sh
+(
+  target=aarch64-unknown-linux-musl
+  set -- "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/libsqlite3-sys-0.28.0/sqlite3
+  test "$#" -eq 1 && test -f "$1/sqlite3.h" || exit 1
+  sqlite_include=$1
+  python3 -B rust/thixotrope-ironhorse-worker/tests/sqlite-fault/build.py \
+    --target "$target" --cc "$CC_aarch64_unknown_linux_musl" \
+    --sqlite-include "$sqlite_include" --output target/worker-sqlite-probe
+)
+```
+
+Run the controller with that executable for every boot of the probe suite.
+
+```sh
+PATH="$(brew --prefix e2fsprogs)/sbin:$PATH" \
+  python3 -B rust/engine/targets/native/virtual_power.py --accel hvf --suite sqlite \
+  --kernel /Applications/Docker.app/Contents/Resources/linuxkit/kernel \
+  --rootfs "$HOME/ironhorse-guest/rootfs" --worker target/worker-sqlite-probe
+```
+
+Only the selected owner's checkpoint request arms the probe.
+The [test VFS](../../../thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c)
+identifies the WAL commit frame from the header, salts and completed payload.
+For the fold it also observes the subsequent WAL sync and SQLite checkpoint notification.
+It records the boundary on guest tmpfs and stops the writer before returning to SQLite.
+The daemon checks the trace and the stopped state of that worker PID before reporting
+the boundary to the external controller.
+The [checker](power_oracle.py) verifies the trace against the expected phase,
+then checks recovery from the original disk on a fresh guest.
+The ordinary worker and the probe must never alternate on one state disk.
+
 ## December 13, 2026 observations
 
-The [run record](evidence/virtual-power.json) covers 21 boots including eight abrupt stops.
+The [ordinary release](evidence/virtual-power.json) ran 25 boots with nine abrupt stops.
+The [SQLite probe](evidence/virtual-power-sqlite.json) ran 13 boots with five abrupt stops.
 The host killed QEMU on the guest's boundary signal, then attached the same raw disk
 to a fresh guest with an empty page cache.
 The state disk was a 512 MiB journaled ext4 volume mounted with `data=ordered`.
 The virtio block device used writeback caching with guest flush requests enabled.
 
-- Before commit, recovery chose the predecessor at input position 2 and replayed.
+The guest compared each counter replay with the exact sequence of encoded inputs
+read from the journal before daemon startup.
+The controller independently checked the replay length against the selected cut.
+Every counter case returned one increment twice and replayed zero inputs on the final boot.
+
+| Interruption | Selected heap on recovery | Inputs replayed |
+| --- | --- | ---: |
+| First fold after writing one 4,096-byte main page | Fresh | 6 |
+| First heap rename before directory sync | Fresh | 6 |
+| Before the WAL commit frame sync | Predecessor at 2 | 2 |
+| After successful WAL sync, before returning to SQLite | Successor at 4 | 0 |
+
+The first renamed file disappeared on remount.
+Both first-publication cases retained the entire journal, including the increment at index 4.
+They booted without a heap reference, published a fresh checkpoint and resumed it directly.
+The VM did not exercise a surviving unreferenced file in this run.
+
+The pre-sync result differs from the
+[same-host worker exit](../../spec/registries/worker-storage-fault-vectors.md#writer-exit-before-wal-sync),
+where the host kernel retained the unsynced bytes.
+Before sync either intact record is admissible.
+The post-sync case requires the successor.
+Both sync cases interrupted recovery again immediately after recording the selection.
+
+- After saving the intent before requesting commit, recovery chose the predecessor
+  at position 2 and replayed two inputs.
   After the commit reply, it chose the successor at position 4.
   Both choices survived another interruption immediately after recording the decision.
 - The unsynced promotion rename disappeared on remount.
   The previous record and matching intent survived, so recovery used the committed
   successor at position 4.
   The synced promotion survived the separate stop before journal trimming.
-  Each case returned one increment on recovery and again on ordinary restart.
 - The first destination line disappeared while the hub retained its queued copy.
   Recovery stopped again after syncing the header-only journal and before syncing
   its directory.
@@ -117,4 +186,4 @@ The virtio block device used writeback caching with guest flush requests enabled
 
 The host and its caches remained powered.
 The [open checks](../../spec/holes/worker-recovery-power-loss.md) include interruption
-inside SQLite operations and physical device behavior.
+while the kernel is servicing a flush, and physical device behavior.
