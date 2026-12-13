@@ -81,7 +81,10 @@ Three [sync cases](registries/worker-storage-fault-vectors.md#returning-a-sync-e
 use this separate executable, built with the same bundled SQLite and Rust sources.
 Its digest stays pinned across the fault and recovery, with injection armed only on
 the target worker's checkpoint.
-The unmodified release executable runs the other integration cases and benchmarks.
+The same test build measures SQLite read requests for 16 and 100 MiB retained buffers.
+The unmodified release executable runs the other integration cases and timing benchmarks.
+The [wake vectors](registries/worker-wake-vectors.md) check the first delivery and
+checkpoint separately so moving a full read out of startup cannot pass.
 The sleep and wake benchmark checks operation counts for scalar edits and idle wakes.
 Elapsed times are observations and have no CI threshold.
 The frame checks require the freshly built SES bundle and run with assertions enabled.
@@ -110,6 +113,8 @@ Use these requirement IDs with `trace` in execution order.
 | IH-RECOVERY-HEAP-1 | SQLite commits the reserved token with the heap changes. |
 | IH-RECOVERY-STORAGE-1 | Check the surviving heap, token and journal when a storage operation fails. |
 | IH-RECOVERY-RESYNC-1 | Sync a surviving WAL and its directory before readiness can authorize journal trimming. |
+| IH-RECOVERY-WAKE-1 | Inspect lazy attachment, bounded buffer accesses and SQLite read volumes. |
+| IH-RECOVERY-FAULT-1 | Preserve replay after a deferred storage failure during delivery. |
 | IH-RECOVERY-INTENT-1 | Reject a mismatched reference or invalid successor before replay. |
 | IH-RECOVERY-REPLAY-1 | The token selects the record and the transport replays its suffix. |
 

@@ -65,7 +65,8 @@ def check():
     env = dict(os.environ, CARGO_TARGET_DIR=str(ROOT / "target"))
     env.pop("THIXOTROPE_IRONHORSE_WORKER", None)
     env.pop("THIXOTROPE_BOOT_DIR", None)
-    for name in ("IH_SQLITE_TEST_WORKER", "IH_SQLITE_FAULT", "IH_SQLITE_HEAP", "IH_SQLITE_TRACE"):
+    for name in ("IH_SQLITE_TEST_WORKER", "IH_SQLITE_FAULT", "IH_SQLITE_HEAP", "IH_SQLITE_TRACE",
+                 "IH_SQLITE_READS"):
         env.pop(name, None)
     # The isolated SES test otherwise permits both a missing bundle and
     # an exploratory mode that suppresses its performance assertions.
@@ -95,6 +96,8 @@ def check():
                    "rust/engine/targets/native/recipes/worker-recovery.json",
                    "rust/engine/spec/nodes/worker-checkpoint-recovery.md",
                    "rust/engine/spec/registries/worker-recovery-vectors.md",
+                   "rust/engine/spec/registries/worker-wake-vectors.md",
+                   "rust/engine/targets/native/measure_sparse_checkpoint.py",
                    "rust/engine/spec/registries/worker-storage-fault-vectors.md",
                    "rust/engine/spec/registries/worker-effect-replay-vectors.md",
                    "packages/thixotrope/ava.ironhorse.config.mjs"])
@@ -110,6 +113,12 @@ def check():
     subprocess.run([
         sys.executable, "-B", str(NATIVE / "test_worker_io.py"), "--worker", str(binary),
     ], cwd=ROOT, env=env, check=True)
+    resume = json.loads(subprocess.check_output([
+        sys.executable, "-B", str(NATIVE / "test_worker_resume.py"), "--worker", str(binary),
+    ], cwd=ROOT, env=env, text=True))
+    if (resume["delivery_pass_budget"] != resume["delivery_fail_budget"] + 1
+            or resume["missing_extent"] < 1):
+        raise ValueError("missing adjacent delivery budgets or interior extent")
     vm = subprocess.check_output([
         "cargo", "test", "--locked", "--release", "--manifest-path", "rust/engine/Cargo.toml",
         "-p", "ironhorse-vm", "--features", "consensus", "--lib", "buffer_checkpoint::",
@@ -151,6 +160,7 @@ def check():
         "acknowledged mutations survive crash replay without duplication",
         "multi-frame worker effects replay across SIGKILL boundaries",
         "a failed intent write leaves the journal recoverable",
+        "native deferred heap read failure preserves the input for replay",
         "native first sleep publishes without relaunch and restores the published heap directly",
         *[f"native host {phase} recovers after {step} fails"
           for phase, steps in (
@@ -174,8 +184,8 @@ def check():
     print(tap.stdout, flush=True)
     tap.check_returncode()
     verify_tap(tap.stdout, cases)
-    # Only these witnesses use the disposable VFS build. All other checks and
-    # benchmarks exercise the ordinary release binary built above.
+    # Use a separate VFS build for sync injection and read accounting.
+    # The main integration tests and timings run the ordinary release binary.
     sync_cases = [
         "native SQLite WAL sync error recovers the token SQLite actually exposes",
         "native SQLite WAL stop before sync recovers the surviving commit",
@@ -197,6 +207,11 @@ def check():
         print(faults.stdout, flush=True)
         faults.check_returncode()
         verify_tap(faults.stdout, sync_cases)
+        observations = subprocess.check_output([
+            sys.executable, "-B", str(NATIVE / "test_worker_reads.py"), "--worker", str(probe),
+        ], cwd=ROOT, env=env, text=True)
+        reads = [json.loads(line) for line in observations.splitlines()]
+        verify_reads(reads)
         if hashlib.sha256(probe.read_bytes()).hexdigest() != probe_hash:
             raise ValueError("SQLite VFS worker changed during testing")
     transport = subprocess.run(
@@ -215,7 +230,30 @@ def check():
     if changed:
         raise ValueError(f"worker inputs or artifacts changed during the run: {changed}")
     print(json.dumps({"worker": before, "passed": cases,
-                      "sqlite_vfs": {"sha256": probe_hash, "passed": sync_cases}}, indent=2))
+                      "resume": resume,
+                      "sqlite_vfs": {"sha256": probe_hash, "passed": sync_cases,
+                                     "reads": reads}}, indent=2))
+
+
+def verify_reads(rows):
+    """Reject missing observations or an apparent gain from deferring a full scan."""
+    if [row["payload_bytes"] for row in rows] != [16 * 1024**2, 100 * 1024**2]:
+        raise ValueError("expected 16 and 100 MiB SQLite read controls")
+    for row in rows:
+        payload = row["payload_bytes"]
+        if row["standalone"]["ready"]["requested_bytes"] < payload:
+            raise ValueError("missing eager read control")
+        for cycle, phases in (
+            ("idle", {"ready", "close"}),
+            ("small_update", {"ready", "scalar_delivery", "sparse_edit", "checkpoint", "close"}),
+            ("reopen", {"ready", "verify_bytes", "close"}),
+        ):
+            actual = row[cycle]
+            if set(actual) != phases or actual["ready"]["requested_bytes"] <= 0:
+                raise ValueError(f"missing read observations for {cycle}")
+            counts = [phase["requested_bytes"] for phase in actual.values()]
+            if min(counts) < 0 or sum(counts) >= payload // 8:
+                raise ValueError(f"excess or inconsistent reads for {cycle}")
 
 
 def verify_measurements(output):

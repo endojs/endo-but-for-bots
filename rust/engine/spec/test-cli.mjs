@@ -102,6 +102,16 @@ test('recovery impact connects each failure mode to the code and its witnesses',
         'rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c'],
     ],
     [
+      'IH-RECOVERY-WAKE-1',
+      [worker, vm, vmValue, sqlite, supervisor, 'rust/engine/ironhorse-vm/src/interp/natives/buffer.rs'],
+      [worker, bufferTest, 'rust/engine/targets/native/test_worker_reads.py'],
+    ],
+    [
+      'IH-RECOVERY-FAULT-1',
+      [worker, vm, sqlite, supervisor, host + 'core/durable-worker-transport.js'],
+      [fixture + 'storage-faults.js', 'rust/engine/targets/native/test_worker_resume.py'],
+    ],
+    [
       'IH-RECOVERY-RESYNC-1',
       [worker, sqlite, host + 'ironhorse/ironhorse-engine.js', host + 'core/durable-worker-transport.js'],
       [worker, fixture + 'storage-faults.js'],
@@ -137,6 +147,7 @@ test('native checkpoint impact resolves owned implementation and test annotation
       'restored_buffer_native_writes_dirty_only_destination_extents',
       'buffer_forward_copy_keeps_overlap_order_and_dirties_only_its_destination',
       'lazy_buffer_checkpoint_preserves_bytes_beside_boundary_write',
+      'lazy_view_reads_fault_only_intersecting_interior_extents',
     ]],
   ]) {
     const checks = unit.tests.filter(hit => hit.file === file);

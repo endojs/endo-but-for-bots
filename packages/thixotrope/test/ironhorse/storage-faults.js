@@ -5,6 +5,7 @@ import test from '@endo/ses-ava/test.js';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
+import { isBuiltin } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -209,8 +210,9 @@ const observeStorage = (statePath, phase, step) => {
  * @param {string} phase
  * @param {string} step
  * @param {{ binary: string, mode: 'wal-sync' | 'fold-sync' | 'wal-stop', target: number }} [sqliteFault]
+ * @param {string} [bootstrap]
  */
-const setup = async (t, phase, step, sqliteFault) => {
+const setup = async (t, phase, step, sqliteFault, bootstrap = boot) => {
   t.timeout(30_000);
   const statePath = await fsp.mkdtemp(join(tmpdir(), 'thix-host-storage-'));
   /** @type {(() => Promise<void>) | undefined} */
@@ -221,7 +223,7 @@ const setup = async (t, phase, step, sqliteFault) => {
       .finally(() => fsp.rm(statePath, { recursive: true, force: true })),
   );
   const bootPath = join(statePath, 'boot.js');
-  await fsp.writeFile(bootPath, boot);
+  await fsp.writeFile(bootPath, bootstrap);
   const storage = observeStorage(statePath, phase, step);
   const tracePath = join(statePath, 'sqlite-trace.jsonl');
   const getBacking = () =>
@@ -613,6 +615,77 @@ for (const [phase, steps] of inPlaceFaults) {
     );
   }
 }
+
+// Use a disposable closed heap. Remove a row containing a known marker so
+// replay can fail after the guest has changed its counter and queued output.
+const sqliteTest = isBuiltin('node:sqlite') ? test.serial : test.serial.skip;
+sqliteTest(
+  'native deferred heap read failure preserves the input for replay',
+  async t => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const bootstrap = `${boot}
+const retained = new Uint8Array(2 * 1024 * 1024);
+retained.set([11, 29, 47, 83, 107, 113, 131, 197], 1024 * 1024);
+const dispatch = globalThis.thixotropeDispatch;
+globalThis.thixotropeDispatch = text => {
+  dispatch(text);
+  if (counter === 2 && retained[1024 * 1024] !== 11) throw Error('bad marker');
+};
+`;
+    const fixture = await setup(t, 'read', 'extent', undefined, bootstrap);
+    const first = await fixture.start();
+    t.true(first.worker.write(mutation(), '1'));
+    await first.worker.wake();
+    await first.worker.sleep();
+    const published = fixture.backing.getMeta();
+    const snapshot = published.snapshot;
+    if (typeof snapshot?.ref !== 'string') throw Error('Expected a heap');
+    const path = fixture.heapPath(snapshot.ref);
+    const db = new DatabaseSync(path);
+    const removed = (() => {
+      try {
+        return db
+          .prepare(
+            "DELETE FROM chunk_exts WHERE instr(bytes, X'0B1D2F536B7183C5') > 0 RETURNING ext, bytes",
+          )
+          .all();
+      } finally {
+        db.close();
+      }
+    })();
+    t.is(removed.length, 1);
+    const [{ ext, bytes }] = removed;
+    first.store.appendJournal(journalEntry(2));
+    const journal = fixture.journalBytes();
+    const failed = await fixture.start();
+    await t.throwsAsync(() => failed.worker.wake(), {
+      instanceOf: Error,
+      message: /Ironhorse worker exited \(1\)/,
+    });
+    t.is(fixture.workers[1].token, snapshot.token);
+    t.true(fixture.workers[1].exited);
+    t.deepEqual(failed.frames, []);
+    t.deepEqual(fixture.backing.getMeta(), published);
+    t.is(fixture.journalBytes(), journal);
+    t.is(fixture.checkpoints.length, 1);
+
+    const restored = new DatabaseSync(path);
+    try {
+      restored
+        .prepare('INSERT INTO chunk_exts (ext, bytes) VALUES (?, ?)')
+        .run(ext, bytes);
+    } finally {
+      restored.close();
+    }
+    const retry = await fixture.start();
+    await retry.worker.wake();
+    t.is(fixture.workers[2].token, snapshot.token);
+    t.deepEqual(retry.frames, [[2, 2]]);
+    await retry.worker.sleep();
+    t.is(fixture.backing.getMeta().snapshot?.cut, 2);
+    t.deepEqual(fixture.backing.readJournal(), []);
+  },
+);
 
 /**
  * @typedef {{ op: string, role: string, offset: number, length: number,
