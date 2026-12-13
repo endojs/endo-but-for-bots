@@ -90,6 +90,9 @@ checkpoint separately so moving a full buffer read out of startup cannot pass.
 The sleep and wake benchmark checks operation counts for scalar edits and idle wakes.
 The [page reference checks](registries/worker-device-write-vectors.md#page-references)
 count SQLite mutations separately and check query results after rebuild and rollback.
+The [array comparison](registries/worker-device-write-vectors.md#outbound-batches-and-saved-arrays)
+uses the actual peer and boot bundle, replays each input and checks the resulting
+frames and meter against a resident worker at every checkpoint.
 Elapsed times are observations and have no CI threshold.
 The frame checks require the freshly built SES bundle and run with assertions enabled.
 Use `impact IH-RECOVERY-FRAME-1` for the pipe, the SES hardener and its 1 MiB fixture.
@@ -113,6 +116,8 @@ Use these requirement IDs with `trace` in execution order.
 | IH-RECOVERY-INPUT-1 | The transport journals the input and the daemon finds pending work. |
 | IH-RECOVERY-FRAME-1 | The pipe hardens the decoded bytes using the worker's SES bundle. |
 | IH-RECOVERY-EFFECT-1 | The worker drains jobs and the hub commits ordered effects. |
+| IH-RECOVERY-ARRAYS-1 | Trace the outbound queue through array storage and resumed delivery. |
+| IH-RECOVERY-RESERVE-1 | Check the SQLite array record layout, rollback and old writer compatibility. |
 | IH-RECOVERY-CUT-1 | The transport saves the proposed journal position and sequence numbers. |
 | IH-RECOVERY-OPEN-1 | Follow exclusive SQLite open, writer exclusion and WAL recovery. |
 | IH-RECOVERY-EDGES-1 | Check when the store may reuse a dirty page’s reverse references. |

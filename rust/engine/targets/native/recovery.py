@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from array_results import verify_arrays
+
 NATIVE = Path(__file__).resolve().parent
 ROOT = NATIVE.parents[3]
 WORKER = "rust/thixotrope-ironhorse-worker"
@@ -36,7 +38,7 @@ def audit(recipe, built=False):
         if not groups.get("sources") or not groups.get("checks"):
             raise ValueError(f"{req} needs source and witness mappings")
         if req in ("IH-RECOVERY-BOOT-1", "IH-RECOVERY-EFFECT-1",
-                   "IH-RECOVERY-FRAME-1", "IH-RECOVERY-IDLE-1"):
+                   "IH-RECOVERY-FRAME-1", "IH-RECOVERY-IDLE-1", "IH-RECOVERY-ARRAYS-1"):
             if set(groups.get("bundles", {})) != BUNDLES:
                 raise ValueError(f"{req}: incorrect boot bundles")
         if req in ids:
@@ -120,6 +122,8 @@ def check():
         "--test", "query_gc",
     ], cwd=ROOT, env=env, text=True)
     print(sqlite, flush=True)
+    verify_rust(sqlite, "array_reserve_preserves_old_sql_and_rolls_back_schema_creation")
+    verify_rust(sqlite, "array_reserve_reuses_capacity_until_a_bound_is_crossed")
     verify_rust(sqlite, "page_edge_changes_survive_retry_and_shrink")
     verify_rust(sqlite, "commit_clears_pairs_when_a_page_loses_all_edges")
     verify_rust(sqlite, "edge_pairs_agree_with_dense_reachability")
@@ -252,6 +256,15 @@ def check():
     ], cwd=ROOT, env=env, text=True)
     print(benchmark, flush=True)
     verify_measurements(benchmark)
+    arrays = json.loads(subprocess.check_output([
+        sys.executable, "-B", str(NATIVE / "worker_arrays.py"), "--worker", str(binary),
+    ], cwd=ROOT, env=env, text=True))
+    if arrays["checks"] != verify_arrays(arrays):
+        raise ValueError("outbound batch comparisons disagree with worker observations")
+    if arrays["workerSha256"] != before[str(binary.relative_to(ROOT))] or (
+            arrays["bootSha256"] != [before[path] for path in sorted(BUNDLES)]):
+        raise ValueError("array workload used a different worker or boot bundle")
+    print(json.dumps({"outbound_arrays": arrays["checks"]}), flush=True)
     after = hashes()
     changed = [path for path in before if before[path] != after[path]]
     if changed:
