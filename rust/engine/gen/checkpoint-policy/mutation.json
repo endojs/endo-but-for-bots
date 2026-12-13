@@ -1,0 +1,167 @@
+{
+  "implHash": "206e5d52a6bed71bd450aa26dead3911f17a92837eee40a828e8dce23c21cf45",
+  "checkHash": "ffc3cad7a8325f5d64f97ac63bb579ca748b5973b224171002a344868dcd954c",
+  "baselineMs": 1471,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "standalone-boot",
+      "file": "src/lib.rs",
+      "line": 35,
+      "op": "extra",
+      "original": "Mode::Standalone => Action::Commit,",
+      "replacement": "Mode::Standalone => Action::Continue,",
+      "outcome": "killed",
+      "killedBy": [
+        "boot_vectors"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "private-boot",
+      "file": "src/lib.rs",
+      "line": 36,
+      "op": "extra",
+      "original": "Mode::Create | Mode::Resume => Action::Continue,",
+      "replacement": "Mode::Create | Mode::Resume => Action::Commit,",
+      "outcome": "killed",
+      "killedBy": [
+        "boot_vectors"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "standalone-close",
+      "file": "src/lib.rs",
+      "line": 40,
+      "op": "extra",
+      "original": "Mode::Standalone => Action::CommitAndStop,",
+      "replacement": "Mode::Standalone => Action::Stop,",
+      "outcome": "killed",
+      "killedBy": [
+        "stop_vectors"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "commit-close",
+      "file": "src/lib.rs",
+      "line": 41,
+      "op": "extra",
+      "original": "Mode::Create | Mode::Resume => Action::Stop",
+      "replacement": "Mode::Create | Mode::Resume => Action::CommitAndStop",
+      "outcome": "killed",
+      "killedBy": [
+        "stop_vectors"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "commit-disconnect",
+      "file": "src/lib.rs",
+      "line": 44,
+      "op": "extra",
+      "original": "Event::Disconnect => Action::Stop",
+      "replacement": "Event::Disconnect => Action::CommitAndStop",
+      "outcome": "killed",
+      "killedBy": [
+        "stop_vectors",
+        "disconnect_stops_after_a_successful_checkpoint"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "bad-close",
+      "file": "src/lib.rs",
+      "line": 48,
+      "op": "extra",
+      "original": "return Action::InvalidClose;",
+      "replacement": "return Action::InvalidToken;",
+      "outcome": "killed",
+      "killedBy": [
+        "checkpoint_vectors",
+        "token_comparison_checks_case_length_whitespace_and_all_positions",
+        "checkpoint_matches_model_for_varied_reservations",
+        "checkpoint_accepts_corrected_fields_after_rejection"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "accept-token",
+      "file": "src/lib.rs",
+      "line": 50,
+      "op": "extra",
+      "original": "if token != Some(reserved)",
+      "replacement": "if false",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-token::compares_token_content_without_whitespace_normalization",
+        "checkpoint_vectors",
+        "token_comparison_checks_case_length_whitespace_and_all_positions",
+        "checkpoint_matches_model_for_varied_reservations",
+        "checkpoint_accepts_corrected_fields_after_rejection"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "same-address",
+      "file": "src/lib.rs",
+      "line": 50,
+      "op": "extra",
+      "original": "if token != Some(reserved)",
+      "replacement": "if !token.is_some_and(|s| core::ptr::eq(s, reserved))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-token::compares_token_content_without_whitespace_normalization"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "trim-space",
+      "file": "src/lib.rs",
+      "line": 50,
+      "op": "extra",
+      "original": "if token != Some(reserved)",
+      "replacement": "if token.map(|s| s.trim_end_matches(' ')) != Some(reserved)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-token::compares_token_content_without_whitespace_normalization"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "swapped-close",
+      "file": "src/lib.rs",
+      "line": 53,
+      "op": "extra",
+      "original": "if close {",
+      "replacement": "if !close {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-token::compares_token_content_without_whitespace_normalization",
+        "checkpoint_vectors",
+        "checkpoint_matches_model_for_varied_reservations",
+        "checkpoint_accepts_corrected_fields_after_rejection",
+        "disconnect_stops_after_a_successful_checkpoint"
+      ],
+      "class": null,
+      "note": ""
+    }
+  ],
+  "retained": [],
+  "changed": null
+}
