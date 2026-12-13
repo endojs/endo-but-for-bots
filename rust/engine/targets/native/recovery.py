@@ -259,8 +259,10 @@ def check():
         verify_objects(object_reads)
         if hashlib.sha256(probe.read_bytes()).hexdigest() != probe_hash:
             raise ValueError("SQLite VFS worker changed during testing")
-    subprocess.run(["node", "--test", "packages/thixotrope/scripts/sample-ironhorse-service.test.mjs"],
-                   cwd=ROOT, env=env, check=True)
+    subprocess.run([
+        "node", "--test", "packages/thixotrope/scripts/sample-ironhorse-service.test.mjs",
+        "packages/thixotrope/test/ironhorse/workspace-arrays.test.mjs",
+    ], cwd=ROOT, env=env, check=True)
     transport = subprocess.run(
         [*PACKAGE, "test", "--tap", "test/incremental-checkpoint-transport.test.js",
          "test/durable-worker-crash-loop.test.js", "test/start-notice.test.js", "test/worker-store-journal.test.js",
