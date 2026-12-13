@@ -59,12 +59,12 @@ A fresh worker verified the stored values after each case.
 
 | Retained payload | Work per wake | Legacy bytes | Incremental bytes |
 | --- | --- | ---: | ---: |
-| 16 MiB | None | 172,191,744 | 245,760 |
-| 16 MiB | Increment counter | 172,867,584 | 2,072,576 |
-| 16 MiB | Edit one byte | 172,789,760 | 1,994,752 |
-| 100 MiB | None | 1,060,114,432 | 245,760 |
-| 100 MiB | Increment counter | 1,060,728,832 | 2,072,576 |
-| 100 MiB | Edit one byte | 1,060,683,776 | 1,998,848 |
+| 16 MiB | None | 172,195,840 | 245,760 |
+| 16 MiB | Increment counter | 172,871,680 | 2,068,480 |
+| 16 MiB | Edit one byte | 172,797,952 | 1,998,848 |
+| 100 MiB | None | 1,060,126,720 | 245,760 |
+| 100 MiB | Increment counter | 1,060,732,928 | 2,068,480 |
+| 100 MiB | Edit one byte | 1,060,687,872 | 1,998,848 |
 
 For each active row the legacy protocol started ten workers, copied ten heaps and
 hashed ten heaps.
@@ -85,6 +85,39 @@ measured the payload submitted to SQLite for a different edit.
 That count excludes the other rows, WAL, host state and filesystem work included here.
 This run measures a virtual block device with guest flushes enabled.
 Physical media writes and the production service's write rate require separate measurements.
+
+### Logical heap copy bytes
+
+The same [device observations](evidence/device-writes.json) record the logical
+length of each completed database copy in `heapCopySamples`.
+The benchmark counts the chunks already read to hash the closed source file,
+matches that path to the copy and records the length once the copy succeeds.
+The [verifier](device_writes.py) checks the order and compares each restored
+length with the preceding publication, including the seed in the device run.
+
+Each row below describes five cycles for **one** workload.
+Clean, scalar and sparse workloads had identical copy counts and lengths
+at a given size.
+All 12 quiet or control cases copied zero bytes.
+
+| Retained payload | Protocol | Wake bytes | Snapshot bytes | Total bytes copied |
+| --- | --- | ---: | ---: | ---: |
+| 16 MiB | Legacy | 85,217,280 | 85,217,280 | 170,434,560 |
+| 16 MiB | Incremental | 0 | 0 | 0 |
+| 100 MiB | Legacy | 529,059,840 | 529,059,840 | 1,058,119,680 |
+| 100 MiB | Incremental | 0 | 0 | 0 |
+
+The [native benchmark](../../../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md)
+starts its scalar loop awake and checks the opposite order, snapshot then wake.
+The native 16 and 100 MiB workloads reproduced the copy lengths above.
+The 1 MiB native control copied 11,919,360 bytes across five scalar cycles.
+Its incremental counterpart copied zero bytes.
+
+A file copy can use shared storage, and the disk counts include writes unrelated
+to file copies.
+Do not subtract the copy totals from the guest disk totals to estimate other work.
+The incremental worker still writes changed SQLite pages and the consumer still
+publishes and trims its journal on dirty checkpoints.
 
 ## Investigating the clean cycle
 

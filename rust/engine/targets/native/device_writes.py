@@ -284,6 +284,41 @@ def verify_daemon_writes(observation):
     return results
 
 
+def verify_heap_copies(row, label, *, pairs, device):
+    """Validate the lengths and order of completed heap copies."""
+    payload_bytes = _natural(row, "payloadMiB", label) * 1024**2
+    published_bytes = _natural(row, "imageBytes", label)
+    if published_bytes < payload_bytes:
+        raise ValueError(f"{label}: heap image is smaller than its retained payload")
+
+    copies = 2 * pairs
+    for field in ("heapCopies", "heapHashes"):
+        actual = _natural(row, field, label)
+        if actual != copies:
+            raise ValueError(f"{label}: expected {field}={copies}, got {actual}")
+    samples = row.get("heapCopySamples")
+    if not isinstance(samples, list) or len(samples) != copies:
+        raise ValueError(f"{label}: expected {copies} heap copy samples")
+
+    phases = ("wake", "snapshot") if device else ("snapshot", "wake")
+    for index, (sample, phase) in enumerate(zip(samples, phases * pairs), 1):
+        window = f"{label} heap copy sample {index}"
+        if not isinstance(sample, dict) or sample.keys() != {"phase", "bytes"}:
+            raise ValueError(f"{window}: expected a record with phase and bytes")
+        if sample["phase"] != phase:
+            raise ValueError(f"{window}: expected phase {phase}")
+        length = sample["bytes"]
+        if not isinstance(length, str) or not re.fullmatch(r"0|[1-9][0-9]*", length):
+            raise ValueError(f"{window}: expected bytes as a decimal string")
+        byte_count = int(length)
+        if byte_count < payload_bytes:
+            raise ValueError(f"{window}: copy is smaller than its retained payload")
+        if phase == "snapshot":
+            published_bytes = byte_count
+        elif byte_count != published_bytes:
+            raise ValueError(f"{window}: wake must copy the published heap length ({published_bytes})")
+
+
 def verify_device_writes(rows):
     """Check raw samples and workload semantics, then return per-case totals."""
     expected = [(size, mode, workload) for size in PAYLOADS
@@ -302,19 +337,14 @@ def verify_device_writes(rows):
         label = f"{size} MiB {mode} {workload}"
         if key in results:
             raise ValueError(f"{label}: duplicate case")
-        if _natural(row, "imageBytes", label) < size * 1024**2:
-            raise ValueError(f"{label}: heap image is smaller than its retained payload")
-
         cycles = 5 if workload in ACTIVE else 0
         dirty = workload in DIRTY
         legacy = mode == "legacy"
         count = cycles or 1
-        copies = 2 * cycles if legacy else 0
+        verify_heap_copies(row, label, pairs=cycles if legacy else 0, device=True)
         starts = 2 * cycles if legacy else cycles
         requests = cycles if legacy or dirty else 0
         for field, wanted in (
-            ("heapCopies", copies),
-            ("heapHashes", copies),
             ("workerStarts", starts),
             ("snapshotRequests", requests),
             ("finalCut", count + 1 if dirty else 1),

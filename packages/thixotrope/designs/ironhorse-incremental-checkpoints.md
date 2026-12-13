@@ -119,6 +119,17 @@ The incremental path made zero heap copies, zero whole-file hashes and five work
 These count host calls and exclude SQLite's own page traffic.
 Both protocols used eager VM restore in this run.
 
+The current benchmark also records a `heapCopySamples` entry for each completed
+database copy.
+It counts the source bytes consumed by the existing hash while the store is
+exclusively owned.
+It pairs the hash with the copy by path and distinguishes the private database
+copied at snapshot from the published one copied at wake.
+The [copy measurements](../../../rust/engine/targets/native/device-writes.md#logical-heap-copy-bytes)
+keep this logical work separate from guest disk traffic.
+These observations are confined to the benchmark.
+Reading supervisor status does not hash heaps or perform file-size lookups.
+
 ### Wake and sleep with no incoming work
 
 The same script also publishes one increment and closes the worker.
