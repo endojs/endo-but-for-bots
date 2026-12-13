@@ -42,3 +42,20 @@ and the ability to omit an uncertain size.
 A reduction in connection overhead does not justify changing when the hub saves
 routing state or which messages survive a crash.
 This comparison cannot quantify writes on a deployment with a different store.
+
+## Connection lifetime in the passive sampler
+
+When the local comparison shows fewer hub saves and fewer volume writes in both
+orders, use one control connection per passive window for the four status calls.
+Connect only after identifying the listening supervisor.
+Make the same default-workspace status request as the local CLI.
+Open before the first pair of status reads and close after the last pair.
+Preserve the existing per-operation deadline.
+Release the connection on rejection, timeout, or a changed supervisor.
+Do not reconnect mid-window or send a guest request to keep the connection open.
+
+Exercise this path in the isolated workspace wake and sleep comparison.
+Require the same four observations and the same worker and journal transitions.
+Keep the change to observed writes in the gaps separate from any effect on the
+windows themselves.
+Connection reuse cannot eliminate the hub's per-request work.
