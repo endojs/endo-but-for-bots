@@ -67,11 +67,17 @@ test('retained recovery impact ties the requirement to production sources and ch
   const report = JSON.parse(json.stdout);
   const [unit] = report.units;
   equal(unit.id, 'worker-checkpoint-recovery');
-  for (const file of [worker, vm, sqlite, supervisor]) anchored(unit.code, file);
+  for (const file of [
+    worker, vm, sqlite, supervisor,
+    'packages/thixotrope/src/ironhorse/ironhorse-runtime.js',
+    'packages/thixotrope/src/platform/node/files.js',
+    'packages/thixotrope/src/platform/node/hashes.js',
+  ]) anchored(unit.code, file);
   for (const file of [
     workerTest, deliveryTest,
     'rust/engine/targets/native/virtual_power.py',
     'rust/engine/targets/native/power_oracle.py',
+    'rust/engine/targets/native/device_writes.py',
     'rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c',
   ]) anchored(unit.tests, file);
   equal(report.totals.code, unit.code.length);
@@ -83,6 +89,7 @@ test('retained recovery impact ties the requirement to production sources and ch
   match(traceText.stdout, new RegExp(`tests \\(${unit.tests.length}\\):`, 'm'));
   match(traceText.stdout, /integration check: rust\/engine\/spec\/specgraph worker-check/);
 
+  match(traceText.stdout, /separate VM write measurement: .*device-writes\.md/);
   const traced = run('--json', 'trace', heap);
   equal(traced.status, 0, traced.stderr);
   const trace = JSON.parse(traced.stdout);

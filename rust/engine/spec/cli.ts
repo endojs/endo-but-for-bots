@@ -105,6 +105,9 @@ function formatTrace(root: string, trace: TraceReport, req: Requirement): string
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/virtual_power.py')) {
     out.push('  separate VM interruption test: see rust/engine/targets/native/virtual-power.md');
   }
+  if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/device_writes.py')) {
+    out.push('  separate VM write measurement: see rust/engine/targets/native/device-writes.md');
+  }
   out.push(
     `implementation (${trace.impl.length}):`,
     ...trace.impl.map(hit => `  ${formatHit(hit)}${hit.inCheck ? '  (in check/)' : ''}`),

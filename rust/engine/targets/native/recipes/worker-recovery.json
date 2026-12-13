@@ -84,14 +84,18 @@
         "rust/engine/ironhorse-vm/src/value.rs": "fn payload_range_mut(",
         "rust/engine/ironhorse-vm/src/interp/natives/base64.rs": "fn call_uint8_array_base64(",
         "rust/engine/ironhorse-vm/src/interp/natives/buffer.rs": "fn ta_indexed_element_set(",
-        "packages/thixotrope/src/core/durable-worker-transport.js": "cut === snapshotCut &&"
+        "packages/thixotrope/src/core/durable-worker-transport.js": "cut === snapshotCut &&",
+        "packages/thixotrope/src/ironhorse/ironhorse-runtime.js": "incremental: locked.incremental === true",
+        "packages/thixotrope/src/platform/node/files.js": "copyFile: (from, to) => fsp.copyFile(from, to)",
+        "packages/thixotrope/src/platform/node/hashes.js": "sha256File: async path =>",
+        "packages/thixotrope/src/store/store-fs.js": "truncateJournal:"
       },
       "checks": {
         "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "reserved_token_selects_the_durable_heap_after_process_failure",
         "packages/thixotrope/test/ironhorse/delivery.js": "native first sleep publishes without relaunch and restores the published heap directly",
         "rust/engine/ironhorse-vm/src/interp/tests/buffer_checkpoint.rs": "fn restored_buffer_native_writes_dirty_only_destination_extents(",
         "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "incremental sleep preserves a clean cut-zero snapshot and checkpoints deliveries",
-        "packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs": "metadataAndJournalWrites === 0 &&",
+        "packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs": "const measureDeviceSample =",
         "rust/engine/targets/native/virtual_power.py": "interrupted = start(initial)",
         "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
         "rust/engine/targets/native/power_oracle.py": "def verify_initial_checkpoint(",
@@ -100,7 +104,9 @@
         "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int file_control_probe(",
         "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('first-rename',",
         "rust/engine/targets/native/test_power_oracle.py": "class InitialCheckpointOracleTest(",
-        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/build.py": "artifacts /= args.target"
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/build.py": "artifacts /= args.target",
+        "rust/engine/targets/native/device_writes.py": "def verify_device_writes(",
+        "rust/engine/targets/native/test_device_writes.py": "class DeviceWritesTest("
       }
     },
     "IH-RECOVERY-CUT-1": {
