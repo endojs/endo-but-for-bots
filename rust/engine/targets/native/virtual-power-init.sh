@@ -23,7 +23,7 @@ elif command -v busybox >/dev/null; then
 fi
 options=data=ordered
 case "$1" in
-  writes-*|daemon-writes|arrays-baseline|arrays-reserved) options=data=ordered,noatime ;;
+  writes-*|daemon-writes|arrays-baseline|arrays-reserved|service) options=data=ordered,noatime ;;
 esac
 mount -t ext4 -o "$options" /dev/vda /state
 test "$(findmnt -nr -o MAJ:MIN --mountpoint /state)" = "$(cat /sys/block/vda/dev)"
@@ -36,6 +36,39 @@ case "$1" in
       export THIXOTROPE_IRONHORSE_WORKER=/app/baseline-worker
     fi
     node packages/thixotrope/scripts/measure-ironhorse-arrays.mjs --device-writes
+    ;;
+  service)
+    mount -t cgroup2 cgroup2 /sys/fs/cgroup
+    printf '+io\n' > /sys/fs/cgroup/cgroup.subtree_control
+    service_cgroup=/sys/fs/cgroup/thixotrope
+    mkdir "$service_cgroup"
+    test -r "$service_cgroup/io.stat"
+    state=/state/daemon
+    mkdir -m 0700 "$state"
+    service_log=/tmp/thixotrope.log
+    sh -ec '
+      printf "%s\n" "$$" > "$1/cgroup.procs"
+      exec node packages/thixotrope/bin/thix.js serve "$2"
+    ' sh "$service_cgroup" "$state" > "$service_log" 2>&1 &
+    service_pid=$!
+    trap 'kill -TERM "$service_pid" 2>/dev/null || :; cat "$service_log"; echo IH-ERROR' EXIT
+    while ! grep -Fxq "Thixotrope listening at $state/control.sock" "$service_log"; do
+      kill -0 "$service_pid"
+      sleep 0.1
+    done
+    printf 'ironhorse-guest-service-smoke-v1\n' > /tmp/service-revision
+    # Give startup's OCapN frames and writes time to settle before measuring.
+    sleep 1
+    for duration in 1000 20000 20000 20000; do
+      observation=$(node packages/thixotrope/scripts/sample-ironhorse-service.mjs \
+        "$state" "$service_pid" /tmp/service-revision "$duration")
+      printf 'IH-SERVICE %s\n' "$observation"
+    done
+    kill -TERM "$service_pid"
+    wait "$service_pid"
+    test ! -S "$state/control.sock"
+    rmdir "$service_cgroup"
+    trap 'echo IH-ERROR' EXIT
     ;;
   daemon-writes)
     node packages/thixotrope/scripts/measure-ironhorse-daemon.mjs

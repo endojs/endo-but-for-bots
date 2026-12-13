@@ -258,9 +258,11 @@ def check():
         verify_objects(object_reads)
         if hashlib.sha256(probe.read_bytes()).hexdigest() != probe_hash:
             raise ValueError("SQLite VFS worker changed during testing")
+    subprocess.run(["node", "--test", "packages/thixotrope/scripts/sample-ironhorse-service.test.mjs"],
+                   cwd=ROOT, env=env, check=True)
     transport = subprocess.run(
         [*PACKAGE, "test", "--tap", "test/incremental-checkpoint-transport.test.js",
-         "test/start-notice.test.js", "test/worker-store-journal.test.js",
+         "test/durable-worker-crash-loop.test.js", "test/start-notice.test.js", "test/worker-store-journal.test.js",
          "test/worker-journal-append.test.js"],
         cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE)
     print(transport.stdout, flush=True)
@@ -370,6 +372,9 @@ def verify_transport(output):
           for tail in ("no write", "partial object", "closing brace", "complete line")],
         "per-worker timings measure settled operations without queue wait",
         "per-worker timings count each failed attempt and retry",
+        "a detached worker remains pending until termination succeeds",
+        "a crash that clears before the bound is retried, delivered and forgotten",
+        "a host that stands down forgives the crash whose retry it cancels",
         "worker timing rows follow transport lifetime across retirement and restart",
         "incremental sleep preserves a clean cut-zero snapshot and checkpoints deliveries",
         "incremental sleep preserves the checkpoint promoted on wake",
