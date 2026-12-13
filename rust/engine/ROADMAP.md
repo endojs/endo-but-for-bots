@@ -192,8 +192,12 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   volume writes fell from 137.18 MB to 70.98 MB across five first sleeps.
   Aggregate snapshot time rose from 407 ms to 421 ms.
   Trace `IH-RECOVERY-HEAP-1` and `IH-RECOVERY-STORAGE-1` for both observations.
-- [ ] Verify interruption, failed transitions and consumer recovery for this
-  experiment before considering a change to production WAL.
+- [x] Exercise [20 failure cases](targets/native/device-writes.md#recovery-of-the-experimental-first-checkpoint)
+  across the experimental worker and consumer.
+  Both guest rename outcomes replayed six inputs on first recovery and none
+  on the following restart.
+- [ ] Before adopting an alternative journal mode, interrupt guest storage
+  during both mode changes and compare first sleep on the target storage.
 - [ ] Compare target-service writes during confirmed quiet intervals and during
   sleep with a final snapshot, using the same devices and daemon generation.
   Identify which files account for the writes before changing storage policy.
@@ -283,8 +287,9 @@ changing the layout.
 Keep WAL in production.
 The [private checkpoint experiment](targets/native/device-writes.md#first-publication-with-the-release-worker)
 reduced writes in a guest but added syncs and did not improve aggregate snapshot time.
-Test failures around both journal changes, close and rename with the consumer's
-input journal intact, then compare replay and ordered effects with the control.
+The process interruption and refusal tests passed, including the consumer's
+journal, replay and ordered effects.
+Test guest interruption during the journal transitions before considering adoption.
 Keep the production rate and storage qualification open until measured on the target
 system.
 Keep primitive qualification and selective access to persisted Maps on the other

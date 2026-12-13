@@ -484,7 +484,8 @@
         "rust/thixotrope-ironhorse-worker/src/main.rs": [
           "fn serve_heap(",
           "fn open_heap_with_sync(",
-          "close_store(store)?;"
+          "close_store(store)?;",
+          "fn close_store("
         ],
         "rust/engine/ironhorse-snapshot/src/machine.rs": "fn checkpoint_to_store_core(",
         "rust/engine/ironhorse-snapshot/src/store.rs": "pub fn mint_token(",
@@ -573,11 +574,36 @@
         ],
         "rust/engine/targets/native/test_first_publication.py": [
           "def test_recorded_comparison(",
-          "def test_guest_first_publication("
+          "def test_guest_first_publication(",
+          "def test_publication_fault_report(",
+          "def test_publication_rename_survivors("
         ],
         "rust/engine/targets/native/evidence/first-publication.json": "\"worker_sha256\":",
         "rust/engine/targets/native/evidence/publication-wal.json": "\"suite\": \"service-files\"",
-        "rust/engine/targets/native/evidence/publication-rollback.json": "\"suite\": \"service-files\""
+        "rust/engine/targets/native/evidence/publication-rollback.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/publication_recovery.py": [
+          "def build(directory, include, revision):",
+          "def exercise(directory):"
+        ],
+        "rust/engine/targets/native/experiments/publication-cuts.patch": [
+          "+                        cuts.cut(\"before-delete\")?;",
+          "+                        cuts.cut(\"before-wal\")?;",
+          "+        cuts.cut(\"after-close\")?;",
+          "+    let extra_owner = match publication_cuts {"
+        ],
+        "rust/engine/targets/native/experiments/publication-token.patch": "+        CommitToken([0xa5; 16])",
+        "rust/engine/targets/native/experiments/publication-fault.c": [
+          "static int inject_fault(",
+          "static const Fault faults[] = {"
+        ],
+        "packages/thixotrope/test/ironhorse/storage-faults.js": [
+          "const publicationFaults = harden(",
+          "native SQLite first publication recovers after",
+          "t.deepEqual(retry.outputBytes, control.bytes);"
+        ],
+        "rust/engine/targets/native/evidence/publication-ordinary.json": "\"suite\": \"ordinary\"",
+        "rust/engine/targets/native/evidence/publication-writeback.json": "\"suite\": \"writeback\"",
+        "rust/engine/targets/native/evidence/publication-recovery.json": "\"rust_revision\":"
       }
     },
     "IH-RECOVERY-CUT-1": {
@@ -703,7 +729,8 @@
         "packages/thixotrope/src/platform/node/sync-files.js": "fs.renameSync(scratch, path);",
         "rust/thixotrope-ironhorse-worker/src/main.rs": [
           "closing the heap left a WAL sidecar",
-          "fn checkpoint("
+          "fn checkpoint(",
+          "fn close_store("
         ],
         "rust/endo/ironhorse-store-sqlite/src/lib.rs": [
           "conn.execute_batch(\"PRAGMA synchronous = FULL\")",
@@ -712,7 +739,12 @@
       },
       "checks": {
         "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn complete_wal_recovers_a_partially_folded_changed_heap_page(",
-        "packages/thixotrope/test/ironhorse/storage-faults.js": "native SQLite first close fold sync error retains the unpublished journal",
+        "packages/thixotrope/test/ironhorse/storage-faults.js": [
+          "native SQLite first close fold sync error retains the unpublished journal",
+          "const publicationFaults = harden(",
+          "native SQLite first publication recovers after",
+          "t.deepEqual(retry.outputBytes, control.bytes);"
+        ],
         "rust/engine/targets/native/test_worker_io.py": "def verify_wal_write_failure(binary, directory):",
         "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/build.py": "def main():",
         "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": [
@@ -774,14 +806,34 @@
         ],
         "rust/engine/targets/native/test_first_publication.py": [
           "def test_recorded_comparison(",
-          "def test_guest_first_publication("
+          "def test_guest_first_publication(",
+          "def test_publication_fault_report(",
+          "def test_publication_rename_survivors("
         ],
         "rust/engine/targets/native/evidence/first-publication.json": "\"worker_sha256\":",
         "rust/engine/targets/native/service_files.py": [
           "def measure_files("
         ],
         "rust/engine/targets/native/evidence/publication-wal.json": "\"suite\": \"service-files\"",
-        "rust/engine/targets/native/evidence/publication-rollback.json": "\"suite\": \"service-files\""
+        "rust/engine/targets/native/evidence/publication-rollback.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/publication_recovery.py": [
+          "def build(directory, include, revision):",
+          "def exercise(directory):"
+        ],
+        "rust/engine/targets/native/experiments/publication-cuts.patch": [
+          "+                        cuts.cut(\"before-delete\")?;",
+          "+                        cuts.cut(\"before-wal\")?;",
+          "+        cuts.cut(\"after-close\")?;",
+          "+    let extra_owner = match publication_cuts {"
+        ],
+        "rust/engine/targets/native/experiments/publication-token.patch": "+        CommitToken([0xa5; 16])",
+        "rust/engine/targets/native/experiments/publication-fault.c": [
+          "static int inject_fault(",
+          "static const Fault faults[] = {"
+        ],
+        "rust/engine/targets/native/evidence/publication-ordinary.json": "\"suite\": \"ordinary\"",
+        "rust/engine/targets/native/evidence/publication-writeback.json": "\"suite\": \"writeback\"",
+        "rust/engine/targets/native/evidence/publication-recovery.json": "\"rust_revision\":"
       }
     },
     "IH-RECOVERY-FOLD-1": {

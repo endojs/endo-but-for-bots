@@ -238,7 +238,7 @@ const observeStorage = (statePath, phase, step) => {
  * @param {ExecutionContext} t
  * @param {string} phase
  * @param {string} step
- * @param {{ binary: string, mode: 'wal-sync' | 'fold-sync' | 'wal-stop' | 'fold-write', target: number }} [sqliteFault]
+ * @param {{ binary: string, mode: 'wal-sync' | 'fold-sync' | 'wal-stop' | 'fold-write' | 'control' | (typeof publicationFaults)[number][1], target: number }} [sqliteFault]
  * @param {string} [bootstrap]
  */
 const setup = async (t, phase, step, sqliteFault, bootstrap = boot) => {
@@ -428,16 +428,20 @@ const setup = async (t, phase, step, sqliteFault, bootstrap = boot) => {
     const frames = [];
     /** @type {number[]} */
     const priorCounts = [];
+    /** @type {string[]} */
+    const outputBytes = [];
     const worker = makeDurableWorkerTransport(powers, {
       engine,
       store,
       workerId,
       onFrame: (bytes, sequence) => {
         frames.push([sequence, bytes[0]]);
+        if (phase === 'SQLite first publication')
+          outputBytes.push(encodeBase64(bytes));
         if (sqliteFault || legacy) priorCounts.push(bytes[1]);
       },
     });
-    return { worker, store, frames, priorCounts };
+    return { worker, store, frames, priorCounts, outputBytes };
   };
 
   /** @param {string} ref */
@@ -1168,4 +1172,138 @@ if (sqliteWorker) {
       t.deepEqual(repeated.frames, [[2, 2]]);
     },
   );
+}
+
+const publicationFaults = harden(
+  /** @type {const} */ ([
+    ['worker', 'before-delete', 1],
+    ['worker', 'after-delete', 1],
+    ['worker', 'before-wal', 1],
+    ['worker', 'after-wal', 1],
+    ['worker', 'before-close', 1],
+    ['worker', 'after-close', 1],
+    ['worker', 'close-busy', 1],
+    ['worker', 'wal-stat', 1],
+    ['worker', 'journal-stat', 1],
+    ['main', 'seed-write', 778],
+    ['main', 'seed-sync', 1034],
+    ['main', 'checkpoint-write', 778],
+    ['main', 'checkpoint-sync', 1034],
+    ['journal', 'delete-write', 778],
+    ['journal', 'delete-sync', 1034],
+    ['journal', 'wal-write', 778],
+    ['journal', 'wal-sync', 1034],
+  ]),
+);
+const publicationCandidate = process.env.IH_PUBLICATION_TEST_WORKER;
+const publicationControl = process.env.IH_PUBLICATION_CONTROL_WORKER;
+if (publicationCandidate && publicationControl) {
+  const phase = 'SQLite first publication';
+  const token = 'a5'.repeat(16);
+  const entries = harden([journalEntry(1), journalEntry(2, Uint8Array.of(2))]);
+  /** @param {Awaited<ReturnType<Awaited<ReturnType<typeof setup>>['start']>>} session */
+  const deliver = async session => {
+    for (const [index, entry] of entries.entries()) {
+      if (!session.worker.write(Uint8Array.of(index + 1), entry.hubSequence))
+        throw Error('First publication input was refused');
+    }
+    await session.worker.wake();
+  };
+
+  /** @param {ExecutionContext} t */
+  const runControl = async t => {
+    const fixture = await setup(t, phase, 'control', {
+      binary: publicationControl,
+      mode: 'control',
+      target: -1,
+    });
+    const first = await fixture.start();
+    await deliver(first);
+    await first.worker.sleep();
+    const meta = fixture.backing.getMeta();
+    t.like(meta, {
+      snapshot: { token, cut: 2 },
+      outboundBase: 2,
+      hubDelivery: '2',
+    });
+    t.deepEqual(first.outputBytes, ['AQA=', 'AgE=']);
+    const reopened = await fixture.start();
+    await reopened.worker.wake();
+    t.deepEqual(reopened.outputBytes, []);
+    t.true(reopened.worker.write(Uint8Array.of(3), '3'));
+    await reopened.worker.wake();
+    t.deepEqual(reopened.outputBytes, ['AwI=']);
+    return {
+      meta,
+      frames: first.frames,
+      bytes: first.outputBytes,
+      nextFrames: reopened.frames,
+      nextBytes: reopened.outputBytes,
+    };
+  };
+  /** @type {Awaited<ReturnType<typeof runControl>> | undefined} */
+  let control;
+
+  for (const [role, mode, rc] of publicationFaults) {
+    test.serial(
+      `native SQLite first publication recovers after ${mode}`,
+      async t => {
+        const fixture = await setup(t, phase, mode, {
+          binary: publicationCandidate,
+          mode,
+          target: 0,
+        });
+        control ??= await runControl(t);
+        const first = await fixture.start();
+        await deliver(first);
+        const meta = fixture.backing.getMeta();
+        const journal = fixture.journalBytes();
+        t.deepEqual(fixture.backing.readJournal(), entries);
+        t.deepEqual(first.outputBytes, control.bytes);
+        await t.throwsAsync(() => first.worker.sleep(), {
+          instanceOf: Error,
+          message: /Ironhorse worker exited/,
+        });
+        t.deepEqual(fixture.readTrace(), [{ role, op: mode, armed: true, rc }]);
+        t.true(fixture.workers[0].exited);
+        const interrupted = /^(before|after)-/.test(mode);
+        t.is(fixture.workers[0].exitCode, interrupted ? 86 : 1);
+        t.deepEqual(fixture.checkpoints, [{ token, close: true }]);
+        t.false(fixture.storage.events.includes('worker:reply'));
+        t.deepEqual(fixture.backing.getMeta(), meta);
+        t.is(meta.snapshot, undefined);
+        t.is(meta.pendingSnapshot, undefined);
+        const ref = powers.hashes.sha256Hex(new TextEncoder().encode(token));
+        t.false(fs.existsSync(fixture.heapPath(ref)));
+        t.is(fixture.journalBytes(), journal);
+        t.is(await fixture.journalBase(), 0);
+
+        const retry = await fixture.start();
+        await retry.worker.wake();
+        t.not(fixture.workers[1].heap, fixture.workers[0].heap);
+        t.deepEqual(fixture.workers[1].beforeReplay, { meta, journal });
+        t.deepEqual(
+          fixture.workers[1].deliveries,
+          entries.map(entry => entry.b64),
+        );
+        t.deepEqual(retry.frames, control.frames);
+        t.deepEqual(retry.outputBytes, control.bytes);
+        await retry.worker.sleep();
+        t.deepEqual(fixture.backing.getMeta(), control.meta);
+        t.is(await fixture.journalBase(), 2);
+        t.deepEqual(fixture.backing.readJournal(), []);
+
+        const reopened = await fixture.start();
+        await reopened.worker.wake();
+        t.is(fixture.workers[2].heap, fixture.heapPath(ref));
+        t.is(fixture.workers[2].token, token);
+        t.deepEqual(fixture.workers[2].deliveries, []);
+        t.deepEqual(reopened.outputBytes, []);
+        t.true(reopened.worker.write(Uint8Array.of(3), '3'));
+        await reopened.worker.wake();
+        t.deepEqual(reopened.frames, control.nextFrames);
+        t.deepEqual(reopened.outputBytes, control.nextBytes);
+      },
+    );
+  }
 }
