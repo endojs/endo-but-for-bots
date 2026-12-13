@@ -165,5 +165,45 @@ Keep the raw observations so these requirements can be checked again without a V
 If either file disappears, the corresponding survivor case remains unverified.
 The results concern guest writeback while the host remains powered.
 
+## Short destination appends
+
+Use the [journal recovery rules](worker-journal-append-vectors.md#reopen-after-writer-exit)
+for IH-RECOVERY-INPUT-1 and IH-RECOVERY-EFFECT-1.
+Run the same two-vat program from separate copies of one closed seed, including an
+uninterrupted control.
+Keep the actual hub, transport, filesystem store and ordinary release worker.
+At the first numbered recorder marker, inject either short append before file sync
+and acceptance.
+
+| Bytes omitted from the first journal line | Required repair before use |
+| --- | --- |
+| Final newline only | Retain the complete object and restore the newline. |
+| Closing brace and final newline | Discard the incomplete object and retain the original header. |
+
+Stop the daemon after the short write reports failure.
+Use the [background writeback procedure](#background-writeback-before-interruption)
+and require the exact short bytes on remount.
+Derive the expected journal digest independently from the seed base, the control's
+first numbered marker and the specified omitted bytes.
+Check raw digests, terminal newline, header, absolute positions and parsed markers.
+In particular a partial object and an empty suffix have different byte digests.
+
+On first recovery, witness the successful sync of the recorder's replacement file
+and its rename over the journal.
+Stop immediately after that rename before the parent directory sync.
+Require the exact repaired image at the writer.
+After the second guest interruption allow either the originally observed short image
+or the exact repaired image.
+Retain the same numbered hub queue including its head, source journal and checkpoint,
+watermark, recorder delivery position and metadata through both interruptions.
+Verify the replayed source input and batch against the control before hub filtering.
+Require the recovered recorder's complete journal to match the control byte for byte,
+including exactly one copy of each of the three markers, before reading the result.
+Check both guest results and the ordinary restart as in the destination append trial.
+
+Keep both sets of observations for offline checks.
+These tests inject specific short writes and exercise interruption during repair.
+They cannot establish which bytes a physical device would tear.
+
 Report remaining boundaries in the [storage gap](../holes/worker-recovery-power-loss.md).
 These checks do not interrupt the host cache or a physical device.
