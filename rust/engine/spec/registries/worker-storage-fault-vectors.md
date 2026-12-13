@@ -203,7 +203,7 @@ Check that each selected fault fires exactly once at its named boundary.
 | Enter DELETE mode | Refuse the rollback journal write or sync during the switch |
 | Commit the initial state | Refuse a main write or sync during the transaction |
 | Restore WAL mode | Exit on either side, or refuse the journal write or sync |
-| Close the database | Exit immediately before or after explicit close |
+| Close the database | Exit on either side, or hold a second store reference so close refuses |
 | Inspect sidecars | Return an inspection error for each of the WAL and rollback journal |
 | Install the main file | Refuse file sync, rename or directory sync in the consumer |
 

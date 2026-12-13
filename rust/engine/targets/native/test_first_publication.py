@@ -8,6 +8,8 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from measure_first_publication import SIZE, compare_probes, count_io, publish_closed
+from power_oracle import verify_writeback
+from publication_recovery import HOST_CASES, WORKER_CASES
 from service_files import measure_files, verify_files
 
 NATIVE = Path(__file__).resolve().parent
@@ -101,3 +103,44 @@ class FirstPublicationTest(unittest.TestCase):
             self.assertTrue(all(row["mainPages"] > 0 for row in checked["databases"]))
             self.assertEqual(int(sleep["volume"]["writtenBytes"]),
                              137_183_232 if report is control else 70_983_680)
+
+    def test_publication_fault_report(self):
+        report = json.loads((NATIVE / "evidence/publication-recovery.json").read_text())
+        self.assertEqual(report["host"], HOST_CASES)
+        self.assertEqual(report["worker"], WORKER_CASES)
+        self.assertEqual(len(set(report["host"] + report["worker"])), 20)
+        self.assertEqual(set(report["worker_sha256"]), {"candidate", "control", "faults"})
+        self.assertEqual(len(set(report["worker_sha256"].values())), 3)
+        for path in ("first-publication.patch", "publication-token.patch",
+                     "publication-cuts.patch", "publication-fault.c"):
+            self.assertEqual(report["fixture_sha256"][path],
+                             sha256((NATIVE / "experiments" / path).read_bytes()).hexdigest())
+
+    def test_publication_rename_survivors(self):
+        evidence = NATIVE / "evidence"
+        immediate, delayed, service = [
+            json.loads((evidence / f"publication-{name}.json").read_text())
+            for name in ("ordinary", "writeback", "rollback")
+        ]
+        self.assertEqual(immediate["suite"], "ordinary")
+        self.assertEqual(delayed["suite"], "writeback")
+        self.assertEqual(delayed["checks"], verify_writeback(delayed["observations"]))
+        self.assertEqual(immediate["sha256"].keys(), delayed["sha256"].keys())
+        for key, digest in immediate["sha256"].items():
+            if key != "system":
+                self.assertEqual(digest, delayed["sha256"][key], key)
+        for key in ("worker", "kernel", "boot", "peer"):
+            self.assertEqual(immediate["sha256"][key], service["sha256"][key], key)
+        for report, survived in ((immediate, False), (delayed, True)):
+            self.assertNotIn("invalid", report)
+            self.assertEqual(report["boots"][:4], [
+                {"action": action, "termination": "SIGKILL" if action == "first-rename" else "unmounted"}
+                for action in ("first-seed", "first-rename", "read", "read")
+            ])
+            first = report["checks"]["first-rename"]
+            # This pair witnessed both outcomes. The immediate suite itself
+            # accepts either result when a new guest is interrupted.
+            self.assertIs(first["orphan_survived"], survived)
+            self.assertNotEqual(first["checkpoint"]["ref"], first["orphan_ref"])
+            self.assertEqual(first["replayed_inputs"], [6, 0])
+            self.assertEqual(first["recovered_counts"], [1, 1])

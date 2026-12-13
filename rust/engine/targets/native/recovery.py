@@ -82,7 +82,7 @@ def check():
     env.pop("THIXOTROPE_IRONHORSE_WORKER", None)
     env.pop("THIXOTROPE_BOOT_DIR", None)
     for name in ("IH_SQLITE_TEST_WORKER", "IH_SQLITE_FAULT", "IH_SQLITE_HEAP", "IH_SQLITE_TRACE",
-                 "IH_SQLITE_READS"):
+                 "IH_SQLITE_READS", "IH_PUBLICATION_TEST_WORKER", "IH_PUBLICATION_CONTROL_WORKER"):
         env.pop(name, None)
     # The isolated SES test otherwise permits both a missing bundle and
     # an exploratory mode that suppresses its performance assertions.
