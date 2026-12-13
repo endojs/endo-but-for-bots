@@ -55,6 +55,14 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   Include deliveries producing no frames and changes in batch size.
   Measure how often the stored array section changes and its size separately
   from the cost of the first drain and from writes to the log.
+- **IH-RECOVERY-RESERVE-1** — A small change in the length of a large stored
+  array section must permit reuse of the unchanged, aligned part of the record.
+  On the [SQLite workload](../registries/worker-device-write-vectors.md#array-record-capacity)
+  use fewer WAL bytes than replacing the unreserved record at every size change.
+  Preserve canonical section bytes, hashes, meter and heap version, including
+  when an earlier writer reopens the store.
+  Change storage layout only within an authorized write transaction.
+  A failed checkpoint must leave the previous layout and contents recoverable.
 - **IH-RECOVERY-IDLE-1** — In a settled daemon, inspecting cached worker status must
   leave sleeping vats asleep and must not send guest messages or request checkpoints.
   Measure delivery, wake, checkpoint and storage activity separately.

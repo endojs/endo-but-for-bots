@@ -2,7 +2,7 @@
 id: worker-publication
 kind: decision
 status: decided
-affects: [IH-RECOVERY-BOOT-1, IH-RECOVERY-OPEN-1, IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-EDGES-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-INTENT-1, IH-RECOVERY-STORAGE-1, IH-RECOVERY-FOLD-1, IH-RECOVERY-COPY-1, IH-RECOVERY-RESYNC-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-FAULT-1]
+affects: [IH-RECOVERY-BOOT-1, IH-RECOVERY-OPEN-1, IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-EDGES-1, IH-RECOVERY-RESERVE-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-INTENT-1, IH-RECOVERY-STORAGE-1, IH-RECOVERY-FOLD-1, IH-RECOVERY-COPY-1, IH-RECOVERY-RESYNC-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-FAULT-1]
 sources: [ironhorse-baseline]
 ---
 
@@ -57,6 +57,36 @@ therefore belongs in the host that decides which files to copy.
 
 This is a checkpoint optimization for that consumer.
 It does not provide a general per-turn durable outbox or an atomic cross-store commit.
+
+## SQLite space for changing array lengths
+
+Keep the canonical array payload and section digest in their existing columns.
+An optional trailing zero-filled column can absorb a small change to the length
+of the array payload without resizing the entire SQLite record.
+The [workload](../registries/worker-device-write-vectors.md#array-record-capacity)
+changes the queue length while a large array remains at a stable offset.
+Equal-sized records let this SQLite build skip unchanged overflow pages.
+An insert before the large array can still move those bytes.
+The worker still encodes and hashes the section when it changes.
+
+Apply this only to the Arrays section from 1 MiB up to the next SQLite record
+header width change.
+The BLOB serial type is `12 + 2 × length`.
+It fits four varint bytes for lengths from 1 MiB through 134,217,721 bytes.
+Start with 4 KiB of spare space, one default SQLite page and less than 0.4%
+of the smallest qualifying payload.
+Allow 2 to 6 KiB remaining so the spare length always uses a two-byte serial
+type and the initial capacity accommodates 2 KiB of growth or shrinkage.
+This comfortably covers the observed 72-byte swing between zero and three frames.
+Recenter the allowance when the change exceeds the window and release the
+spare bytes if the payload leaves the size range.
+
+Add the column only on a qualifying write, including a first publication.
+The prior build names the columns it reads and writes.
+Default the new column to an empty BLOB and derive any reusable capacity
+from the current row, including after an earlier writer changed its length.
+Keep the spare bytes outside all logical lengths, digests and exports.
+The addition does not change snapshot semantics or require a heap conversion.
 
 ## Alternatives
 

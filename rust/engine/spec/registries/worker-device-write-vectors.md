@@ -212,3 +212,28 @@ Verify that each input ran even if no answer was requested.
 
 Keep the closed seed copies confined to the control.
 Never add copies, a modified peer or an extra collection to the measured worker path.
+
+## Array record capacity
+
+For [IH-RECOVERY-RESERVE-1](../nodes/worker-checkpoint-recovery.md), check the
+[physical record layout](../decisions/worker-publication.md#sqlite-space-for-changing-array-lengths)
+on a fresh store and a store with only the original three section columns.
+
+- Open the old store and verify that no column was added.
+  Abort the first qualifying commit at the manifest write.
+  After rollback check the schema, section bytes, digest and previous manifest.
+  Retry and verify the committed guest state after reopening.
+- Keep a large array stable and alternate short trailing records.
+  Check equal-size replacement, growth and shrinkage inside the capacity window.
+  Exceed the window, verify the new allocation and then return to a small payload.
+  Exercise a writer that names only the original columns and check its result
+  through the current store.
+- Measure the original and reserved writes on separate file-backed databases.
+  Begin each measurement with a closed checkpoint and no WAL.
+  Compare the same logical edit, including the digest, before the writer closes.
+  Require fewer WAL bytes for the aligned in-window resize without an exact page
+  count or a timing threshold.
+- Repeat the [real peer workloads](#outbound-batches-and-saved-arrays).
+  Check the alternating case against the prior build and distinguish section
+  submissions from WAL length.
+  Keep the guest's array contents, output order, replay and meter checks intact.
