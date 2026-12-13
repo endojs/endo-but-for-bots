@@ -568,12 +568,11 @@ impl SqliteHeapStore {
     }
 
     fn stored_manifest(conn: &Connection) -> Result<Option<StoreManifest>, StoreError> {
+        // req: IH-NATIVE-CHECKPOINT-1
         let bytes: Option<Vec<u8>> = conn
-            .query_row(
-                "SELECT value FROM meta WHERE key = ?1",
-                params![META_MANIFEST],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT value FROM meta WHERE key = ?1")
+            .map_err(sql_err)?
+            .query_row(params![META_MANIFEST], |row| row.get(0))
             .optional()
             .map_err(sql_err)?;
         match bytes {
@@ -977,12 +976,11 @@ impl HeapStore for SqliteHeapStore {
         if Self::stored_manifest(&self.conn)?.is_none() {
             return Err(StoreError::Empty);
         }
+        // req: IH-NATIVE-CHECKPOINT-1
         self.conn
-            .query_row(
-                "SELECT bytes FROM slot_pages WHERE page = ?1",
-                params![page as i64],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT bytes FROM slot_pages WHERE page = ?1")
+            .map_err(sql_err)?
+            .query_row(params![page as i64], |row| row.get(0))
             .optional()
             .map_err(sql_err)?
             .ok_or(StoreError::MissingRow("slot page", page))
@@ -992,12 +990,11 @@ impl HeapStore for SqliteHeapStore {
         if Self::stored_manifest(&self.conn)?.is_none() {
             return Err(StoreError::Empty);
         }
+        // req: IH-NATIVE-CHECKPOINT-1
         self.conn
-            .query_row(
-                "SELECT bytes FROM chunk_exts WHERE ext = ?1",
-                params![ext as i64],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT bytes FROM chunk_exts WHERE ext = ?1")
+            .map_err(sql_err)?
+            .query_row(params![ext as i64], |row| row.get(0))
             .optional()
             .map_err(sql_err)?
             .ok_or(StoreError::MissingRow("chunk extent", ext))
@@ -1092,12 +1089,11 @@ impl HeapStore for SqliteHeapStore {
         if Self::stored_manifest(&self.conn)?.is_none() {
             return Err(StoreError::Empty);
         }
+        // req: IH-NATIVE-CHECKPOINT-1
         self.conn
-            .query_row(
-                "SELECT bytes FROM free_segs WHERE seg = ?1",
-                params![seg as i64],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT bytes FROM free_segs WHERE seg = ?1")
+            .map_err(sql_err)?
+            .query_row(params![seg as i64], |row| row.get(0))
             .optional()
             .map_err(sql_err)?
             .ok_or(StoreError::MissingRow("free segment", seg))
