@@ -2,7 +2,7 @@
 id: worker-publication
 kind: decision
 status: decided
-affects: [IH-RECOVERY-BOOT-1, IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-INTENT-1]
+affects: [IH-RECOVERY-BOOT-1, IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-INTENT-1, IH-RECOVERY-STORAGE-1]
 sources: [ironhorse-baseline]
 ---
 
@@ -29,7 +29,7 @@ publication and acknowledgment protocol.
 
 ## Verification boundary
 
-The [effect replay gap](../holes/worker-effect-replay.md) tracks the consumer's obligation
-to reproduce a previously committed batch across restart.
+The [effect replay check](../holes/worker-effect-replay.md) compares the numbered
+batch before hub filtering and verifies the destination journal across repeated restarts.
 The [storage fault gap](../holes/worker-recovery-power-loss.md) tracks the assumptions
 behind the SQLite and metadata commits.
