@@ -137,7 +137,7 @@ def checkpoint_request(record, close, expected=None):
     else:
         require(request["token"] == expected.token
                 and path.parts[-3:] == ("heaps", "snapshots", f"{expected.ref}.sqlite"),
-                "checkpoint request did not target the pending successor")
+                "checkpoint request did not target the successor")
     return request
 
 
@@ -148,7 +148,7 @@ def sqlite_trace(record, phase):
                     and type(row.get("rc")) is int and row["rc"] == 0 for row in rows),
             "missing successful armed SQLite trace")
     *operations, cut = rows
-    fold = phase == "first-fold"
+    fold = phase in ("first-fold", "published-fold")
     require(cut.get("op") == "cut" and cut.get("boundary") == phase
             and cut.get("role") == ("main" if fold else "wal")
             and cut.get("commit") is (not fold)
@@ -335,6 +335,75 @@ def verify_reads(recovered, repeated, minimum_cut, expected_replay):
     require(natural(event(repeated, "done").get("count"), "repeated count") == 1,
             "ordinary restart count is not one")
     return snapshot, [recovered_replay, repeated_replay]
+
+
+def verify_published_fold(seed, interrupted, recovered, repeated):
+    phase = "published-fold"
+    baseline = event(seed, "done")
+    predecessor = closed_owner(baseline)
+    require(natural(baseline.get("count"), "seed count") == 0,
+            "published seed count is not zero")
+    clone = event(interrupted, "before")
+    same_owner_state(clone, baseline, "published fold clone")
+    require(all(record.get("increments") == [] for record in (baseline, clone)),
+            "published seed or clone contains an increment")
+
+    cut = event(interrupted, "cut", phase)
+    successor = closed_owner(cut)
+    trimmed = journal(cut)
+    require(cut.get("increments") == [], "published fold retained an increment")
+    require(successor.ref == predecessor.ref and successor.token != predecessor.token,
+            "invalid incremental successor")
+    require(successor.outbound_base >= predecessor.outbound_base
+            and successor.hub_delivery > predecessor.hub_delivery,
+            "successor replay position mismatch")
+    request = checkpoint_request(cut, close=False, expected=successor)
+    trace = sqlite_trace(cut, phase)
+    predecessor_start = owner_start(cut, predecessor.ref, "interrupted owner", predecessor.token)
+    before_trim = cut.get("beforeTrim")
+    require(isinstance(before_trim, dict), "missing pre-trim journal")
+    full = journal(before_trim)
+    require(full.base == predecessor.cut < successor.cut == full.end
+            and full.sha256 != journal(baseline).sha256 and full.sha256 != trimmed.sha256,
+            "published fold lacks the pre-trim journal")
+    index = increment_index(before_trim, predecessor.cut, successor.cut)
+
+    before = event(recovered, "before")
+    ready = event(recovered, "ready")
+    same_owner_state(before, cut, "published fold remount")
+    same_owner_state(ready, before, "published fold startup")
+    require(before.get("increments") == ready.get("increments") == [],
+            "published fold recovery retained an increment")
+    snapshot, replays = verify_reads(recovered, repeated, successor.cut, 0)
+    require(snapshot.ref == successor.ref, "graceful stop replaced the stable heap")
+
+    def resumed_owner(records, expected, label):
+        # A lazy owner may first start on the count request, after daemon ready.
+        ready = event(records, "ready")
+        done = event(records, "done")
+        if ready.get("ownerStart") is not None:
+            start = owner_start(ready, expected.ref, label, expected.token)
+            if done.get("ownerStart") is not None:
+                owner_start(done, expected.ref, label, expected.token)
+            return start
+        return owner_start(done, expected.ref, label, expected.token)
+
+    return {
+        "phase": phase,
+        "selected": "successor",
+        "checkpoint": successor._asdict(),
+        "checkpoint_request": request,
+        "hub_watermark": watermark(cut),
+        "before_trim_journal": full._asdict(),
+        "trimmed_journal": trimmed._asdict(),
+        "increment_index": index,
+        "sqlite_trace": trace,
+        "predecessor_start": predecessor_start,
+        "recovery_start": resumed_owner(recovered, successor, "published fold recovery"),
+        "restart_start": resumed_owner(repeated, snapshot, "ordinary restart"),
+        "recovered_counts": [1, 1],
+        "replayed_inputs": replays,
+    }
 
 
 def unpublished(record):

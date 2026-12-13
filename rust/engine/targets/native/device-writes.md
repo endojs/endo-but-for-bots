@@ -84,3 +84,19 @@ measured the payload submitted to SQLite for a different edit.
 That count excludes the other rows, WAL, host state and filesystem work included here.
 This run measures a virtual block device with guest flushes enabled.
 Physical media writes and the production service's write rate require separate measurements.
+
+## Investigating the clean cycle
+
+Use a separate diagnostic run to narrow down the remaining writes.
+First repeat an unchanged transport cycle with the original measurement barriers.
+Record the main file and SQLite sidecars before wake, at readiness and after sleep.
+Do not flush at readiness in this comparison.
+An intermediate flush can force temporary files to disk before SQLite removes them.
+
+Repeat with the same native worker launched directly against the closed, published
+fixture, using the same arguments and lease.
+Verify its token, disconnect without a request, wait for exit and check the counters.
+Include a no-operation control.
+Use a fresh transport to verify the retained value after these observations.
+A matching cost would locate the work below the transport.
+Observing transient files alone cannot identify which blocks reached the disk.

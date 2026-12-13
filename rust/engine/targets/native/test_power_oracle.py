@@ -4,7 +4,12 @@ from copy import deepcopy
 import hashlib
 import unittest
 
-from power_oracle import verify_checkpoint, verify_effects, verify_initial_checkpoint
+from power_oracle import (
+    verify_checkpoint,
+    verify_effects,
+    verify_initial_checkpoint,
+    verify_published_fold,
+)
 
 
 NAMES = ["sync", "job", "nested"]
@@ -83,7 +88,7 @@ def sqlite_records(phase):
         return {"role": role, "op": name, "offset": offset, "length": length,
                 "commit": commit, "armed": True, "rc": 0, **fields}
 
-    fold = phase == "first-fold"
+    fold = phase in ("first-fold", "published-fold")
     rows = [op("wal", "write", 32, 24, True), op("wal", "write", 56, 4096)]
     if phase != "wal-before-sync":
         rows.append(op("wal", "sync", commit=True, flags=2))
@@ -138,6 +143,31 @@ def initial_records(phase, survived=False):
         action(before=baseline, cut={**cut, **details}),
         action(before=cut, ready={**cut, "replayedInputs": cut["journalEnd"]}, done=done),
         action(before=done, ready={**done, "replayedInputs": 0}, done=repeat_done),
+    )
+
+
+def published_fold_records():
+    phase = "published-fold"
+    predecessor = state(position(), 4, 4, increments=[])
+    successor = state(position(SUCCESSOR, 6, 10, 8), 6, 6, increments=[])
+    closed = state(position(CLOSED, 7, 12, 9), 7, 7, increments=[])
+    before_trim = {"journalBase": 4, "journalEnd": 6,
+                   "journal": digest("owner-4-6"), "increments": [5]}
+    request = {"heap": f"{HEAPS}/snapshots/{STABLE_REF}.sqlite",
+               "token": SUCCESSOR, "close": False}
+    return (
+        action(done={**predecessor, "count": "0"}),
+        action(before=predecessor, cut={
+            **successor, "phase": phase, "beforeTrim": before_trim,
+            "checkpointRequest": request, "sqliteTrace": sqlite_records(phase),
+            "ownerStart": {"ref": STABLE_REF, "token": PREDECESSOR},
+        }),
+        action(before=successor, ready={**successor, "replayedInputs": 0},
+               done={**closed, "count": "1",
+                     "ownerStart": {"ref": STABLE_REF, "token": SUCCESSOR}}),
+        action(before=closed, ready={**closed, "replayedInputs": 0},
+               done={**closed, "count": "1",
+                     "ownerStart": {"ref": STABLE_REF, "token": CLOSED}}),
     )
 
 
@@ -208,6 +238,72 @@ class CheckpointOracleTest(unittest.TestCase):
             with self.subTest(phase=phase):
                 result = verify_checkpoint(*checkpoint_records(phase))
                 self.assertEqual(result["selected"], selected)
+
+    def test_published_fold_recovers_exact_token_after_trimming(self):
+        result = verify_published_fold(*published_fold_records())
+        self.assertEqual(result["selected"], "successor")
+        self.assertEqual(result["increment_index"], 5)
+        self.assertEqual(result["recovery_start"]["token"], SUCCESSOR)
+        self.assertEqual(result["restart_start"]["token"], CLOSED)
+        self.assertEqual(result["replayed_inputs"], [0, 0])
+
+    def test_published_fold_rejects_inconsistent_cut(self):
+        for path, value, message in (
+            (("meta", "pendingSnapshot"), position(), "pending checkpoint"),
+            (("journalBase",), 4, "journal suffix"),
+            (("watermark",), "9", "watermark mismatch"),
+            (("meta", "hubDelivery"), "7", "replay position mismatch"),
+            (("checkpointRequest", "close"), True, "checkpoint request"),
+            (("checkpointRequest", "token"), PREDECESSOR, "checkpoint request"),
+            (("checkpointRequest", "heap"), "/unrelated.sqlite", "checkpoint request"),
+            (("ownerStart", "token"), SUCCESSOR, "owner startup token"),
+            (("beforeTrim", "journalBase"), 5, "pre-trim journal"),
+            (("beforeTrim", "journalEnd"), 7, "pre-trim journal"),
+            (("beforeTrim", "increments"), [4, 5], "exactly one journal increment"),
+            (("beforeTrim", "increments"), [6], "increment outside"),
+        ):
+            with self.subTest(path=path, value=value):
+                records = published_fold_records()
+                target = records[1]["cut"]
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = value
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_published_fold(*records)
+
+    def test_published_fold_rejects_wrong_sqlite_operation_order(self):
+        for index, message in ((2, "commit sync"), (3, "fold WAL sync"),
+                               (4, "first main page write")):
+            with self.subTest(index=index):
+                records = published_fold_records()
+                del records[1]["cut"]["sqliteTrace"][index]
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_published_fold(*records)
+        records = published_fold_records()
+        trace = records[1]["cut"]["sqliteTrace"]
+        trace.insert(-1, {**trace[-2], "op": "sync"})
+        with self.assertRaisesRegex(ValueError, "first main page write"):
+            verify_published_fold(*records)
+
+    def test_published_fold_rejects_changed_remount_or_recovered_owner(self):
+        for boot, stage, field, value, message in (
+            (2, "before", "meta", meta(position()), "owner metadata changed"),
+            (2, "before", "journal", digest("wrong journal"), "owner journal changed"),
+            (2, "before", "watermark", "9", "owner watermark changed"),
+            (2, "ready", "replayedInputs", 1, "expected 0 replayed inputs"),
+            (2, "done", "ownerStart", None, "owner startup reference"),
+            (2, "done", "ownerStart", {"ref": STABLE_REF, "token": PREDECESSOR},
+             "owner startup token"),
+            (3, "ready", "ownerStart", {"ref": STABLE_REF, "token": SUCCESSOR},
+             "owner startup token"),
+            (3, "ready", "replayedInputs", 1, "expected 0 replayed inputs"),
+            (3, "done", "count", "2", "restart count is not one"),
+        ):
+            with self.subTest(boot=boot, stage=stage, field=field):
+                records = published_fold_records()
+                records[boot][stage][field] = value
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_published_fold(*records)
 
     def test_rename_can_survive_or_leave_its_intent(self):
         for records, survived in ((checkpoint_records("promotion-rename"), True),
