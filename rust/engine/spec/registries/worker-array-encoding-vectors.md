@@ -12,6 +12,10 @@ ordinary store's canonical Array payload, section digest and update selection.
 A clean Array section must require no Array extraction or encoding.
 A dirty section may require an ordered list of owners and the encoded bytes.
 Avoid copying the items of each Array into a second collection to produce those bytes.
+When the validated incremental batch already contains encoded updates,
+the SQLite adapter must submit those buffers without cloning the update list
+or its payloads first.
+The store still validates the supplied canonical bytes before applying them.
 Keep the existing heap format and publication boundary.
 
 ## Comparison
