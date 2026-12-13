@@ -179,6 +179,7 @@ def check():
                 verify_rust(output, name)
     # Match TAP verdicts, independent of the test order or AVA's file prefixes.
     cases = [
+        "observable inventory crosses a persistent guest and ephemeral views without retaining closed subscriptions",
         "runtime is pinned during use and incompatible restart preserves stored state",
         "acknowledged mutations survive crash replay without duplication",
         "multi-frame worker effects replay across SIGKILL boundaries",
@@ -203,6 +204,7 @@ def check():
     tap = subprocess.run([*PACKAGE, "test:ironhorse", "--tap",
                           "test/ironhorse/delivery.js", "test/ironhorse/reliability.js",
                           "test/ironhorse/scenarios.js", "test/ironhorse/storage-faults.js",
+                          "test/ironhorse/supervisor.js",
                           *["--match=" + case for case in cases]],
                          cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE)
     print(tap.stdout, flush=True)
@@ -246,7 +248,8 @@ def check():
             raise ValueError("SQLite VFS worker changed during testing")
     transport = subprocess.run(
         [*PACKAGE, "test", "--tap", "test/incremental-checkpoint-transport.test.js",
-         "test/worker-store-journal.test.js", "test/worker-journal-append.test.js"],
+         "test/start-notice.test.js", "test/worker-store-journal.test.js",
+         "test/worker-journal-append.test.js"],
         cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE)
     print(transport.stdout, flush=True)
     transport.check_returncode()
@@ -348,6 +351,9 @@ def verify_transport(output):
         *[f"numbered journal append {scenario} ({tail})"
           for scenario in ("retries under the same lease", "recovers after restart")
           for tail in ("no write", "partial object", "closing brace", "complete line")],
+        "per-worker timings measure settled operations without queue wait",
+        "per-worker timings count each failed attempt and retry",
+        "worker timing rows follow transport lifetime across retirement and restart",
         "incremental sleep preserves a clean cut-zero snapshot and checkpoints deliveries",
         "incremental sleep preserves the checkpoint promoted on wake",
         "incremental cadence advances the cut with the same incarnation",

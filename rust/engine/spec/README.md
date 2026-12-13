@@ -144,6 +144,10 @@ To measure [guest disk writes](../targets/native/device-writes.md) with a counti
 program and the same release worker, use the separate `writes` suite.
 Use the [daemon suite](../targets/native/device-writes.md#daemon-and-hub) to
 include the hub and distinguish worker starts from deliveries.
+Trace `IH-RECOVERY-IDLE-1` for the [timing fields](registries/worker-device-write-vectors.md#per-worker-timings),
+the transport, supervisor and corresponding observations.
+The native check runs the controlled clock and supervisor tests.
+The guest checks per-worker activity against the independent engine totals.
 For a [paired guest disk comparison](../targets/native/device-writes.md#array-writes-on-the-guest-disk),
 run the `arrays` suite with the pre-reserve and current workers.
 The guest uses a single delivery per wake and includes the database fold on sleep.

@@ -77,7 +77,8 @@ Both protocols recorded zero bytes during each 25-second observation with the wo
 asleep or awake and receiving no input.
 Each of these windows and each no-op control recorded one completed write request and
 one flush with no sectors transferred.
-Those observations leave the service's reported idle writes unexplained.
+The [service observation](#service-writes-without-a-wake) included snapshots,
+so it measured a different interval.
 
 The [final-byte experiment](../../../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md#measuring-a-final-byte-edit)
 measured the payload submitted to SQLite for a different edit.
@@ -158,7 +159,7 @@ Each guest read includes draining both active transport queues after the answer.
 | No operation | 0 | 0 | 0 | 0 | 0 |
 | 25 s starting asleep | 2 | 2 | 2 | 0 | 253,952 |
 | Five status inspections | 0 | 0 | 0 | 0 | 0 |
-| First guest read | 2 | 5 | 1 | 0 | 897,024 |
+| First guest read | 2 | 5 | 1 | 0 | 892,928 |
 | 25 s already awake | 0 | 0 | 0 | 0 | 0 |
 | Five more guest reads | 0 | 25 | 5 | 0 | 4,362,240 |
 | Explicit sleep | 0 | 0 | 0 | 2 | 2,514,944 |
@@ -193,6 +194,72 @@ socket, watcher or application services.
 The reported deployment writes changed hub rows and uses a different workload.
 Zero starts alone cannot establish inactivity or explain that deployment's rate.
 
+### Per-worker activity
+
+The [per-worker comparison](../../spec/registries/worker-device-write-vectors.md#per-worker-timings)
+samples the same inspection rows used by supervisor status outside each window.
+The first row in each sample is the caller and the second is the counter.
+The checker matches the full worker IDs across windows.
+It reconciles settled attempts with the separate daemon-wide engine counts.
+In the table, each cell gives the number of attempts and their total elapsed
+milliseconds, rounded to two decimal places.
+
+| Window | Phase | Caller | Counter |
+| --- | --- | ---: | ---: |
+| 25 s starting asleep | Restore | 1 / 33.80 | 1 / 32.19 |
+| 25 s starting asleep | Journal delivery | 1 / 26.40 | 1 / 26.44 |
+| First guest read | Restore | 1 / 25.11 | 1 / 21.94 |
+| First guest read | Journal delivery | 1 / 33.70 | 1 / 50.85 |
+| First guest read | Live delivery | 2 / 76.13 | 1 / 25.35 |
+| Five more guest reads | Live delivery | 15 / 665.98 | 10 / 444.55 |
+| Explicit sleep | Snapshot during sleep | 1 / 29.10 | 1 / 14.07 |
+| Explicit sleep | Entire sleep | 1 / 33.18 | 1 / 18.12 |
+
+A second boot repeated the counts in all seven windows and the three hub trials.
+No worker recorded activity in the control, five inspections or the 25 seconds
+already awake without application requests.
+The 25 deliveries during resident reads split 15 to the caller and 10 to the counter.
+The two earlier background releases each went through a restore and the journal.
+One message arriving at an asleep vat can produce a journal delivery without a crash.
+
+Elapsed times vary with host load.
+Do not add overlapping intervals across workers or count the sleep snapshot twice.
+The [supervisor test](../../../../packages/thixotrope/test/ironhorse/supervisor.js)
+also checks a sleeping workspace across two status requests and a subsequent evaluation.
+
+### Service writes without a wake
+
+The first two observations in the December 13 service heap series were taken
+at 04:05:25.225 and 04:05:49.973 UTC on revision `14519bb7cd`.
+The same 84 worker IDs appear in both samples.
+Per-worker wake counts, crank counts and journal lengths were unchanged.
+
+| Observed value | Start | End | Change |
+| --- | ---: | ---: | ---: |
+| Awake workers | 2 | 0 | −2 |
+| Daemon starts of workers | 872 | 872 | 0 |
+| Engine deliveries | 9,169 | 9,169 | 0 |
+| Engine snapshots | 869 | 871 | 2 |
+| Cumulative snapshot time in ms | 595,220.41 | 596,848.30 | 1,627.89 |
+| Sampled service write bytes | 77,302,579,200 | 77,343,621,120 | 41,041,920 |
+
+The reported 1.66 MB/s is the difference in the sampled write counter divided
+by 24.748 seconds.
+The interval included two snapshot attempts and two workers going to sleep.
+It fails the [quiet observation criteria](../../spec/registries/worker-device-write-vectors.md#daemon-and-hub-activity).
+Only one heap file length changed, by 4,096 bytes.
+A file can be rewritten without changing its length.
+
+The sampler took status, file sizes and the first device write counter from the
+service's I/O accounting in sequence.
+It did not record a device identifier, a daemon generation or a writeback barrier.
+The counts cannot attribute the 41,041,920 bytes to snapshots or exclude earlier
+work reaching disk later.
+Among the first ten observations through 08:06 UTC, no adjacent pair on the
+same revision had zero starts, deliveries and snapshots.
+One pair spans a revision change and counter resets.
+There is no measured steady idle write rate in those samples.
+
 ### Passive comparison on the target service
 
 For [IH-RECOVERY-IDLE-1](../../spec/nodes/worker-checkpoint-recovery.md), record
@@ -201,12 +268,14 @@ The tower revision inspected for comparison (`14519bb7cd`) exposes per-worker
 `wakes` and `cranks` through the supervisor.
 These count attempts, including replayed cranks.
 It reports elapsed times across the daemon and combines cadence and final snapshots.
-This checkout's [engine wrapper](../../../../packages/thixotrope/src/control/measured-engine.js)
-also reports aggregate timings.
-Do not infer per-vat elapsed time from either aggregate.
+This checkout keeps the [engine totals](../../../../packages/thixotrope/src/control/measured-engine.js)
+and adds [worker timings](../../../../packages/thixotrope/README.md) to each status row.
+Do not infer per-vat elapsed time from an aggregate.
 
-Compare equal windows of settled service, status inspection alone and ordinary
-traffic on the same deployment.
+Compare equal windows of settled service, status inspection alone, sleep with
+a final snapshot and ordinary traffic on the same deployment.
+Record the process start time and all device IDs with their counters.
+Discard comparisons across restarts, changes in the device set or counter resets.
 Use cached status rather than a guest query that wakes sessions.
 Match counters by full worker ID within the same daemon and transport lifetime.
 Separate new workers, resets, retry and replay from steady operation.
@@ -216,7 +285,7 @@ Flag activity from other writers and delayed writeback before attributing bytes.
 Keep periods with cranks but no wakes separate from periods with neither.
 A wake without a crank can still cost time, and a clean sleep can skip the snapshot.
 
-For a comparison by heap size, the missing data are per-worker elapsed times.
+For a comparison by heap size, sample the per-worker elapsed times on the target.
 Separate engine start from replay and measure sleep through close, including
 sleeps that make no checkpoint.
 Use existing file sizes outside the sample window without opening sleeping workers.
@@ -236,13 +305,13 @@ All names still mapped to the same live reference after restart.
 
 | Extra names | Added state | Hub bytes before reads | Bytes submitted to hub store | Guest disk bytes |
 | ---: | ---: | ---: | ---: | ---: |
-| 0 | 0 | 6,142 | 258,807 | 4,292,608 |
-| 128 | 12,032 | 18,174 | 679,927 | 4,722,688 |
-| 2,048 | 192,512 | 198,654 | 6,996,727 | 11,190,272 |
+| 0 | 0 | 6,142 | 258,807 | 4,341,760 |
+| 128 | 12,032 | 18,174 | 679,927 | 4,767,744 |
+| 2,048 | 192,512 | 198,654 | 6,996,727 | 11,059,200 |
 
 The extra names remained unchanged throughout the five calls.
 At 2,048 names the local store resubmitted 192,512 × 35 = 6,737,920 extra bytes.
-The guest disk total rose by 6,897,664 bytes.
+The guest disk total rose by 6,717,440 bytes.
 The independent counters measure different things.
 Logical counters include any activity during the opening and closing flush barriers.
 The device interval starts after the opening flush.

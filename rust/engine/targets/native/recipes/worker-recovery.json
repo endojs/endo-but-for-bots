@@ -133,8 +133,8 @@
       "sources": {
         "packages/thixotrope/src/control/supervisor.js": "workers: daemon.inspectWorkers(),",
         "packages/thixotrope/src/control/measured-engine.js": "const worker = await timed('wake',",
-        "packages/thixotrope/src/core/daemon.js": "inspectWorkers: () =>",
-        "packages/thixotrope/src/core/durable-worker-transport.js": "await running.deliver(harden({ t: 'f', b64 }));",
+        "packages/thixotrope/src/core/daemon.js": "timings: entry.transport.timings(),",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "const recordTiming =",
         "packages/thixotrope/src/net/hub.js": "const persist = () =>",
         "packages/thixotrope/src/net/hub-state.js": "state.publications = Object.fromEntries(publications);",
         "packages/thixotrope/src/store/store-fs.js": "setHubState: state =>",
@@ -148,12 +148,15 @@
       },
       "checks": {
         "packages/thixotrope/src/ironhorse/demo-counter-vats.js": "read: () => E(counter).read()",
-        "packages/thixotrope/scripts/measure-ironhorse-daemon.mjs": "const measureHubGrowth =",
+        "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "per-worker timings measure settled operations without queue wait",
+        "packages/thixotrope/test/start-notice.test.js": "worker timing rows follow transport lifetime across retirement and restart",
+        "packages/thixotrope/test/ironhorse/supervisor.js": "observable inventory crosses a persistent guest and ephemeral views without retaining closed subscriptions",
+        "packages/thixotrope/scripts/measure-ironhorse-daemon.mjs": "const workerTimings =",
         "packages/thixotrope/scripts/device-sample.mjs": "export const measureDeviceSample =",
         "rust/engine/targets/native/virtual_power.py": "if args.suite == \"daemon\":",
         "rust/engine/targets/native/virtual-power-init.sh": "node packages/thixotrope/scripts/measure-ironhorse-daemon.mjs",
         "rust/engine/targets/native/test_virtual_power.py": "def test_daemon_measurement_is_one_report_on_the_quiet_volume(",
-        "rust/engine/targets/native/device_writes.py": "def verify_hub_growth(",
+        "rust/engine/targets/native/device_writes.py": "def verify_worker_timings(",
         "rust/engine/targets/native/test_device_writes.py": "class DaemonWritesTest("
       }
     },

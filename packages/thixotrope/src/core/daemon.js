@@ -169,7 +169,6 @@ const START_NOTICE_MS = 10_000;
  * @param {number} [options.crashRetryDelayMs] with `maxDeliveryAttempts`,
  *   how long to wait before the first retry of a crashed worker
  * @param {boolean} [options.verbose]
- * @returns {Promise<ThixotropeDaemon>}
  */
 const buildDaemon = async (
   { timers, random, logging },
@@ -219,7 +218,13 @@ const buildDaemon = async (
     }),
   });
 
-  /** @type {Map<string, { transport: any, sink: any, shellP?: Promise<ThixotropeWorkerShell> }>} */
+  /**
+   * @type {Map<string, {
+   *   transport: ReturnType<typeof makeDurableWorkerTransport>,
+   *   sink: ReturnType<typeof hub.attachSession>,
+   *   shellP?: Promise<ThixotropeWorkerShell>,
+   * }>}
+   */
   const workers = new Map();
 
   /** @param {string} workerId */
@@ -1089,7 +1094,30 @@ const buildDaemon = async (
     },
     crash: stopDaemon,
   };
-  return harden(daemon);
+  const inspectWorkers = () =>
+    harden(
+      daemon.listWorkerIds().map(workerId => {
+        const entry = workers.get(workerId);
+        if (entry === undefined) throw Fail`unknown worker ${q(workerId)}`;
+        const workerStore = store.provideWorkerStore(workerId);
+        // Meta carries two keys that must not leave the daemon: the
+        // start-notice publication secret and the allocation key.
+        const {
+          startNotify,
+          allocationKey: _allocationKey,
+          ...meta
+        } = workerStore.getMeta();
+        return harden({
+          workerId,
+          ...meta,
+          startNotice: startNotify !== undefined,
+          journalLength: workerStore.journalLength(),
+          awake: entry.transport.isAwake(),
+          timings: entry.transport.timings(),
+        });
+      }),
+    );
+  return harden({ daemon, inspectWorkers });
 };
 /**
  * Acquire engine ownership before reading or restoring daemon state.
@@ -1127,7 +1155,7 @@ export const makeThixotropeDaemon = async (powers, options) => {
           ]),
         ),
       );
-    const daemon = await buildDaemon(powers, {
+    const { daemon, inspectWorkers } = await buildDaemon(powers, {
       ...options,
       store: guard(options.store),
     });
@@ -1148,26 +1176,7 @@ export const makeThixotropeDaemon = async (powers, options) => {
       ...daemon,
       shutdown: () => close(daemon.shutdown),
       crash: () => close(daemon.crash),
-      inspectWorkers: () =>
-        harden(
-          daemon.listWorkerIds().map(workerId => {
-            const workerStore = options.store.provideWorkerStore(workerId);
-            // Meta carries two keys that must not leave the daemon: the
-            // start-notice publication secret and the allocation key.
-            const {
-              startNotify,
-              allocationKey: _allocationKey,
-              ...meta
-            } = workerStore.getMeta();
-            return harden({
-              workerId,
-              ...meta,
-              startNotice: startNotify !== undefined,
-              journalLength: workerStore.journalLength(),
-              awake: daemon.getWorker(workerId).isAwake(),
-            });
-          }),
-        ),
+      inspectWorkers,
     });
   } catch (error) {
     await release?.();

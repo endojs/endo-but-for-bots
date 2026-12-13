@@ -6,13 +6,13 @@
   "accel": "hvf",
   "sha256": {
     "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
-    "system": "a36e6618ec6cc738da9d9f4a2d9405a23fcff436eec1343c6062cbdf43158794",
-    "worker": "ff6d8a6a65284425443eb1dcd960cd624b2af05f308604ff29bab6419faf6a5c",
-    "controller": "0a6c42a1c7ac1d9b1ce358cf9d17fe81c109ae7a740407dabb6dfea0bd2033bb",
-    "init": "50c2632b720be833ef5ef11022f12be4c235164065834c3670a71878a12f3b93",
-    "driver": "8a79f9a1c34880ba508b3a55331b5eeab80b1d94aed501f3fe845a3b432d269b",
+    "system": "78b25d6c84cd58b07c77d05091db3040748518d174171388333f191433daf383",
+    "worker": "fbb7faf46099e1088e2cf4bd06ba37203725e1e6d8e58ab41a147750ece067f7",
+    "controller": "c2339117706307b706c5678acb62585bf54d20f87758c1ea0351b396dd535f61",
+    "init": "4b3d78b5d2499846ecc4bff70d0de9e610e2d8f814b5b2a692746fbcc49a40d0",
+    "driver": "4329d5d60eca33e97d48a451300bd71a83a09e609e84d4f05c21c01f52db877b",
     "sampler": "34085b05a13bc3c6e5102975a98b4f1eb1d04d940d00558be1fd908f373b5e74",
-    "oracle": "3fd3ed66c8b1af39322a539c126863253132e132bed4f4fee71cf9e4c9ea0573",
+    "oracle": "68d994913e2bc582dd73d8c9a956c84d303abd5a4d7ad2fde0fd0f1cc1d15b77",
     "boot": "56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82",
     "peer": "8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd"
   },
@@ -28,56 +28,56 @@
       "bytesWritten": 0,
       "writesCompleted": 1,
       "flushesCompleted": 1,
-      "elapsedMs": 0.01108299999987139
+      "elapsedMs": 0.009082999999918684
     },
     {
       "workload": "asleep",
       "bytesWritten": 253952,
       "writesCompleted": 26,
       "flushesCompleted": 15,
-      "elapsedMs": 25026.99197
+      "elapsedMs": 25028.197804
     },
     {
       "workload": "inspect",
       "bytesWritten": 0,
       "writesCompleted": 1,
       "flushesCompleted": 1,
-      "elapsedMs": 0.8217920000024606
+      "elapsedMs": 0.670750000001135
     },
     {
       "workload": "firstRead",
-      "bytesWritten": 897024,
-      "writesCompleted": 75,
+      "bytesWritten": 892928,
+      "writesCompleted": 74,
       "flushesCompleted": 51,
-      "elapsedMs": 221.61216699999932
+      "elapsedMs": 210.00974999999744
     },
     {
       "workload": "resident",
       "bytesWritten": 0,
       "writesCompleted": 1,
       "flushesCompleted": 1,
-      "elapsedMs": 25035.127262
+      "elapsedMs": 25028.107261999998
     },
     {
       "workload": "reads",
       "bytesWritten": 4362240,
       "writesCompleted": 334,
       "flushesCompleted": 251,
-      "elapsedMs": 858.3748329999944
+      "elapsedMs": 1026.7666250000038
     },
     {
       "workload": "sleep",
       "bytesWritten": 2514944,
       "writesCompleted": 109,
       "flushesCompleted": 40,
-      "elapsedMs": 49.41316700000607
+      "elapsedMs": 51.32495799999742
     },
     {
       "workload": "reads",
-      "bytesWritten": 4292608,
+      "bytesWritten": 4341760,
       "writesCompleted": 335,
       "flushesCompleted": 251,
-      "elapsedMs": 857.0054170000003,
+      "elapsedMs": 1013.3616669999974,
       "extraPublications": 0,
       "extraBytes": 0,
       "hubBytesBefore": 6142,
@@ -89,10 +89,10 @@
     },
     {
       "workload": "reads",
-      "bytesWritten": 4722688,
+      "bytesWritten": 4767744,
       "writesCompleted": 336,
       "flushesCompleted": 252,
-      "elapsedMs": 862.4167510000043,
+      "elapsedMs": 923.018376,
       "extraPublications": 128,
       "extraBytes": 12032,
       "hubBytesBefore": 18174,
@@ -104,10 +104,10 @@
     },
     {
       "workload": "reads",
-      "bytesWritten": 11190272,
+      "bytesWritten": 11059200,
       "writesCompleted": 335,
       "flushesCompleted": 251,
-      "elapsedMs": 859.9206669999985,
+      "elapsedMs": 978.4408340000009,
       "extraPublications": 2048,
       "extraBytes": 192512,
       "hubBytesBefore": 198654,
@@ -123,13 +123,13 @@
     "samples": [
       {
         "workload": "control",
-        "sectorsBefore": 138912,
-        "sectorsAfter": 138912,
-        "writesBefore": 513,
-        "writesAfter": 514,
-        "flushesBefore": 340,
-        "flushesAfter": 341,
-        "elapsedMs": 0.01108299999987139,
+        "sectorsBefore": 139264,
+        "sectorsAfter": 139264,
+        "writesBefore": 514,
+        "writesAfter": 515,
+        "flushesBefore": 344,
+        "flushesAfter": 345,
+        "elapsedMs": 0.009082999999918684,
         "awakeBefore": 0,
         "awakeAfter": 0,
         "answers": [],
@@ -137,6 +137,150 @@
         "wakes": 0,
         "deliveries": 0,
         "snapshots": 0,
+        "workerTimings": [
+          {
+            "workerId": "3af88ff001c13f79be168f1639e7aa89",
+            "before": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 563.286417
+              },
+              "restore": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 516.8726670000001
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 69.14620800000012
+              },
+              "live": {
+                "count": 4,
+                "milliseconds": 185.7545
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 1,
+                "milliseconds": 104.73624999999993
+              },
+              "sleep": {
+                "count": 1,
+                "milliseconds": 119.9678329999997
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 563.286417
+              },
+              "restore": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 516.8726670000001
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 69.14620800000012
+              },
+              "live": {
+                "count": 4,
+                "milliseconds": 185.7545
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 1,
+                "milliseconds": 104.73624999999993
+              },
+              "sleep": {
+                "count": 1,
+                "milliseconds": 119.9678329999997
+              }
+            }
+          },
+          {
+            "workerId": "441220826baf329319d662541b6b319a",
+            "before": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 478.92283399999997
+              },
+              "restore": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 502.6430419999999
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 63.50470799999994
+              },
+              "live": {
+                "count": 3,
+                "milliseconds": 133.1369169999998
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 1,
+                "milliseconds": 82.27858399999968
+              },
+              "sleep": {
+                "count": 1,
+                "milliseconds": 84.16933300000028
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 478.92283399999997
+              },
+              "restore": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 502.6430419999999
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 63.50470799999994
+              },
+              "live": {
+                "count": 3,
+                "milliseconds": 133.1369169999998
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 1,
+                "milliseconds": 82.27858399999968
+              },
+              "sleep": {
+                "count": 1,
+                "milliseconds": 84.16933300000028
+              }
+            }
+          }
+        ],
         "store": {
           "hub": {
             "writes": 0,
@@ -160,13 +304,13 @@
       },
       {
         "workload": "asleep",
-        "sectorsBefore": 138912,
-        "sectorsAfter": 139408,
-        "writesBefore": 515,
-        "writesAfter": 541,
-        "flushesBefore": 342,
-        "flushesAfter": 357,
-        "elapsedMs": 25026.99197,
+        "sectorsBefore": 139264,
+        "sectorsAfter": 139760,
+        "writesBefore": 516,
+        "writesAfter": 542,
+        "flushesBefore": 346,
+        "flushesAfter": 361,
+        "elapsedMs": 25028.197804,
         "awakeBefore": 0,
         "awakeAfter": 2,
         "answers": [],
@@ -174,6 +318,150 @@
         "wakes": 2,
         "deliveries": 2,
         "snapshots": 0,
+        "workerTimings": [
+          {
+            "workerId": "3af88ff001c13f79be168f1639e7aa89",
+            "before": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 563.286417
+              },
+              "restore": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 516.8726670000001
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 69.14620800000012
+              },
+              "live": {
+                "count": 4,
+                "milliseconds": 185.7545
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 1,
+                "milliseconds": 104.73624999999993
+              },
+              "sleep": {
+                "count": 1,
+                "milliseconds": 119.9678329999997
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 563.286417
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 33.804958000000624
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 516.8726670000001
+              },
+              "replay": {
+                "count": 2,
+                "milliseconds": 95.54404199999954
+              },
+              "live": {
+                "count": 4,
+                "milliseconds": 185.7545
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 1,
+                "milliseconds": 104.73624999999993
+              },
+              "sleep": {
+                "count": 1,
+                "milliseconds": 119.9678329999997
+              }
+            }
+          },
+          {
+            "workerId": "441220826baf329319d662541b6b319a",
+            "before": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 478.92283399999997
+              },
+              "restore": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 502.6430419999999
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 63.50470799999994
+              },
+              "live": {
+                "count": 3,
+                "milliseconds": 133.1369169999998
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 1,
+                "milliseconds": 82.27858399999968
+              },
+              "sleep": {
+                "count": 1,
+                "milliseconds": 84.16933300000028
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 478.92283399999997
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 32.19062500000109
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 502.6430419999999
+              },
+              "replay": {
+                "count": 2,
+                "milliseconds": 89.94291699999985
+              },
+              "live": {
+                "count": 3,
+                "milliseconds": 133.1369169999998
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 1,
+                "milliseconds": 82.27858399999968
+              },
+              "sleep": {
+                "count": 1,
+                "milliseconds": 84.16933300000028
+              }
+            }
+          }
+        ],
         "store": {
           "hub": {
             "writes": 2,
@@ -197,13 +485,13 @@
       },
       {
         "workload": "inspect",
-        "sectorsBefore": 143128,
-        "sectorsAfter": 143128,
-        "writesBefore": 659,
-        "writesAfter": 660,
-        "flushesBefore": 397,
-        "flushesAfter": 398,
-        "elapsedMs": 0.8217920000024606,
+        "sectorsBefore": 143480,
+        "sectorsAfter": 143480,
+        "writesBefore": 660,
+        "writesAfter": 661,
+        "flushesBefore": 401,
+        "flushesAfter": 402,
+        "elapsedMs": 0.670750000001135,
         "awakeBefore": 0,
         "awakeAfter": 0,
         "answers": [],
@@ -211,6 +499,150 @@
         "wakes": 0,
         "deliveries": 0,
         "snapshots": 0,
+        "workerTimings": [
+          {
+            "workerId": "3af88ff001c13f79be168f1639e7aa89",
+            "before": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 563.286417
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 33.804958000000624
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 516.8726670000001
+              },
+              "replay": {
+                "count": 2,
+                "milliseconds": 95.54404199999954
+              },
+              "live": {
+                "count": 4,
+                "milliseconds": 185.7545
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 134.824125000001
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 155.87133300000005
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 563.286417
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 33.804958000000624
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 516.8726670000001
+              },
+              "replay": {
+                "count": 2,
+                "milliseconds": 95.54404199999954
+              },
+              "live": {
+                "count": 4,
+                "milliseconds": 185.7545
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 134.824125000001
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 155.87133300000005
+              }
+            }
+          },
+          {
+            "workerId": "441220826baf329319d662541b6b319a",
+            "before": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 478.92283399999997
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 32.19062500000109
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 502.6430419999999
+              },
+              "replay": {
+                "count": 2,
+                "milliseconds": 89.94291699999985
+              },
+              "live": {
+                "count": 3,
+                "milliseconds": 133.1369169999998
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 98.96737599999688
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 104.40354200000229
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 478.92283399999997
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 32.19062500000109
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 502.6430419999999
+              },
+              "replay": {
+                "count": 2,
+                "milliseconds": 89.94291699999985
+              },
+              "live": {
+                "count": 3,
+                "milliseconds": 133.1369169999998
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 98.96737599999688
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 104.40354200000229
+              }
+            }
+          }
+        ],
         "store": {
           "hub": {
             "writes": 0,
@@ -234,13 +666,13 @@
       },
       {
         "workload": "firstRead",
-        "sectorsBefore": 143128,
-        "sectorsAfter": 144880,
-        "writesBefore": 661,
+        "sectorsBefore": 143480,
+        "sectorsAfter": 145224,
+        "writesBefore": 662,
         "writesAfter": 736,
-        "flushesBefore": 399,
-        "flushesAfter": 450,
-        "elapsedMs": 221.61216699999932,
+        "flushesBefore": 403,
+        "flushesAfter": 454,
+        "elapsedMs": 210.00974999999744,
         "awakeBefore": 0,
         "awakeAfter": 2,
         "answers": [
@@ -250,6 +682,150 @@
         "wakes": 2,
         "deliveries": 5,
         "snapshots": 0,
+        "workerTimings": [
+          {
+            "workerId": "3af88ff001c13f79be168f1639e7aa89",
+            "before": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 563.286417
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 33.804958000000624
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 516.8726670000001
+              },
+              "replay": {
+                "count": 2,
+                "milliseconds": 95.54404199999954
+              },
+              "live": {
+                "count": 4,
+                "milliseconds": 185.7545
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 134.824125000001
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 155.87133300000005
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 563.286417
+              },
+              "restore": {
+                "count": 2,
+                "milliseconds": 58.91937500000131
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 516.8726670000001
+              },
+              "replay": {
+                "count": 3,
+                "milliseconds": 129.2477499999968
+              },
+              "live": {
+                "count": 6,
+                "milliseconds": 261.8867919999984
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 134.824125000001
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 155.87133300000005
+              }
+            }
+          },
+          {
+            "workerId": "441220826baf329319d662541b6b319a",
+            "before": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 478.92283399999997
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 32.19062500000109
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 502.6430419999999
+              },
+              "replay": {
+                "count": 2,
+                "milliseconds": 89.94291699999985
+              },
+              "live": {
+                "count": 3,
+                "milliseconds": 133.1369169999998
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 98.96737599999688
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 104.40354200000229
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 478.92283399999997
+              },
+              "restore": {
+                "count": 2,
+                "milliseconds": 54.1279590000031
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 502.6430419999999
+              },
+              "replay": {
+                "count": 3,
+                "milliseconds": 140.793250000002
+              },
+              "live": {
+                "count": 4,
+                "milliseconds": 158.49004200000127
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 98.96737599999688
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 104.40354200000229
+              }
+            }
+          }
+        ],
         "store": {
           "hub": {
             "writes": 7,
@@ -273,13 +849,13 @@
       },
       {
         "workload": "resident",
-        "sectorsBefore": 144880,
-        "sectorsAfter": 144880,
+        "sectorsBefore": 145224,
+        "sectorsAfter": 145224,
         "writesBefore": 737,
         "writesAfter": 738,
-        "flushesBefore": 451,
-        "flushesAfter": 452,
-        "elapsedMs": 25035.127262,
+        "flushesBefore": 455,
+        "flushesAfter": 456,
+        "elapsedMs": 25028.107261999998,
         "awakeBefore": 2,
         "awakeAfter": 2,
         "answers": [],
@@ -287,6 +863,150 @@
         "wakes": 0,
         "deliveries": 0,
         "snapshots": 0,
+        "workerTimings": [
+          {
+            "workerId": "3af88ff001c13f79be168f1639e7aa89",
+            "before": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 563.286417
+              },
+              "restore": {
+                "count": 2,
+                "milliseconds": 58.91937500000131
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 516.8726670000001
+              },
+              "replay": {
+                "count": 3,
+                "milliseconds": 129.2477499999968
+              },
+              "live": {
+                "count": 6,
+                "milliseconds": 261.8867919999984
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 134.824125000001
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 155.87133300000005
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 563.286417
+              },
+              "restore": {
+                "count": 2,
+                "milliseconds": 58.91937500000131
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 516.8726670000001
+              },
+              "replay": {
+                "count": 3,
+                "milliseconds": 129.2477499999968
+              },
+              "live": {
+                "count": 6,
+                "milliseconds": 261.8867919999984
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 134.824125000001
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 155.87133300000005
+              }
+            }
+          },
+          {
+            "workerId": "441220826baf329319d662541b6b319a",
+            "before": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 478.92283399999997
+              },
+              "restore": {
+                "count": 2,
+                "milliseconds": 54.1279590000031
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 502.6430419999999
+              },
+              "replay": {
+                "count": 3,
+                "milliseconds": 140.793250000002
+              },
+              "live": {
+                "count": 4,
+                "milliseconds": 158.49004200000127
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 98.96737599999688
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 104.40354200000229
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 478.92283399999997
+              },
+              "restore": {
+                "count": 2,
+                "milliseconds": 54.1279590000031
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 502.6430419999999
+              },
+              "replay": {
+                "count": 3,
+                "milliseconds": 140.793250000002
+              },
+              "live": {
+                "count": 4,
+                "milliseconds": 158.49004200000127
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 98.96737599999688
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 104.40354200000229
+              }
+            }
+          }
+        ],
         "store": {
           "hub": {
             "writes": 0,
@@ -310,13 +1030,13 @@
       },
       {
         "workload": "reads",
-        "sectorsBefore": 144880,
-        "sectorsAfter": 153400,
+        "sectorsBefore": 145224,
+        "sectorsAfter": 153744,
         "writesBefore": 739,
         "writesAfter": 1073,
-        "flushesBefore": 453,
-        "flushesAfter": 704,
-        "elapsedMs": 858.3748329999944,
+        "flushesBefore": 457,
+        "flushesAfter": 708,
+        "elapsedMs": 1026.7666250000038,
         "awakeBefore": 2,
         "awakeAfter": 2,
         "answers": [
@@ -330,6 +1050,150 @@
         "wakes": 0,
         "deliveries": 25,
         "snapshots": 0,
+        "workerTimings": [
+          {
+            "workerId": "3af88ff001c13f79be168f1639e7aa89",
+            "before": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 563.286417
+              },
+              "restore": {
+                "count": 2,
+                "milliseconds": 58.91937500000131
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 516.8726670000001
+              },
+              "replay": {
+                "count": 3,
+                "milliseconds": 129.2477499999968
+              },
+              "live": {
+                "count": 6,
+                "milliseconds": 261.8867919999984
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 134.824125000001
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 155.87133300000005
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 563.286417
+              },
+              "restore": {
+                "count": 2,
+                "milliseconds": 58.91937500000131
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 516.8726670000001
+              },
+              "replay": {
+                "count": 3,
+                "milliseconds": 129.2477499999968
+              },
+              "live": {
+                "count": 21,
+                "milliseconds": 927.867045
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 134.824125000001
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 155.87133300000005
+              }
+            }
+          },
+          {
+            "workerId": "441220826baf329319d662541b6b319a",
+            "before": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 478.92283399999997
+              },
+              "restore": {
+                "count": 2,
+                "milliseconds": 54.1279590000031
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 502.6430419999999
+              },
+              "replay": {
+                "count": 3,
+                "milliseconds": 140.793250000002
+              },
+              "live": {
+                "count": 4,
+                "milliseconds": 158.49004200000127
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 98.96737599999688
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 104.40354200000229
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 478.92283399999997
+              },
+              "restore": {
+                "count": 2,
+                "milliseconds": 54.1279590000031
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 502.6430419999999
+              },
+              "replay": {
+                "count": 3,
+                "milliseconds": 140.793250000002
+              },
+              "live": {
+                "count": 14,
+                "milliseconds": 603.0357490000133
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 98.96737599999688
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 104.40354200000229
+              }
+            }
+          }
+        ],
         "store": {
           "hub": {
             "writes": 35,
@@ -353,13 +1217,13 @@
       },
       {
         "workload": "sleep",
-        "sectorsBefore": 153400,
-        "sectorsAfter": 158312,
+        "sectorsBefore": 153744,
+        "sectorsAfter": 158656,
         "writesBefore": 1074,
         "writesAfter": 1183,
-        "flushesBefore": 705,
-        "flushesAfter": 745,
-        "elapsedMs": 49.41316700000607,
+        "flushesBefore": 709,
+        "flushesAfter": 749,
+        "elapsedMs": 51.32495799999742,
         "awakeBefore": 2,
         "awakeAfter": 0,
         "answers": [],
@@ -367,6 +1231,150 @@
         "wakes": 0,
         "deliveries": 0,
         "snapshots": 2,
+        "workerTimings": [
+          {
+            "workerId": "3af88ff001c13f79be168f1639e7aa89",
+            "before": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 563.286417
+              },
+              "restore": {
+                "count": 2,
+                "milliseconds": 58.91937500000131
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 516.8726670000001
+              },
+              "replay": {
+                "count": 3,
+                "milliseconds": 129.2477499999968
+              },
+              "live": {
+                "count": 21,
+                "milliseconds": 927.867045
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 134.824125000001
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 155.87133300000005
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 563.286417
+              },
+              "restore": {
+                "count": 2,
+                "milliseconds": 58.91937500000131
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 516.8726670000001
+              },
+              "replay": {
+                "count": 3,
+                "milliseconds": 129.2477499999968
+              },
+              "live": {
+                "count": 21,
+                "milliseconds": 927.867045
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 3,
+                "milliseconds": 163.92141700000684
+              },
+              "sleep": {
+                "count": 3,
+                "milliseconds": 189.05216699999892
+              }
+            }
+          },
+          {
+            "workerId": "441220826baf329319d662541b6b319a",
+            "before": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 478.92283399999997
+              },
+              "restore": {
+                "count": 2,
+                "milliseconds": 54.1279590000031
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 502.6430419999999
+              },
+              "replay": {
+                "count": 3,
+                "milliseconds": 140.793250000002
+              },
+              "live": {
+                "count": 14,
+                "milliseconds": 603.0357490000133
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 2,
+                "milliseconds": 98.96737599999688
+              },
+              "sleep": {
+                "count": 2,
+                "milliseconds": 104.40354200000229
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 1,
+                "milliseconds": 478.92283399999997
+              },
+              "restore": {
+                "count": 2,
+                "milliseconds": 54.1279590000031
+              },
+              "init": {
+                "count": 1,
+                "milliseconds": 502.6430419999999
+              },
+              "replay": {
+                "count": 3,
+                "milliseconds": 140.793250000002
+              },
+              "live": {
+                "count": 14,
+                "milliseconds": 603.0357490000133
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 3,
+                "milliseconds": 113.03379199999108
+              },
+              "sleep": {
+                "count": 3,
+                "milliseconds": 122.52050100000133
+              }
+            }
+          }
+        ],
         "store": {
           "hub": {
             "writes": 0,
@@ -393,13 +1401,13 @@
     "hubTrials": [
       {
         "workload": "reads",
-        "sectorsBefore": 305408,
-        "sectorsAfter": 313792,
+        "sectorsBefore": 305888,
+        "sectorsAfter": 314368,
         "writesBefore": 1531,
         "writesAfter": 1866,
-        "flushesBefore": 944,
-        "flushesAfter": 1195,
-        "elapsedMs": 857.0054170000003,
+        "flushesBefore": 948,
+        "flushesAfter": 1199,
+        "elapsedMs": 1013.3616669999974,
         "awakeBefore": 2,
         "awakeAfter": 2,
         "answers": [
@@ -413,6 +1421,150 @@
         "wakes": 0,
         "deliveries": 25,
         "snapshots": 0,
+        "workerTimings": [
+          {
+            "workerId": "3af88ff001c13f79be168f1639e7aa89",
+            "before": {
+              "coldStart": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 24.818583000000217
+              },
+              "init": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 44.01079200000095
+              },
+              "live": {
+                "count": 2,
+                "milliseconds": 109.32337499999994
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleep": {
+                "count": 0,
+                "milliseconds": 0
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 24.818583000000217
+              },
+              "init": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 44.01079200000095
+              },
+              "live": {
+                "count": 17,
+                "milliseconds": 758.5156260000076
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleep": {
+                "count": 0,
+                "milliseconds": 0
+              }
+            }
+          },
+          {
+            "workerId": "441220826baf329319d662541b6b319a",
+            "before": {
+              "coldStart": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 24.310000000004948
+              },
+              "init": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 75.96912499999598
+              },
+              "live": {
+                "count": 1,
+                "milliseconds": 25.708332999995037
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleep": {
+                "count": 0,
+                "milliseconds": 0
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 24.310000000004948
+              },
+              "init": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 75.96912499999598
+              },
+              "live": {
+                "count": 11,
+                "milliseconds": 467.91095600001427
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleep": {
+                "count": 0,
+                "milliseconds": 0
+              }
+            }
+          }
+        ],
         "store": {
           "hub": {
             "writes": 35,
@@ -442,13 +1594,13 @@
       },
       {
         "workload": "reads",
-        "sectorsBefore": 464536,
-        "sectorsAfter": 473760,
+        "sectorsBefore": 465248,
+        "sectorsAfter": 474560,
         "writesBefore": 2319,
         "writesAfter": 2655,
-        "flushesBefore": 1436,
-        "flushesAfter": 1688,
-        "elapsedMs": 862.4167510000043,
+        "flushesBefore": 1440,
+        "flushesAfter": 1692,
+        "elapsedMs": 923.018376,
         "awakeBefore": 2,
         "awakeAfter": 2,
         "answers": [
@@ -462,6 +1614,150 @@
         "wakes": 0,
         "deliveries": 25,
         "snapshots": 0,
+        "workerTimings": [
+          {
+            "workerId": "3af88ff001c13f79be168f1639e7aa89",
+            "before": {
+              "coldStart": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 29.778874999996333
+              },
+              "init": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 40.93375000000378
+              },
+              "live": {
+                "count": 2,
+                "milliseconds": 81.96720899999491
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleep": {
+                "count": 0,
+                "milliseconds": 0
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 29.778874999996333
+              },
+              "init": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 40.93375000000378
+              },
+              "live": {
+                "count": 17,
+                "milliseconds": 699.7845009999946
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleep": {
+                "count": 0,
+                "milliseconds": 0
+              }
+            }
+          },
+          {
+            "workerId": "441220826baf329319d662541b6b319a",
+            "before": {
+              "coldStart": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 25.6518750000032
+              },
+              "init": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 62.7978329999969
+              },
+              "live": {
+                "count": 1,
+                "milliseconds": 25.016584000004514
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleep": {
+                "count": 0,
+                "milliseconds": 0
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 25.6518750000032
+              },
+              "init": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 62.7978329999969
+              },
+              "live": {
+                "count": 11,
+                "milliseconds": 428.4002910000054
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleep": {
+                "count": 0,
+                "milliseconds": 0
+              }
+            }
+          }
+        ],
         "store": {
           "hub": {
             "writes": 35,
@@ -491,13 +1787,13 @@
       },
       {
         "workload": "reads",
-        "sectorsBefore": 629416,
-        "sectorsAfter": 651272,
+        "sectorsBefore": 630176,
+        "sectorsAfter": 651776,
         "writesBefore": 3108,
         "writesAfter": 3443,
-        "flushesBefore": 1929,
-        "flushesAfter": 2180,
-        "elapsedMs": 859.9206669999985,
+        "flushesBefore": 1933,
+        "flushesAfter": 2184,
+        "elapsedMs": 978.4408340000009,
         "awakeBefore": 2,
         "awakeAfter": 2,
         "answers": [
@@ -511,6 +1807,150 @@
         "wakes": 0,
         "deliveries": 25,
         "snapshots": 0,
+        "workerTimings": [
+          {
+            "workerId": "3af88ff001c13f79be168f1639e7aa89",
+            "before": {
+              "coldStart": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 28.22729100000288
+              },
+              "init": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 39.946374999999534
+              },
+              "live": {
+                "count": 2,
+                "milliseconds": 97.35658300000068
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleep": {
+                "count": 0,
+                "milliseconds": 0
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 28.22729100000288
+              },
+              "init": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 39.946374999999534
+              },
+              "live": {
+                "count": 17,
+                "milliseconds": 727.9253749999916
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleep": {
+                "count": 0,
+                "milliseconds": 0
+              }
+            }
+          },
+          {
+            "workerId": "441220826baf329319d662541b6b319a",
+            "before": {
+              "coldStart": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 26.834665999995195
+              },
+              "init": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 62.64012499999808
+              },
+              "live": {
+                "count": 1,
+                "milliseconds": 25.851792000001296
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleep": {
+                "count": 0,
+                "milliseconds": 0
+              }
+            },
+            "after": {
+              "coldStart": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "restore": {
+                "count": 1,
+                "milliseconds": 26.834665999995195
+              },
+              "init": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "replay": {
+                "count": 1,
+                "milliseconds": 62.64012499999808
+              },
+              "live": {
+                "count": 11,
+                "milliseconds": 466.70041699998546
+              },
+              "checkpoint": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleepSnapshot": {
+                "count": 0,
+                "milliseconds": 0
+              },
+              "sleep": {
+                "count": 0,
+                "milliseconds": 0
+              }
+            }
+          }
+        ],
         "store": {
           "hub": {
             "writes": 35,
