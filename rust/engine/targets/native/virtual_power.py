@@ -30,9 +30,14 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 TEST = Path("packages/thixotrope/test/ironhorse")
 BENCHMARK = Path("packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs")
-DAEMON_BENCHMARK = BENCHMARK.with_name("measure-ironhorse-daemon.mjs")
+MEASUREMENT_DRIVERS = {
+    "writes": BENCHMARK,
+    "daemon": BENCHMARK.with_name("measure-ironhorse-daemon.mjs"),
+    "arrays": BENCHMARK.with_name("measure-ironhorse-arrays.mjs"),
+}
 SAMPLER = BENCHMARK.with_name("device-sample.mjs")
 DAEMON = "daemon-writes"
+ARRAY_TRIALS = {"arrays-baseline": "baseline", "arrays-reserved": "reserved"}
 QEMU = "qemu-system-aarch64"
 CUTS = ("checkpoint-intent", "checkpoint-commit", "promotion-rename", "snapshot")
 WAL_CUTS = ("wal-before-sync", "wal-after-sync")
@@ -80,8 +85,8 @@ def stage_runtime(app, suite):
             out = app / location / file.relative_to(source)
             out.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(file, out)
-    if suite in ("writes", "daemon"):
-        driver = BENCHMARK if suite == "writes" else DAEMON_BENCHMARK
+    driver = MEASUREMENT_DRIVERS.get(suite)
+    if driver is not None:
         (app / driver).parent.mkdir()
         for path in (driver, SAMPLER):
             shutil.copyfile(ROOT / path, app / path)
@@ -114,6 +119,9 @@ def system_image(args, scratch):
     stage_runtime(app, args.suite)
     shutil.copyfile(args.worker, app / "worker")
     (app / "worker").chmod(0o755)
+    if args.suite == "arrays":
+        shutil.copyfile(args.baseline_worker, app / "baseline-worker")
+        (app / "baseline-worker").chmod(0o755)
     out = scratch / "system.raw"
     image(out, 512, root=root)
     return out
@@ -140,7 +148,8 @@ def serial_lines(process, timeout):
 def boot(args, system, disk, action, report):
     cut = action in (*CUTS, *WAL_CUTS, *FIRST_CUTS.values(), PUBLISHED_FOLD,
                      "checkpoint-recovery", APPEND, "effect-recovery-sync")
-    measuring = action == DAEMON or action.startswith("writes-")
+    array_measurement = action in ARRAY_TRIALS
+    measuring = array_measurement or action == DAEMON or action.startswith("writes-")
     params = f"console=ttyAMA0 loglevel=2 root=/dev/vdb rootfstype=ext4 ro init=/init panic=1 -- {action}"
     command = [
         QEMU, "-machine", f"virt,accel={args.accel},gic-version=3",
@@ -166,6 +175,10 @@ def boot(args, system, disk, action, report):
                     if action != DAEMON or "observation" in records:
                         raise ValueError(f"unexpected daemon measurement for {action}")
                     records["observation"] = json.loads(line.removeprefix("IH-DAEMON "))
+                elif line.startswith("IH-ARRAYS "):
+                    if not array_measurement or "observation" in records:
+                        raise ValueError(f"unexpected array measurement for {action}")
+                    records["observation"] = json.loads(line.removeprefix("IH-ARRAYS "))
                 elif line.startswith("IH-WRITES "):
                     row = json.loads(line.removeprefix("IH-WRITES "))
                     if not measuring or action != f"writes-{row['mode']}-{row['payloadMiB']}":
@@ -198,6 +211,8 @@ def boot(args, system, disk, action, report):
                     print(line, file=sys.stderr)
                     if line == "IH-ERROR":
                         raise RuntimeError(f"guest error during {action}")
+            else:
+                raise RuntimeError(f"missing guest boundary for {action}")
         finally:
             if process.poll() is None:
                 process.kill()
@@ -210,7 +225,9 @@ def boot(args, system, disk, action, report):
     if measuring:
         if "noatime" not in stack or "data=ordered" not in stack:
             raise ValueError(f"unexpected measurement mount: {stack}")
-        expected = ["observation"] if action == DAEMON else ["samples"]
+        if array_measurement and not stack.endswith(" write back"):
+            raise ValueError(f"unexpected array measurement cache: {stack}")
+        expected = ["observation"] if array_measurement or action == DAEMON else ["samples"]
     if list(records) != expected:
         raise ValueError(f"{action}: expected {expected}, got {list(records)}")
     report["boots"].append({"action": action, "termination": "SIGKILL" if cut else "unmounted"})
@@ -226,10 +243,11 @@ def run(args, scratch):
     system = system_image(args, scratch)
     app = scratch / "root/app"
     fixtures = []
-    if args.suite in ("writes", "daemon"):
-        driver = BENCHMARK if args.suite == "writes" else DAEMON_BENCHMARK
+    driver = MEASUREMENT_DRIVERS.get(args.suite)
+    if driver is not None:
+        oracle = "array_writes.py" if args.suite == "arrays" else "device_writes.py"
         fixtures.extend([("driver", app / driver), ("sampler", app / SAMPLER),
-                         ("oracle", HERE / "device_writes.py")])
+                         ("oracle", HERE / oracle)])
     else:
         fixtures.extend([("oracle", HERE / "power_oracle.py"),
                          ("daemon_fixture", app / TEST / "process-daemon.mjs"),
@@ -237,6 +255,10 @@ def run(args, scratch):
     if args.suite != "writes":
         bundles = app / "packages/thixotrope/dist-ironhorse"
         fixtures.extend([("boot", bundles / "boot.js"), ("peer", bundles / "worker-peer.js")])
+    if args.suite == "arrays":
+        fixtures.extend([("baseline_worker", app / "baseline-worker"),
+                         ("device_writes", HERE / "device_writes.py"),
+                         ("array_results", HERE / "array_results.py")])
     report = {
         "suite": args.suite,
         "machine": "virt / virtio-blk-pci / cache=writeback / guest flushes enabled",
@@ -251,6 +273,22 @@ def run(args, scratch):
         )},
         "boots": [], "checks": {},
     }
+
+    if args.suite == "arrays":
+        from array_writes import array_write_regressions, verify_array_writes
+
+        observations = report["observations"] = {}
+        try:
+            for action, trial in ARRAY_TRIALS.items():
+                disk = scratch / f"{action}.raw"
+                image(disk, 2048)
+                observations[trial] = boot(args, system, disk, action, report)["observation"]
+            report["checks"] = verify_array_writes(observations, report["sha256"])
+        except (OSError, RuntimeError, ValueError) as error:
+            report["invalid"] = str(error)
+        else:
+            report["regressions"] = array_write_regressions(report["checks"])
+        return report
 
     if args.suite == "daemon":
         from device_writes import verify_daemon_writes
@@ -350,11 +388,17 @@ def main():
     parser.add_argument("--kernel", type=Path, required=True)
     parser.add_argument("--rootfs", type=Path, required=True)
     parser.add_argument("--worker", type=Path, required=True)
-    parser.add_argument("--suite", choices=(*FIRST_CUTS, "writes", "daemon"), default="ordinary",
+    parser.add_argument("--baseline-worker", type=Path,
+                        help="worker built before the array-capacity change (arrays suite)")
+    parser.add_argument("--suite", choices=(*FIRST_CUTS, *MEASUREMENT_DRIVERS), default="ordinary",
                         help="use sqlite only with the separate VFS probe executable")
     parser.add_argument("--accel", choices=("hvf", "kvm", "tcg"), required=True)
     parser.add_argument("--timeout", type=int, default=180, help="seconds per guest")
     args = parser.parse_args()
+    if args.suite == "arrays" and args.baseline_worker is None:
+        parser.error("--suite arrays requires --baseline-worker")
+    if args.suite != "arrays" and args.baseline_worker is not None:
+        parser.error("--baseline-worker requires --suite arrays")
     with TemporaryDirectory(prefix="ih-power-") as directory:
         report = run(args, Path(directory))
         print(json.dumps(report, indent=2))

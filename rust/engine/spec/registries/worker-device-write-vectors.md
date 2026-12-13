@@ -253,6 +253,8 @@ retained entries and four deliveries per case.
 Exclude setup, seed publication, verification calls and cleanup from samples.
 Use no seed copies, extra replay or observer triggers in the guest.
 Start each sample asleep before sending the input.
+Require exactly one worker start and one delivery attempt in each sample.
+Count attempts before awaiting completion so a retry cannot pass as one delivery.
 End asleep after the checkpoint is published, the journal trimmed and the database
 closed with no remaining WAL.
 Record the WAL length before close separately from the guest block counters.

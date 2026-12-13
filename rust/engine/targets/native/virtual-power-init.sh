@@ -17,7 +17,7 @@ elif command -v busybox >/dev/null; then
 fi
 options=data=ordered
 case "$1" in
-  writes-*|daemon-writes) options=data=ordered,noatime ;;
+  writes-*|daemon-writes|arrays-baseline|arrays-reserved) options=data=ordered,noatime ;;
 esac
 mount -t ext4 -o "$options" /dev/vda /state
 test "$(findmnt -nr -o MAJ:MIN --mountpoint /state)" = "$(cat /sys/block/vda/dev)"
@@ -25,6 +25,12 @@ echo "IH-STACK $(uname -r) $(node --version) $(grep ' /state ' /proc/mounts) $(c
 cd /app
 export THIXOTROPE_IRONHORSE_WORKER=/app/worker
 case "$1" in
+  arrays-baseline|arrays-reserved)
+    if [ "$1" = arrays-baseline ]; then
+      export THIXOTROPE_IRONHORSE_WORKER=/app/baseline-worker
+    fi
+    node packages/thixotrope/scripts/measure-ironhorse-arrays.mjs --device-writes
+    ;;
   daemon-writes)
     node packages/thixotrope/scripts/measure-ironhorse-daemon.mjs
     ;;

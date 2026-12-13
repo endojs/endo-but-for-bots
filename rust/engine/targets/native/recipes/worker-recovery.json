@@ -106,14 +106,27 @@
       "sources": {
         "rust/engine/ironhorse-snapshot/src/image.rs": "fn encode_array_rows_into<",
         "rust/engine/ironhorse-snapshot/src/machine.rs": "let bytes = small.encode_section(section);",
-        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn array_section_reserve("
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn array_section_reserve(",
+        "packages/thixotrope/src/ironhorse/ironhorse-runtime.js": "const identity = {",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "close: first,",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "await checkpointInternal(true);",
+        "packages/thixotrope/src/store/store-fs.js": "truncateJournal: upTo =>",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn close_store("
       },
       "checks": {
         "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn array_reserve_keeps_size_changing_wal_sparse(",
         "rust/engine/targets/native/recovery.py": "verify_rust(sqlite, \"array_reserve_preserves_old_sql_and_rolls_back_schema_creation\")",
         "rust/engine/targets/native/worker_arrays.py": "def observe_resident_checkpoints(",
-        "packages/thixotrope/scripts/measure-ironhorse-arrays.mjs": "const measureArrays =",
-        "rust/engine/targets/native/test_array_results.py": "def test_reserved_worker_preserves_outputs_and_reduces_wal("
+        "packages/thixotrope/scripts/measure-ironhorse-arrays.mjs": "const readArrayReserveBytes =",
+        "rust/engine/targets/native/test_array_results.py": "def test_reserved_worker_preserves_outputs_and_reduces_wal(",
+        "packages/thixotrope/scripts/device-sample.mjs": "export const measureDeviceSample =",
+        "rust/engine/targets/native/virtual_power.py": "report[\"checks\"] = verify_array_writes(",
+        "rust/engine/targets/native/virtual-power-init.sh": "node packages/thixotrope/scripts/measure-ironhorse-arrays.mjs --device-writes",
+        "rust/engine/targets/native/array_writes.py": "def verify_array_writes(",
+        "rust/engine/targets/native/test_array_writes.py": "class ArrayWritesTest(",
+        "rust/engine/targets/native/device_writes.py": "def _sample_deltas(",
+        "rust/engine/targets/native/array_results.py": "def meter(",
+        "rust/engine/targets/native/test_virtual_power.py": "def test_array_measurement_requires_one_report_and_clean_unmount("
       }
     },
     "IH-RECOVERY-IDLE-1": {
