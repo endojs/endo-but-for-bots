@@ -448,8 +448,12 @@ The fixture can identify a source of writes on this guest.
 It cannot establish the breakdown on a deployment or justify changing durability
 or crash recovery guarantees.
 
-After the traced windows, stop the supervisor cleanly before reading SQLite.
-Require the published files to keep the same inodes and lengths across shutdown.
+After the last window, freeze the entire supervisor cgroup and wait for confirmation.
+Require closed published files, no sidecars and unchanged inodes and lengths
+throughout the read-only inspection.
+Thaw the supervisor and stop it cleanly afterwards.
+Shutdown can send additional messages to the control worker and grow its heap.
+Exclude this from first sleep.
 Match each original worker ID to its own published file using the worker's
 snapshot record and the observed rename identity.
 Record no token, reference, path or application data.
@@ -464,7 +468,7 @@ Keep service and volume differences separate and do not assume they are overhead
 
 Distinguish space allocated by SQLite from reusable space within the VM.
 Count ordinary chunk blocks and explicitly reusable spans, headers included,
-by walking the stored length words in order after shutdown.
+by walking the stored length words in order while the supervisor is frozen.
 Account for every byte in the logical arena, including headers split across extents.
 Reject truncated chains, missing extents and impossible span lengths.
 An ordinary block can be unreachable and a reusable span can contain old bytes.
