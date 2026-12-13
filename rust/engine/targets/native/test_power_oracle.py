@@ -14,6 +14,7 @@ from power_oracle import (
     verify_flushes,
     verify_initial_checkpoint,
     verify_published_fold,
+    verify_partial_fold,
     verify_repair_writeback,
     verify_short_appends,
     verify_writeback,
@@ -279,6 +280,93 @@ def published_fold_records():
                done={**closed, "count": "1",
                      "ownerStart": {"ref": STABLE_REF, "token": CLOSED}}),
     )
+
+
+def partial_fold_records():
+    records = published_fold_records()
+    cut = records[1]["cut"]
+    trace = cut["sqliteTrace"]
+    size = 4096
+    split = 1536
+    frame = 32 + 2 * (size + 24)
+    trace[0]["offset"], trace[1]["offset"] = frame, frame + 24
+    cut["phase"] = trace[-1]["boundary"] = "published-partial-fold"
+    trace[-1].update(frameOffset=frame, offset=size, length=split)
+    full = trace[-2]
+    trace[-1:-1] = [{**full, "offset": size, "length": split},
+                    {**full, "op": "prefix-sync", "offset": 0, "length": 0, "flags": 3}]
+    old, target = bytes(size), bytes([255]) * size
+    raw = {"heap": cut["checkpointRequest"]["heap"], "pageSize": size, "offset": size,
+           "mainSha256": hashlib.sha256(target[:split] + old[split:]).hexdigest(),
+           "walSha256": digest("committed wal")}
+    cut["partialPage"] = {**raw, "oldHex": old.hex(), "targetHex": target.hex(),
+                          "frameOffset": frame, "frames": [2, 1, 2]}
+    records[2]["before"]["partialPage"] = raw
+    return records
+
+
+class PartialFoldTest(unittest.TestCase):
+    def test_partial_fold_requires_a_sector_boundary_beyond_the_header(self):
+        for offset, length in ((0, 512), (4096, 95)):
+            with self.subTest(offset=offset, length=length):
+                records = partial_fold_records()
+                trace = records[1]["cut"]["sqliteTrace"]
+                for row in (trace[-1], trace[-3]):
+                    row.update(offset=offset, length=length)
+                with self.assertRaisesRegex(ValueError, "whole-sector prefix"):
+                    verify_partial_fold(*records)
+
+    def test_verifies_mixed_page(self):
+        records = partial_fold_records()
+        result = verify_partial_fold(*records)
+        self.assertEqual(result["partial_page"]["split"], 1536)
+        self.assertEqual(result["replayed_inputs"], [0, 0])
+
+    def test_rejects_inconsistent_evidence(self):
+        for change in ("old", "target", "unchanged-prefix", "unchanged-suffix", "offset",
+                       "remount-offset", "frame", "frames", "wal", "missing", "heap",
+                       "failed-sync", "sqlite-sync", "sync-flags", "repeat-write",
+                       "zero-prefix", "full-prefix"):
+            with self.subTest(change=change):
+                records = partial_fold_records()
+                cut, before = records[1]["cut"], records[2]["before"]
+                page, remount = cut["partialPage"], before["partialPage"]
+                trace = cut["sqliteTrace"]
+                if change in ("old", "target"):
+                    raw = bytes.fromhex(page[change + "Hex"])
+                    page["mainSha256"] = remount["mainSha256"] = hashlib.sha256(raw).hexdigest()
+                elif change in ("unchanged-prefix", "unchanged-suffix"):
+                    split = trace[-1]["length"] * 2
+                    old, target = page["oldHex"], page["targetHex"]
+                    page["targetHex"] = (old[:split] + target[split:] if change == "unchanged-prefix"
+                                         else target[:split] + old[split:])
+                elif change == "offset":
+                    page["offset"] = remount["offset"] = 0
+                elif change == "remount-offset":
+                    remount["offset"] = 0
+                elif change == "frame":
+                    page["frameOffset"] = 32
+                elif change == "frames":
+                    page["frames"].pop()
+                elif change == "wal":
+                    remount["walSha256"] = digest("different wal")
+                elif change == "missing":
+                    del before["partialPage"]
+                elif change == "heap":
+                    page["heap"] = remount["heap"] = "/other.sqlite"
+                elif change == "failed-sync":
+                    trace[-2]["rc"] = 10
+                elif change == "sqlite-sync":
+                    trace[-2]["op"] = "sync"
+                elif change == "sync-flags":
+                    trace[-2]["flags"] = 2
+                elif change == "repeat-write":
+                    trace[-4]["offset"] = page["offset"]
+                else:
+                    trace[-1]["length"] = trace[-3]["length"] = (
+                        0 if change == "zero-prefix" else page["pageSize"])
+                with self.assertRaises(ValueError):
+                    verify_partial_fold(*records)
 
 
 def effects_records(survives=True):

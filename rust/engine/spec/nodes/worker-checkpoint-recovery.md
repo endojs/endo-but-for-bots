@@ -156,6 +156,8 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   preserve the published token and heap contents at the stable reference.
   Resume from that cut with the same outbound base and hub delivery watermark.
   Never depend on replay of a removed input.
+  Check this even when the [surviving main page](../registries/worker-virtual-power-vectors.md#incomplete-main-page-after-trimming)
+  contains bytes from both versions and the committed WAL survives intact.
 - **IH-RECOVERY-COPY-1** — For a pinned worker using the older single-file protocol,
   wait for successful writer exit and establish that the private database has no WAL
   sidecar before hashing or copying it.

@@ -495,7 +495,9 @@ const processes = harden({
                 if (trace !== undefined) {
                   // Keep the journal bytes from before the worker can reply
                   // and the host can publish the cut and trim the journal.
-                  const publishedFold = powerAction === 'published-fold';
+                  const publishedFold =
+                    powerAction === 'published-fold' ||
+                    powerAction === 'published-partial-fold';
                   const journalBeforeTrim = publishedFold
                     ? fs.readFileSync(
                         join(statePath, 'workers', ownerId, 'journal.jsonl'),

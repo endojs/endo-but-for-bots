@@ -431,6 +431,47 @@ The host and its caches remained powered.
 The [open checks](../../spec/holes/worker-recovery-power-loss.md) include
 physical power loss.
 
+## Partial main page after trimming
+
+Build the Linux SQLite probe above and use the same binary throughout this suite.
+
+```sh
+PATH="/opt/homebrew/opt/e2fsprogs/sbin:$PATH" \
+  python3 -B rust/engine/targets/native/virtual_power.py --accel hvf --suite partial-fold \
+  --kernel /Applications/Docker.app/Contents/Resources/linuxkit/kernel \
+  --rootfs "$HOME/ironhorse-guest/rootfs" --worker target/worker-sqlite-probe
+```
+
+The [recorded run](evidence/virtual-power-partial-fold.json) starts with the same
+published counter as the whole-page trial.
+The interrupted daemon had already published the successor at cut 6 and trimmed
+the two inputs, including the increment at index 4.
+After the WAL commit sync, the fold WAL sync and SQLite's checkpoint notification,
+the test VFS allowed ten complete page writes.
+It then wrote the first 1,024 bytes of page 880 at file offset 3,600,384.
+It flushed that prefix explicitly before stopping inside the write call.
+The test flush is distinct from the sync SQLite would request after copying all pages.
+
+The guest read the predecessor before starting the daemon.
+The last committed frame for page 880 began at WAL offset 41,232.
+Of the 4,096 bytes on the page, six in the prefix and 303 in the suffix
+differed between the two versions.
+The [offline check](power_oracle.py) reconstructs the page with the new prefix
+and the old suffix and compares its digest with the cut and first remount.
+The controller supplied only the page offset and size to the recovery guest.
+Before starting the daemon, that guest read the same mixed page and the same WAL.
+Both restarts resumed at the expected token for that boot and returned one without replay.
+The injected write establishes recovery for this specific file state.
+A physical power interruption may leave different bytes on storage.
+
+Run the saved evidence and rejection checks without QEMU from the repository root.
+
+```sh
+PYTHONPATH=rust/engine/targets/native python3 -B -m unittest \
+  test_writeback_evidence.WritebackEvidenceTest.test_recorded_partial_fold \
+  test_power_oracle.PartialFoldTest
+```
+
 ## Pending WAL flush
 
 Run the [pending flush vectors](../../spec/registries/worker-virtual-power-vectors.md#wal-sync-with-a-pending-virtual-device-flush)

@@ -35,7 +35,7 @@ static char *wal_name, *arm_name;
 static int observe_reads, commit_pending, commit_synced, fired;
 static unsigned page_size;
 static CommitFrame synced_commit;
-static int fold_sync_flags = -1, fold_started;
+static int fold_sync_flags = -1, fold_started, partial_fold;
 
 static int same_file(const char *name, const char *target_name) {
     struct stat opened, target;
@@ -177,6 +177,36 @@ static int track_commit_write(ProbeFile *p, const unsigned char *bytes, int len,
     return 0;
 }
 
+static void maybe_stop_on_partial_fold(sqlite3_file *file, const unsigned char *data,
+                                       int len, sqlite3_int64 at) {
+    ProbeFile *p = probe(file);
+    if (len <= 0 || len != (int)synced_commit.page_size || at <= 0 ||
+        at % len || at / len >= synced_commit.database_pages) return;
+
+    unsigned char old[65536];
+    int rc = p->native->xRead(file, old, len, at);
+    if (rc == SQLITE_IOERR_SHORT_READ) return;
+    if (rc != SQLITE_OK) abort();
+
+    int first = 0;
+    while (first < len && old[first] == data[first]) first++;
+    if (first == len) return;
+    /* Model a prefix of whole 512-byte sectors on a non-header page. */
+    int split = (first / 512 + 1) * 512;
+    if (split >= len || !memcmp(old + split, data + split, len - split)) return;
+
+    /* Leave a changed byte in each half of the interrupted page write. */
+    rc = p->native->xWrite(file, data, split, at);
+    record(0, "write", at, split, 0, 1, rc, -1);
+    if (rc != SQLITE_OK) abort();
+
+    /* Persist the injected prefix without returning to SQLite's checkpoint. */
+    rc = p->native->xSync(file, SQLITE_SYNC_FULL);
+    record(0, "prefix-sync", 0, 0, 0, 1, rc, SQLITE_SYNC_FULL);
+    if (rc != SQLITE_OK) abort();
+    stop_for_vm(0, at, split, synced_commit, fold_sync_flags);
+}
+
 static int write_probe(sqlite3_file *file, const void *data, int len,
                        sqlite3_int64 at) {
     ProbeFile *p = probe(file);
@@ -188,12 +218,14 @@ static int write_probe(sqlite3_file *file, const void *data, int len,
         record(0, "write", at, len, 0, 1, SQLITE_IOERR_WRITE, -1);
         return SQLITE_IOERR_WRITE;
     }
+    if (partial_fold && armed && p->folding)
+        maybe_stop_on_partial_fold(file, data, len, at);
     int rc = p->native->xWrite(file, data, len, at);
     const unsigned char *bytes = data;
     if (cut) {
         int commit = p->wal && track_commit_write(p, bytes, len, at, armed, rc);
         record(p->wal, "write", at, len, commit, armed, rc, -1);
-        if (p->folding) {
+        if (p->folding && !partial_fold) {
             p->folding = 0;
             if (armed && rc == SQLITE_OK && len == (int)synced_commit.page_size &&
                 at >= 0 && at % len == 0)
@@ -303,6 +335,10 @@ __attribute__((constructor)) static void sqlite_fault_install(void) {
     else if (!strcmp(mode, "wal-after-sync")) cut = AFTER_SYNC;
     else if (!strcmp(mode, "wal-inflight") || !strcmp(mode, "wal-released")) cut = PENDING_SYNC;
     else if (!strcmp(mode, "first-fold") || !strcmp(mode, "published-fold")) cut = FOLD;
+    else if (!strcmp(mode, "published-partial-fold")) {
+        cut = FOLD;
+        partial_fold = 1;
+    }
     wal_name = sqlite3_mprintf("%s-wal", heap);
     arm_name = sqlite3_mprintf("%s.armed", trace);
     sqlite3_vfs *vfs = sqlite3_vfs_find(NULL);

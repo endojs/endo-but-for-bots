@@ -211,6 +211,8 @@ The [storage fault vectors](registries/worker-storage-fault-vectors.md) distingu
 returned errors, reconstructed heap images, virtual machine loss and physical power loss.
 For a fresh guest without the old kernel's page cache, run the
 [virtual interruption test](../targets/native/virtual-power.md) separately.
+Trace `IH-RECOVERY-FOLD-1` for the [partial-page test](../targets/native/virtual-power.md#partial-main-page-after-trimming)
+and the pre-start check of surviving bytes after the journal was trimmed.
 For a stop during SQLite's WAL sync, use the [pending flush suite](../targets/native/virtual-power.md#pending-wal-flush).
 Trace `IH-RECOVERY-STORAGE-1`, `IH-RECOVERY-RESYNC-1` and `IH-RECOVERY-REPLAY-1`
 to find the worker, the consumer's checkpoint choice and the recorded guest traces.
