@@ -149,6 +149,13 @@ test('recovery impact connects each failure mode to the code and its witnesses',
       [fixture + 'storage-faults.js', 'rust/engine/targets/native/test_worker_resume.py'],
     ],
     [
+      'IH-RECOVERY-COPY-1',
+      [worker, supervisor, host + 'platform/node/files.js', host + 'ironhorse/ironhorse-runtime.js',
+        host + 'core/durable-worker-transport.js'],
+      [fixture + 'storage-faults.js', 'rust/engine/targets/native/recovery.py',
+        'rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c'],
+    ],
+    [
       'IH-RECOVERY-RESYNC-1',
       [worker, sqlite, host + 'ironhorse/ironhorse-engine.js', host + 'core/durable-worker-transport.js'],
       [worker, fixture + 'storage-faults.js'],

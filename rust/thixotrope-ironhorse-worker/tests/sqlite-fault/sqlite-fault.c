@@ -134,6 +134,13 @@ static int write_probe(sqlite3_file *file, const void *data, int len,
                        sqlite3_int64 at) {
     ProbeFile *p = probe(file);
     int armed = access(arm_name, F_OK) == 0;
+    /* Leave the synced WAL intact by refusing the first main-file write. */
+    if (armed && !p->wal && commit_synced && !fired &&
+        !strcmp(mode, "fold-write")) {
+        fired = 1;
+        record(0, "write", at, len, 0, 1, SQLITE_IOERR_WRITE, -1);
+        return SQLITE_IOERR_WRITE;
+    }
     int rc = p->native->xWrite(file, data, len, at);
     const unsigned char *bytes = data;
     if (cut) {
