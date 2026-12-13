@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use std::{
     fs::{File, OpenOptions},
     io::{self, BufRead, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
 };
 
@@ -408,13 +408,14 @@ impl WorkerLimits {
 /// SQLite may ignore trailing bytes that do not make a full database page.
 /// Check the fixed-size header of a self-contained heap. With a WAL, SQLite
 /// must be allowed to recover an interrupted write to the main file.
-fn check_heap_file(path: &str) -> Result<(), String> {
+fn check_heap_file(path: &str) -> Result<Option<PathBuf>, String> {
     let metadata = std::fs::metadata(path).map_err(|e| format!("stat heap: {e}"))?;
     if !metadata.is_file() || metadata.len() == 0 {
         return Err("published heap is not a nonempty regular file".into());
     }
-    match std::fs::metadata(format!("{path}-wal")) {
-        Ok(wal) if wal.len() > 0 => return Ok(()),
+    let wal_path = PathBuf::from(format!("{path}-wal"));
+    match std::fs::metadata(&wal_path) {
+        Ok(wal) if wal.len() > 0 => return Ok(Some(wal_path)),
         Ok(_) => {}
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(format!("stat heap WAL: {e}")),
@@ -434,6 +435,21 @@ fn check_heap_file(path: &str) -> Result<(), String> {
     {
         return Err("published heap has invalid SQLite page geometry".into());
     }
+    Ok(None)
+}
+
+fn sync_recovered_wal(
+    wal: Option<&Path>,
+    mut sync: impl FnMut(&Path) -> io::Result<()>,
+) -> Result<(), String> {
+    if let Some(wal) = wal {
+        sync(wal).map_err(|e| format!("sync recovered heap WAL: {e}"))?;
+        let parent = wal
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        sync(parent).map_err(|e| format!("sync recovered heap directory: {e}"))?;
+    }
     Ok(())
 }
 
@@ -444,20 +460,26 @@ fn open_heap(
     signature: &Signature,
     limits: &WorkerLimits,
 ) -> Result<(SqliteHeapStore, StoreSession, bool), String> {
-    let fresh = match limits.heap_mode {
-        Mode::Standalone => !Path::new(path).exists(),
+    open_heap_with_sync(path, signature, limits, |path| File::open(path)?.sync_all())
+}
+
+fn open_heap_with_sync(
+    path: &str,
+    signature: &Signature,
+    limits: &WorkerLimits,
+    sync: impl FnMut(&Path) -> io::Result<()>,
+) -> Result<(SqliteHeapStore, StoreSession, bool), String> {
+    let (fresh, recovered_wal) = match limits.heap_mode {
+        Mode::Standalone => (!Path::new(path).exists(), None),
         Mode::Create => {
             OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(path)
                 .map_err(|e| format!("create heap: {e}"))?;
-            true
+            (true, None)
         }
-        Mode::Resume => {
-            check_heap_file(path)?;
-            false
-        }
+        Mode::Resume => (false, check_heap_file(path)?),
     };
     let mut store = SqliteHeapStore::open(path).map_err(|e| format!("open: {e:?}"))?;
     let mut session = if fresh {
@@ -473,6 +495,11 @@ fn open_heap(
     };
     // Arena policy is not snapshot state. Reapply it after every restoration.
     limits.apply(session.machine_mut())?;
+    // req: IH-RECOVERY-RESYNC-1
+    // A complete frame can survive in the kernel cache after a failed sync.
+    // Make it durable while SQLite still holds its exclusive lock, before
+    // ready can cause the consumer to promote the token and trim the journal.
+    sync_recovered_wal(recovered_wal.as_deref(), sync)?;
     Ok((store, session, fresh))
 }
 
@@ -744,6 +771,80 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         (dir.clone(), Cleanup(dir))
+    }
+
+    #[test]
+    fn recovered_wal_sync_fences_ready_and_skips_clean_heaps() {
+        let (dir, _cleanup) = temp_heap_dir("recovered-wal-sync");
+        let source = dir.join("source.sqlite");
+        let signature = Signature::new("recovered-wal-sync");
+        let mut limits = test_limits();
+        let (store, session, _) = open_heap(source.to_str().unwrap(), &signature, &limits).unwrap();
+        drop(session);
+        store.close().unwrap();
+
+        let heap = dir.join("heap.sqlite");
+        let heap_path = heap.to_str().unwrap();
+        let wal = dir.join("heap.sqlite-wal");
+        limits.heap_mode = Mode::Resume;
+        for empty_sidecar in [false, true] {
+            std::fs::copy(&source, &heap).unwrap();
+            if empty_sidecar {
+                std::fs::write(&wal, []).unwrap();
+            }
+            let (store, session, _) = open_heap_with_sync(heap_path, &signature, &limits, |_| {
+                panic!("a missing or empty WAL must skip sync");
+            })
+            .unwrap();
+            drop(session);
+            store.close().unwrap();
+        }
+
+        let (mut writer, mut session, _) =
+            open_heap(source.to_str().unwrap(), &signature, &limits).unwrap();
+        let predecessor = session.token();
+        eval(&mut session, "var marker = 47;", limits.crank_budget).unwrap();
+        checkpoint(&mut session, &signature, &mut writer).unwrap();
+        let successor = session.token();
+        assert_ne!(predecessor, successor);
+        let source_wal = std::fs::read(dir.join("source.sqlite-wal")).unwrap();
+        assert!(!source_wal.is_empty());
+        for (failure, expected, error_prefix) in [
+            (Some(&wal), vec![wal.clone()], "sync recovered heap WAL:"),
+            (
+                Some(&dir),
+                vec![wal.clone(), dir.clone()],
+                "sync recovered heap directory:",
+            ),
+            (None, vec![wal.clone(), dir.clone()], ""),
+        ] {
+            std::fs::copy(&source, &heap).unwrap();
+            std::fs::write(&wal, &source_wal).unwrap();
+            let mut calls = Vec::new();
+            let result = open_heap_with_sync(heap_path, &signature, &limits, |path| {
+                calls.push(path.to_path_buf());
+                if failure.is_some_and(|target| target == path) {
+                    return Err(io::Error::other("injected sync failure"));
+                }
+                Ok(())
+            });
+            assert_eq!(calls, expected);
+            if failure.is_some() {
+                let Err(error) = result else {
+                    panic!("resume passed a failed sync");
+                };
+                assert!(error.starts_with(error_prefix), "{error}");
+            } else {
+                let (store, mut recovered, _) = result.unwrap();
+                assert_eq!(recovered.token(), successor);
+                assert_eq!(
+                    eval(&mut recovered, "marker", limits.crank_budget).unwrap(),
+                    "47"
+                );
+                drop(recovered);
+                store.close().unwrap();
+            }
+        }
     }
 
     #[test]
