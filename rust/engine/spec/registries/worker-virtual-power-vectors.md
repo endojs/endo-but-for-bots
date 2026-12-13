@@ -43,7 +43,16 @@ Require a count of one after recovery and after another ordinary restart.
 Use the [two-vat workload](worker-effect-replay-vectors.md).
 Cut after writing the first full destination line before sync or acceptance.
 Check the queued batch and first sequence, and report whether the line survived remount.
-Compare accepted sequences and marker bytes with an uninterrupted control.
+Require that the first marker is the actual queue head.
+The recorder starts at a trimmed journal.
+At the cut, exactly one new line must follow its unchanged header.
+After remount allow only the uncertain line to change.
+Stop recovery again between syncing the recorder journal and its containing directory,
+while the hub still owns the queued copy.
+Remount again and verify the same complete inputs before continuing recovery.
+Compare the qualifying source input at the absolute predecessor cut and the entire
+numbered batch observed before hub filtering with an uninterrupted control.
+Compare accepted destination sequences and marker bytes independently.
 The hub persists before sending the next frame, so the final accepted frame can
 remain at the tail of the saved queue.
 Require that any such entry match the last accepted bytes and sequence exactly.
