@@ -47,6 +47,14 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   Each destination must accept each effect exactly once, including when recovery
   repeats after a journal append and before the hub removes its queued copy.
   A failed dispatch must not checkpoint its writes.
+- **IH-RECOVERY-ARRAYS-1** — Taking an outbound batch must leave the next
+  delivery with an empty queue and preserve unrelated guest arrays.
+  For identical inbound frames from the same checkpoint, keeping the worker
+  resident or restoring between deliveries must produce the same ordered frame
+  bytes and metering state at every cut.
+  Include deliveries producing no frames and changes in batch size.
+  Measure how often the stored array section changes and its size separately
+  from the cost of the first drain and from writes to the log.
 - **IH-RECOVERY-IDLE-1** — In a settled daemon, inspecting cached worker status must
   leave sleeping vats asleep and must not send guest messages or request checkpoints.
   Measure delivery, wake, checkpoint and storage activity separately.

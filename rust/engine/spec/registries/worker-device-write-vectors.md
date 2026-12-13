@@ -180,3 +180,35 @@ Compare scalar and byte edits with the same worker workload and device barriers
 used above.
 Report work in the database separately from device bytes.
 Do not assume that eliminating a row update saves a disk page.
+
+## Outbound batches and saved arrays
+
+For [IH-RECOVERY-ARRAYS-1](../nodes/worker-checkpoint-recovery.md), use the release
+worker, both production boot bundles and a real peer.
+Keep an unrelated array of 100,000 entries in the guest across a closed seed
+checkpoint and four subsequent deliveries, matching the scale of the
+[object study](worker-wake-vectors.md#cost-of-opening-a-linked-object-graph).
+Run separate cases for empty batches, several distinguishable ordered frames
+per delivery and alternating empty and populated batches.
+Record the actual inputs and outputs, including protocol traffic.
+Verify that each input ran even if no answer was requested.
+
+- On the supervised path, checkpoint and sleep after each input.
+  Record the reserved token's publication, journal cut and outbound position.
+  Replay uncommitted input from the predecessor and compare the original and
+  replayed frames and sequence numbers before discarding duplicates.
+  Restart and verify the guest counter and retained contents.
+- Use one disposable copy of each closed seed outside the measured workload
+  to run a resident control with the same worker, profile, limits and inputs.
+  Checkpoint at the same cuts without stopping between them.
+  Compare ordered outbound bytes and the complete saved meter at each cut.
+  Random commit tokens may differ between runs.
+- Compare the array section's length and digest with the preceding cut.
+  Record WAL length before close on a freshly reopened heap for each input.
+  Report the first cycle and later cycles separately.
+  A changed section can include temporary arrays created by the peer or drain.
+  Its length alone cannot establish which array changed or how many disk blocks
+  were written.
+
+Keep the closed seed copies confined to the control.
+Never add copies, a modified peer or an extra collection to the measured worker path.
