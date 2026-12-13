@@ -96,3 +96,15 @@ python3 "$gate" impact rust/engine/ironhorse-vm/src/interp/delivery.rs
 The [primitive vectors](../../spec/registries/native-primitive-vectors.md) define the
 contract evidence.
 These maintained controls produce provisional observations for independent review.
+
+## Worker and boot bundle integration
+
+The [recovery recipe](recipes/worker-recovery.json) supplements the engine inventory with
+the supervised Rust executable and the host code that publishes and reopens its heap.
+The audit checks every Rust source in the worker's `src/`, both generated bundle names,
+and unique source and test anchors for every recovery requirement.
+The [worker check](../../spec/README.md#trace-the-crash-recovery-path) additionally builds
+and checks the bundle contents and exercises both sides of an interrupted publication.
+The main native inventory and its historical baseline are unchanged.
+The recovery check records provisional observations under a single-writer crash model.
+Storage-level fault injection remains [open](../../spec/holes/worker-recovery-power-loss.md).
