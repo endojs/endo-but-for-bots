@@ -41,6 +41,10 @@ const shortAppend =
 const failedAppend = action === 'failed-destination-append' || shortAppend;
 const sqliteCuts = harden([
   'first-fold',
+  'first-delete-before-sync',
+  'first-delete-after-sync',
+  'first-wal-before-sync',
+  'first-wal-after-sync',
   'published-fold',
   'wal-before-sync',
   'wal-after-sync',

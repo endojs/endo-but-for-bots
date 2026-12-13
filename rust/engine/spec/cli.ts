@@ -132,6 +132,9 @@ function formatTrace(root: string, trace: TraceReport, req: Requirement): string
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/measure_first_publication.py')) {
     out.push('  first publication experiment: see rust/engine/targets/native/device-writes.md#first-publication-with-the-release-worker');
   }
+  if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/experiments/publication-power.c')) {
+    out.push('  journal transition interruptions: see rust/engine/targets/native/virtual-power.md#private-journal-transitions');
+  }
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/publication_recovery.py')) {
     out.push('  separate publication fault test: python3 -B rust/engine/targets/native/publication_recovery.py');
   }

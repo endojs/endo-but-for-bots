@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, call, patch
 
+from power_oracle import PUBLICATION_CUTS
 from virtual_power import boot, main, run
 
 
@@ -205,6 +206,54 @@ class ControllerTest(unittest.TestCase):
         ):
             with self.subTest(action=action):
                 self.simulate([STACK, *events, "IH-CLOSED"], action=action, suite=suite)
+
+    def test_publication_cuts_require_the_requested_boundary(self):
+        for phase in PUBLICATION_CUTS:
+            with self.subTest(phase=phase):
+                cut = WAL.replace("wal-after-sync", phase)
+                self.assertEqual(self.simulate([STACK, BEFORE, cut], action=phase, suite="publication"),
+                                 [{"action": phase, "termination": "SIGKILL"}])
+                with self.assertRaisesRegex(ValueError, "unexpected cut"):
+                    self.simulate([STACK, BEFORE, WAL], action=phase, suite="publication")
+
+    def test_publication_restarts_use_each_interrupted_disk(self):
+        with TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            kernel = scratch / "input-kernel"
+            kernel.touch()
+            args = Namespace(suite="publication", accel="tcg", kernel=kernel)
+
+            def observe(_args, _system, disk, action, _report):
+                if action == "first-seed":
+                    disk.write_text("unpublished")
+                elif action in PUBLICATION_CUTS:
+                    self.assertEqual(disk.read_text(), "unpublished")
+                    disk.write_text(action)
+                else:
+                    self.assertEqual(action, "read")
+                return {"disk": disk.read_text(), "action": action}
+
+            with (
+                patch("virtual_power.system_image", return_value=scratch / "system"),
+                patch("virtual_power.platform.platform", return_value="host"),
+                patch("virtual_power.subprocess.check_output", return_value="QEMU\n"),
+                patch("virtual_power.digest", side_effect=lambda path: path.name),
+                patch("virtual_power.image") as create,
+                patch("virtual_power.boot", side_effect=observe) as guest,
+                patch("power_oracle.verify_publication_power", side_effect=ValueError("bad header")),
+            ):
+                report = run(args, scratch)
+            create.assert_called_once_with(scratch / "private-seed.raw", 512)
+            self.assertEqual(guest.call_count, 1 + 3 * len(PUBLICATION_CUTS))
+            self.assertEqual(report["invalid"], "bad header")
+            self.assertEqual(report["checks"], {})
+            self.assertEqual(report["sha256"]["probe"], "publication-power.c")
+            for phase in PUBLICATION_CUTS:
+                trial = report["observations"][phase]
+                self.assertEqual(trial["seed"]["disk"], "unpublished")
+                self.assertEqual(trial["interrupted"], {"disk": phase, "action": phase})
+                for key in ("recovered", "repeated"):
+                    self.assertEqual(trial[key], {"disk": phase, "action": "read"})
 
     def test_published_fold_requires_its_own_cut(self):
         action = "published-fold"

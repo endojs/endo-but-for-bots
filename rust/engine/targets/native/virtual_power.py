@@ -20,6 +20,7 @@ from tempfile import TemporaryDirectory
 import time
 
 from power_oracle import (
+    PUBLICATION_CUTS,
     verify_checkpoint,
     verify_effects,
     verify_initial_checkpoint,
@@ -217,6 +218,7 @@ def tell_guest(process, command, tag):
 
 def boot(args, system, disk, action, report):
     cut = action in (*CUTS, *WAL_CUTS, *FLUSH_CUTS, *FIRST_CUTS.values(), PUBLISHED_FOLD,
+                     *PUBLICATION_CUTS,
                      "checkpoint-recovery", APPEND, "effect-recovery-sync",
                      *SHORT_APPENDS, "effect-repair-rename")
     array_measurement = action in ARRAY_TRIALS
@@ -424,6 +426,11 @@ def run(args, scratch):
         fixtures.extend([("oracle", HERE / "power_oracle.py"),
                          ("daemon_fixture", app / TEST / "process-daemon.mjs"),
                          ("driver", app / TEST / "virtual-power.mjs")])
+    if args.suite == "publication":
+        experiments = HERE / "experiments"
+        fixtures.extend([("probe", experiments / "publication-power.c"),
+                         ("candidate", experiments / "first-publication.patch"),
+                         ("stages", experiments / "publication-cuts.patch")])
     if args.suite == "flush":
         fixtures.extend([("gate", HERE / "flush_gate.py"),
                          ("witness", HERE / "flush_witness.py"),
@@ -529,6 +536,24 @@ def run(args, scratch):
         shutil.copyfile(seed_disk, control_disk)
         control = boot(args, system, control_disk, "effect-control", report)
         return seed_disk, seed, control
+
+    if args.suite == "publication":
+        from power_oracle import verify_publication_power
+
+        original = scratch / "private-seed.raw"
+        image(original, 512)
+        seed = boot(args, system, original, "first-seed", report)
+        observations = report["observations"] = {}
+        for phase in PUBLICATION_CUTS:
+            disk = scratch / f"{phase}.raw"
+            shutil.copyfile(original, disk)
+            observations[phase] = dict(seed=seed, interrupted=start(phase),
+                                       recovered=start("read"), repeated=start("read"))
+        try:
+            report["checks"] = verify_publication_power(observations)
+        except ValueError as error:
+            report["invalid"] = str(error)
+        return report
 
     if args.suite == "flush":
         from power_oracle import verify_flushes
@@ -645,10 +670,10 @@ def main():
     parser.add_argument("--baseline-workspaces", type=Path,
                         help="original workspaces.js for the service-files control")
     parser.add_argument("--suite",
-                        choices=(*FIRST_CUTS, "flush", *WRITEBACK_ACTIONS,
+                        choices=(*FIRST_CUTS, "flush", "publication", *WRITEBACK_ACTIONS,
                                  *MEASUREMENT_DRIVERS, *SERVICE_SUITES),
                         default="ordinary",
-                        help="use sqlite and flush only with the separate VFS probe executable")
+                        help="sqlite, flush and publication require the corresponding VFS probe build")
     parser.add_argument("--accel", choices=("hvf", "kvm", "tcg"), required=True)
     parser.add_argument("--timeout", type=int, default=180, help="seconds per guest")
     args = parser.parse_args()
