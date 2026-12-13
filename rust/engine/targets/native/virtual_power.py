@@ -57,6 +57,7 @@ SHORT_APPENDS = ("effect-no-newline", "effect-partial")
 WRITEBACK_ACTIONS = {
     "writeback": ("first-rename", APPEND, "read"),
     "short-append": SHORT_APPENDS,
+    "repair-writeback": (*SHORT_APPENDS, "effect-repair-rename"),
 }
 
 
@@ -548,8 +549,8 @@ def run(args, scratch):
             report["invalid"] = str(error)
         return report
 
-    if args.suite == "short-append":
-        from power_oracle import verify_short_appends
+    if args.suite in ("short-append", "repair-writeback"):
+        from power_oracle import verify_repair_writeback, verify_short_appends
 
         original, seed, control = seed_effects()
         observations = report["observations"] = {}
@@ -563,7 +564,10 @@ def run(args, scratch):
             observations[variant] = dict(seed=seed, control=control, interrupted=interrupted,
                                          sync=sync, recovered=recovered, repeated=repeated)
         try:
-            report["checks"] = verify_short_appends(observations)
+            if args.suite == "repair-writeback":
+                report["checks"] = verify_repair_writeback(observations)
+            else:
+                report["checks"] = verify_short_appends(observations)
         except ValueError as error:
             report["invalid"] = str(error)
         return report

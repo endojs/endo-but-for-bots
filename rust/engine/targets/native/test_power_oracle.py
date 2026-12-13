@@ -12,6 +12,7 @@ from power_oracle import (
     verify_flushes,
     verify_initial_checkpoint,
     verify_published_fold,
+    verify_repair_writeback,
     verify_short_appends,
     verify_writeback,
 )
@@ -979,6 +980,15 @@ def short_append_records(repair_survives=True):
     return result
 
 
+def repair_writeback_records():
+    records = short_append_records()
+    for trial in records.values():
+        trial["sync"]["cut"]["writeback"] = {
+            **trial["interrupted"]["cut"]["writeback"], "elapsedMs": 45_123,
+        }
+    return records
+
+
 class ShortAppendOracleTest(unittest.TestCase):
     def test_short_appends_allow_either_repair_outcome(self):
         for survives in (True, False):
@@ -1101,6 +1111,64 @@ class ShortAppendOracleTest(unittest.TestCase):
                 records["effect-no-newline"][boot][stage][field] = value
                 with self.assertRaisesRegex(ValueError, message):
                     verify_short_appends(records)
+
+
+class RepairWritebackOracleTest(unittest.TestCase):
+    def test_repair_writeback_reports_both_distinct_dwells_and_replacements(self):
+        records = repair_writeback_records()
+        checks = verify_repair_writeback(records)
+        self.assertEqual(set(checks), {"effect-no-newline", "effect-partial"})
+        for phase, trial in records.items():
+            with self.subTest(phase=phase):
+                result = checks[phase]
+                self.assertIs(result["repair_survived"], True)
+                self.assertEqual(result["writeback"], trial["interrupted"]["cut"]["writeback"])
+                self.assertEqual(result["repair_writeback"], trial["sync"]["cut"]["writeback"])
+                self.assertEqual(result["second_remount_journal_sha256"], result["repaired_journal_sha256"])
+                self.assertEqual(result["recovered_journal_sha256"], digest(RECORDER_COMPLETE))
+                self.assertEqual(result["destination_sequences"], [15, 16, 17])
+                self.assertEqual(result["recovered_counts"], [1, 1])
+
+    def test_repair_writeback_requires_each_replacement_before_startup(self):
+        for phase in ("effect-no-newline", "effect-partial"):
+            with self.subTest(phase=phase):
+                records = repair_writeback_records()
+                trial = records[phase]
+                trial["recovered"]["before"] = deepcopy(trial["sync"]["before"])
+                with self.assertRaisesRegex(ValueError, f"{phase}: repaired recorder journal did not survive"):
+                    verify_repair_writeback(records)
+
+    def test_repair_writeback_requires_both_stopped_daemon_dwells(self):
+        for boot, field, value, message in (
+            ("interrupted", "elapsedMs", 44_999, "shorter than 45 seconds"),
+            ("sync", "elapsedMs", 44_999, "shorter than 45 seconds"),
+            ("sync", "stoppedBefore", False, "daemon was not observed stopped"),
+            ("sync", "stoppedAfter", False, "daemon was not observed stopped"),
+        ):
+            with self.subTest(boot=boot, field=field):
+                records = repair_writeback_records()
+                records["effect-partial"][boot]["cut"]["writeback"][field] = value
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_repair_writeback(records)
+
+        records = repair_writeback_records()
+        del records["effect-no-newline"]["sync"]["cut"]["writeback"]
+        with self.assertRaisesRegex(ValueError, "missing writeback witness"):
+            verify_repair_writeback(records)
+
+    def test_repair_writeback_still_requires_exact_replay_and_both_reads(self):
+        for boot, event, field, value, message in (
+            ("recovered", "ready", "sourceEvents", [], "expected exactly one source dispatch and batch"),
+            ("recovered", "ready", "markers", [], "wrong destination marker bytes or sequences"),
+            ("recovered", "done", "count", "2", "effect count is not one"),
+            ("repeated", "ready", "sourceEvents", [{}], "ordinary restart replayed source events"),
+            ("repeated", "done", "names", ["sync", "job"], "wrong guest marker order or count"),
+        ):
+            with self.subTest(boot=boot, event=event, field=field):
+                records = repair_writeback_records()
+                records["effect-no-newline"][boot][event][field] = value
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_repair_writeback(records)
 
 
 if __name__ == "__main__":

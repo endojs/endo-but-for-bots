@@ -60,7 +60,10 @@ ok(
     (mode === undefined
       ? !shortAppend
       : writebackTrial &&
-        (failedAppend || action === 'first-rename' || action === 'read')) &&
+        (failedAppend ||
+          action === 'effect-repair-rename' ||
+          action === 'first-rename' ||
+          action === 'read')) &&
     (failedAppend ||
       checkpointCuts.includes(action) ||
       [

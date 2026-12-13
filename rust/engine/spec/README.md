@@ -168,6 +168,8 @@ Trace `IH-RECOVERY-HEAP-1`, `IH-RECOVERY-INPUT-1` and `IH-RECOVERY-EFFECT-1` to
 find the production paths and the offline check of the recorded guest observations.
 The [short append suite](../targets/native/virtual-power.md#short-destination-appends)
 interrupts repair of the destination journal.
+The [delayed repair suite](../targets/native/virtual-power.md#survival-of-a-repaired-journal)
+requires the renamed replacement on remount before the next daemon can repair it.
 Both `IH-RECOVERY-INPUT-1` and `IH-RECOVERY-EFFECT-1` link to the repair boundary,
 the checker and its saved observations.
 The ordinary worker check also requires all four combinations of short tail and

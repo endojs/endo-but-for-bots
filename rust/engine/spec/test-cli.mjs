@@ -166,7 +166,8 @@ test('journal operations and worker checks trace to distinct lines in a shared f
       file: 'packages/thixotrope/src/store/store-fs.js',
       group: 'code',
       names: ['const readJournalFile =', 'const reopenJournal =',
-        'const repairAppend =', 'appendJournal: entry =>', 'inspectJournal: () =>'],
+        'const repairAppend =', 'appendJournal: entry =>', 'inspectJournal: () =>',
+        'syncFiles.writeTextAtomic(journalPath, text);', 'writeJournalFile(journal);'],
     },
     {
       id: heap,
@@ -234,6 +235,9 @@ test('both sides of recovery lead to the surviving-file observations', () => {
     ok(result.stdout.includes('def test_recorded_writeback_survivors('));
     if (id !== heap) {
       match(result.stdout, /interrupted journal repair: .*virtual-power\.md#short-destination-appends/);
+      match(result.stdout, /surviving repair rename: .*virtual-power\.md#survival-of-a-repaired-journal/);
+      ok(result.stdout.includes('def test_recorded_repair_writeback('));
+      ok(result.stdout.includes('def verify_repair_writeback('));
       ok(result.stdout.includes('def test_recorded_short_append_repair('));
       ok(result.stdout.includes('def verify_short_appends('));
       ok(result.stdout.includes("boundary('effect-repair-rename',"));
@@ -598,7 +602,7 @@ test('impact keeps missing bundles visible and resolves them when present', t =>
 
 test('recorded VM results trace back to journal acceptance and replay', () => {
   const journal = ['IH-RECOVERY-INPUT-1', 'IH-RECOVERY-EFFECT-1'];
-  for (const suite of ['short-append', 'writeback']) {
+  for (const suite of ['short-append', 'repair-writeback', 'writeback']) {
     const file = `rust/engine/targets/native/evidence/virtual-power-${suite}.json`;
     const result = run('--json', 'trace', file);
     equal(result.status, 0, result.stderr);
@@ -613,6 +617,9 @@ test('recorded VM results trace back to journal acceptance and replay', () => {
     /** @type {{ impl: TraceHit[]; tests: TraceHit[] }} */
     const { impl, tests } = JSON.parse(result.stdout);
     for (const anchor of [
+      'syncFiles.writeTextAtomic(journalPath, text);',
+      'writeJournalFile(journal);',
+      'fs.renameSync(scratch, path)',
       'BigInt(hubSequence) <= receivedHubSequence',
       'decodeHex(session.queue[0]),',
       '(session.requireAcceptance && accepted !== true)',
@@ -622,7 +629,7 @@ test('recorded VM results trace back to journal acceptance and replay', () => {
       ok(hit, anchor);
       anchored([hit], hit.file);
     }
-    for (const suite of ['short-append', 'writeback']) {
+    for (const suite of ['short-append', 'repair-writeback', 'writeback']) {
       anchored(tests, `rust/engine/targets/native/evidence/virtual-power-${suite}.json`);
     }
   }
