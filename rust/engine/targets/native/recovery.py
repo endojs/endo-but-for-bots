@@ -23,6 +23,17 @@ def load():
     return json.loads((NATIVE / "recipes/worker-recovery.json").read_text())
 
 
+def anchors(paths):
+    """Expand each recovery path into all its independently checked locations."""
+    for path, value in paths.items():
+        names = value if isinstance(value, list) else [value]
+        if (not names or any(not isinstance(name, str) or not name.strip() for name in names)
+                or len(set(names)) != len(names)):
+            raise ValueError(f"invalid recovery anchors for {path}")
+        for name in names:
+            yield path, name
+
+
 def audit(recipe, built=False):
     """Check unique anchors, both bundle outputs and coverage of all Rust worker sources."""
     node = (NATIVE.parents[1] / "spec/nodes/worker-checkpoint-recovery.md").read_text()
@@ -49,11 +60,11 @@ def audit(recipe, built=False):
             sources.update(groups["sources"])
         bundles.update(groups.get("bundles", {}))
         for kind, paths in groups.items():
-            if kind == "bundles" and not built:
-                continue
-            for path, anchor in paths.items():
+            for path, anchor in anchors(paths):
+                if kind == "bundles" and not built:
+                    continue
                 source = ROOT / path
-                if (not anchor or source.is_symlink() or not source.is_file()
+                if (source.is_symlink() or not source.is_file()
                         or source.read_text().count(anchor) != 1):
                     raise ValueError(f"{req}: expected one {kind} anchor {anchor!r} in {path}")
     worker = {str(p.relative_to(ROOT)) for p in (ROOT / WORKER / "src").rglob("*.rs")}
@@ -164,7 +175,7 @@ def check():
         for name in names:
             verify_rust(output, name)
     for groups in links.values():
-        for source, anchor in groups["checks"].items():
+        for source, anchor in anchors(groups["checks"]):
             if source.endswith(".rs"):
                 name = anchor.removeprefix("fn ").removesuffix("(")
                 if source.startswith(WORKER + "/"):
