@@ -83,6 +83,11 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   On reopen, an incomplete final WAL transaction leaves its predecessor visible.
   A complete durable transaction must survive a partial fold into the main file.
   The token and guest contents must agree before replay starts.
+- **IH-RECOVERY-COPY-1** — For a pinned worker using the older single-file protocol,
+  wait for successful writer exit and establish that the private database has no WAL
+  sidecar before hashing or copying it.
+  If the WAL survives or the check fails, preserve the prior publication and journal.
+  In-place checkpoints keep the database and WAL together.
 - **IH-RECOVERY-RESYNC-1** — Before reporting a recovered token on supervised resume,
   sync any nonempty surviving WAL and then its containing directory under the writer fence.
   A complete commit frame can be visible in the operating system cache even if the

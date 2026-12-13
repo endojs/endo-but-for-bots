@@ -2,7 +2,7 @@
 id: worker-publication
 kind: decision
 status: decided
-affects: [IH-RECOVERY-BOOT-1, IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-INTENT-1, IH-RECOVERY-STORAGE-1, IH-RECOVERY-RESYNC-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-FAULT-1]
+affects: [IH-RECOVERY-BOOT-1, IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-INTENT-1, IH-RECOVERY-STORAGE-1, IH-RECOVERY-COPY-1, IH-RECOVERY-RESYNC-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-FAULT-1]
 sources: [ironhorse-baseline]
 ---
 
@@ -33,6 +33,11 @@ A new writer instead makes the complete surviving records durable before using t
 to suppress a retry.
 An unreadable deferred heap row ends the worker without a guest result.
 The consumer retains the input for another attempt after storage recovery.
+
+A pinned older worker can instead publish an immutable copy of the main database.
+Its successful exit can leave changes in a separate WAL after a failed fold.
+The [copy check](../registries/worker-storage-fault-vectors.md#older-single-file-snapshots)
+therefore belongs in the host that decides which files to copy.
 
 This is a checkpoint optimization for that consumer.
 It does not provide a general per-turn durable outbox or an atomic cross-store commit.
