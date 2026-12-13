@@ -335,3 +335,78 @@ Reconcile start, delivery and snapshot counts with the independent engine totals
 Check that inspections do no work, resident reads use both workers, and explicit
 sleep closes each worker once.
 Do not apply a speed threshold or compare durations measured by different wrappers.
+
+## Passive service windows
+
+For IH-RECOVERY-IDLE-1, measure an already running Linux supervisor from outside
+its service cgroup using the local status command.
+Read only cached status and kernel accounting.
+Do not send guest requests, initiate a checkpoint, flush the filesystem, or open
+individual heaps to take the sample.
+Keep the raw window on stdout and direct it off the measured volume.
+
+- Match one boot, supervisor PID and process start time, control listener, cgroup
+  identity, state volume and deployment revision throughout the window.
+  Record all cgroup v2 devices by major and minor, with write bytes for each.
+  Record the mounted state device's written sectors independently.
+  Compare the same set of devices across the window and reject a reset, missing
+  counter or missing generation.
+  Use exact integers for kernel counters.
+  Keep sampling times and the requested observation duration.
+- Enclose the two kernel samples between two status observations.
+  The counts are cumulative and the observations are sequential.
+  Never assign individual device writes to a worker based on timing alone.
+  Preserve worker IDs, awake state, journal length, daemon totals and per-worker
+  timings when present.
+  Exclude guest payloads, labels, heap references and checkpoint tokens.
+- Report a worker as `pending` from submission of an operation to its transport queue
+  through settlement, including while queued behind another operation.
+  Include outstanding retry waits and a detached worker still terminating.
+  Clear the queue count on rejection as well as success.
+  Inspecting this state must leave execution ordering, retry and idle timers unchanged.
+- On the filesystem store, inspection uses the journal end already acknowledged
+  under this lease.
+  A failed append or trim can leave a repair outstanding before another transport
+  operation begins.
+  Report that worker as pending without performing recovery during inspection.
+  Keep [repair before use](worker-journal-append-vectors.md) mandatory for normal
+  journal reads, replay, length decisions and appends.
+  A trim leaves the absolute end unchanged.
+  A changed end with only snapshot or sleep attempts cannot establish a settled
+  comparison.
+- Separate windows with no observed worker activity, clean sleeps, sleeps with a
+  final snapshot, resident deliveries, starts and mixed work.
+  Do not report a settled window across an outstanding operation, an unexplained
+  change of state, an inconsistent count, or a change of workers.
+  Older supervisors without sufficient detail can provide aggregate observations
+  only.
+  Count attempts, including failures.
+  Do not call a snapshot attempt a successful publication.
+- Check the comparison against reordered devices, counters beyond 53 bits,
+  restarts, counter resets, new workers, incomplete telemetry and work in progress.
+  Exercise actual supervisor status on an isolated daemon and check that the
+  observer itself requests no starts, deliveries or snapshots.
+  An interval without observed worker work can include delayed writeback and
+  activity from other writers.
+  Measure per-file traffic independently before attributing the bytes.
+
+### Supervisor sleep comparison
+
+On a disposable Linux volume start the regular supervisor and its workers in a
+dedicated service cgroup with I/O accounting enabled.
+Use the same control socket, daemon generation and devices for all observations.
+Start with a short control window to check the observer.
+Then take three consecutive windows of 20 seconds each.
+This spans the default 30-second idle delay and leaves a full window after it
+for workers that had no further activity.
+Keep supervisor startup and shutdown outside the samples.
+Do not drive a guest to force the desired transitions.
+
+Verify unchanged worker identities, monotonic counters and no overlapping windows.
+Report activity between windows separately from activity inside them.
+Do not count a gap between status queries as observed quiet time.
+Keep all raw windows, including those with late protocol activity.
+Only compare a window containing final snapshot attempts and no other work with
+an equal-duration window of no observed worker activity when both occur.
+A missing comparison is an observation about this run, never evidence for a
+zero-cost sleep.
