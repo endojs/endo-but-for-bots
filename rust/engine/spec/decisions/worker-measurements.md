@@ -2,7 +2,7 @@
 id: worker-measurements
 kind: decision
 status: decided
-affects: [IH-RECOVERY-IDLE-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-FRAME-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-OBJECTS-1]
+affects: [IH-RECOVERY-ARRAYS-1, IH-RECOVERY-IDLE-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-FRAME-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-OBJECTS-1]
 sources: [ironhorse-baseline]
 ---
 
@@ -41,6 +41,13 @@ therefore records worker activity, store submissions and guest block counters to
 Measure host inspection separately from querying the guest through the hub.
 Releasing answers can cause a protocol delivery after an application call has finished.
 Count these releases in the journal to distinguish background work from quiet intervals.
+
+The [outbound batch comparison](../registries/worker-device-write-vectors.md#outbound-batches-and-saved-arrays)
+pairs actual peer deliveries with a continuously resident control.
+The trusted drain swaps in a new queue after the worker's scheduled collection.
+Separate this temporary allocation from changes to guest data by keeping a large
+retained array unchanged across empty and populated drains.
+Check the complete persisted meter and raw output before comparing storage work.
 
 ## Alternatives
 

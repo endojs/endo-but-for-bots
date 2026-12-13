@@ -84,7 +84,7 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   Test physical power loss separately on the target storage stack.
 - [x] Compare [guest disk writes](targets/native/device-writes.md) in idle intervals,
   unchanged wakes and dirty checkpoints on a dedicated volume.
-  Five clean cycles with 100 MiB retained wrote 1,060,122,624 bytes under the legacy
+  Five clean cycles with 100 MiB retained wrote 1,060,114,432 bytes under the legacy
   protocol and 245,760 bytes under the incremental protocol.
   Both protocols recorded zero bytes in the isolated 25-second quiet intervals.
 - [x] Compare [direct worker and transport wakes](targets/native/device-writes.md#exploratory-results-on-december-13).
@@ -107,6 +107,11 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   The largest case added 192,512 bytes of unrelated state.
   The local store resubmitted those bytes on all 35 saves, adding 6,737,920 bytes.
   The reported deployment uses a different store that writes changed rows.
+- [x] Trace `IH-RECOVERY-EDGES-1` and skip unchanged page reference summaries.
+  In the [linked object comparison](targets/native/device-writes.md#reference-index-work-on-dirty-checkpoints)
+  782 marker edits caused 28 reverse index mutations, down from 4,726.
+  Five scalar checkpoints wrote 81,920 fewer guest disk bytes at both heap sizes.
+  The one-marker native checkpoint took longer in both timing series.
 - [ ] Measure production writes on a matched workload and locate the idle traffic
   absent from the isolated worker test.
 
@@ -183,12 +188,11 @@ Physical power loss and the M4 goal of reading only demanded objects remain open
 
 ## Next change
 
-On the checkpoint branch, measure which SQLite writes a small dirty checkpoint
-requires when the references from a modified page stay the same.
-The store currently replaces the reverse edge index for every submitted page.
-Check whether skipping identical summaries can reduce work without compromising
-index rebuilds, compaction or recovery.
-Treat the clean cycle's remaining transient file cost separately.
+On the checkpoint branch, measure the [array section](targets/native/device-writes.md#first-outbound-drain)
+with a real peer and the production boot bundle.
+Compare empty, populated and alternating outbound batches across repeated checkpoints.
+Separate a first allocation from recurring rewrites and verify ordered output, metering
+and recovery before changing the representation.
 Keep the production rate and storage qualification open until measured on the target
 system.
 Keep primitive qualification and selective access to persisted Maps on the other
