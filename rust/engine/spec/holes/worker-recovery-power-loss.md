@@ -87,13 +87,19 @@ The recovered journals matched the uninterrupted control byte for byte.
 The [repair refusal checks](../registries/worker-journal-append-vectors.md#refusal-during-journal-repair)
 also cover failed file and directory syncs on reopening.
 
+The [pending WAL flush trial](../../targets/native/virtual-power.md#pending-wal-flush)
+interrupted a guest while the SQLite writer waited for the ext4 journal commit.
+The kernel trace connects the WAL descriptor and inode to the transaction and its
+outstanding preflush on the same virtual device.
+The interrupted guest needed two inputs from the predecessor.
+The released control resumed the successor without replay.
+Both returned one after a second interruption and again on ordinary restart.
+
 ## Still open
 
 The VM saw the old short image on both second remounts.
 Only constructed observations cover survival of the unsynced repair rename.
 A fixture that shortens an append cannot identify device-level torn writes.
-The two WAL cuts bracket the native sync.
-An interruption while the kernel services the flush remains open.
 Neither virtual fold test establishes that an interrupted write reached stable storage.
 Check the surviving records against the applicable recovery vectors on a fresh mount.
 The controller killed the guest while the host and its caches remained powered.
