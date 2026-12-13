@@ -39,7 +39,9 @@
         "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
         "rust/engine/targets/native/power_oracle.py": "def verify_effects(",
         "rust/engine/targets/native/test_power_oracle.py": "class EffectOracleTest(",
-        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut ="
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut =",
+        "rust/engine/targets/native/test_writeback_evidence.py": "def test_recorded_writeback_survivors(",
+        "rust/engine/targets/native/test_virtual_power.py": "def test_writeback_flag_only_reaches_delayed_cuts_and_heap_reads("
       }
     },
     "IH-RECOVERY-EFFECT-1": {
@@ -71,7 +73,9 @@
         "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
         "rust/engine/targets/native/power_oracle.py": "def verify_effects(",
         "rust/engine/targets/native/test_power_oracle.py": "class EffectOracleTest(",
-        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut ="
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut =",
+        "rust/engine/targets/native/test_writeback_evidence.py": "def test_recorded_writeback_survivors(",
+        "rust/engine/targets/native/test_virtual_power.py": "def test_writeback_flag_only_reaches_delayed_cuts_and_heap_reads("
       }
     },
     "IH-RECOVERY-ARRAYS-1": {
@@ -216,7 +220,7 @@
         "rust/engine/targets/native/virtual_power.py": "interrupted = start(initial)",
         "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
         "rust/engine/targets/native/power_oracle.py": "def verify_initial_checkpoint(",
-        "rust/engine/targets/native/test_virtual_power.py": "class ControllerTest(",
+        "rust/engine/targets/native/test_virtual_power.py": "def test_writeback_uses_fresh_volumes_and_keeps_unverified_observations(",
         "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const firstSeed = action === 'first-seed';",
         "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int file_control_probe(",
         "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('first-rename',",
@@ -225,7 +229,8 @@
         "rust/engine/targets/native/device_writes.py": "def verify_heap_copies(",
         "rust/engine/targets/native/test_device_writes.py": "def test_device_wake_lengths_follow_the_published_heap(",
         "rust/engine/targets/native/test_workflow.py": "def test_host_wakes_must_match_the_preceding_snapshot(",
-        "rust/engine/targets/native/recovery.py": "def verify_measurements("
+        "rust/engine/targets/native/recovery.py": "def verify_measurements(",
+        "rust/engine/targets/native/test_writeback_evidence.py": "def test_recorded_writeback_survivors("
       }
     },
     "IH-RECOVERY-CUT-1": {

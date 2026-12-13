@@ -39,7 +39,11 @@ case "$1" in
     node packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs \
       --device-writes "${mode_and_size%-*}" "${mode_and_size##*-}"
     ;;
-  *) node packages/thixotrope/test/ironhorse/virtual-power.mjs "$1" /state/daemon ;;
+  *)
+    action=$1
+    shift
+    node packages/thixotrope/test/ironhorse/virtual-power.mjs "$action" /state/daemon "$@"
+    ;;
 esac
 umount /state
 echo IH-CLOSED

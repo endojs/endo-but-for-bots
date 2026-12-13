@@ -695,3 +695,68 @@ def verify_effects(seed, control, interrupted, recovered, repeated, *, sync):
         "marker_indices": indices,
         "recovered_counts": [1, 1],
     }
+
+
+def writeback_witness(cut):
+    witness = cut.get("writeback")
+    require(isinstance(witness, dict), "missing writeback witness")
+    for field in ("elapsedMs", "dirtyExpireCentisecs", "dirtyWritebackCentisecs"):
+        value = witness.get(field)
+        require(type(value) is int and value >= 0, f"invalid writeback {field}")
+    require(witness["elapsedMs"] >= 45_000, "writeback dwell was shorter than 45 seconds")
+    require(witness.get("stoppedBefore") is True and witness.get("stoppedAfter") is True,
+            "daemon was not observed stopped on both sides of the writeback dwell")
+    return witness
+
+
+def orphan_digest(record, ref, label):
+    digests = record.get("heapDigests")
+    digest = digests.get(ref) if isinstance(digests, dict) else None
+    require(isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest),
+            f"{label}: missing or invalid orphan heap digest")
+    return digest
+
+
+def verify_writeback(observations):
+    rename_phase, append_phase = "first-rename", "failed-destination-append"
+    require(isinstance(observations, dict) and set(observations) == {rename_phase, append_phase},
+            "expected both writeback trials")
+    rename, append = observations[rename_phase], observations[append_phase]
+    common_boots = {"seed", "interrupted", "recovered", "repeated"}
+    require(isinstance(rename, dict) and set(rename) == common_boots,
+            "invalid first rename writeback boots")
+    require(isinstance(append, dict) and set(append) == common_boots | {"control", "sync"},
+            "invalid destination append writeback boots")
+
+    rename_cut = event(rename["interrupted"], "cut", rename_phase)
+    rename_witness = writeback_witness(rename_cut)
+    renamed = verify_initial_checkpoint(rename_phase, **rename)
+    require(renamed["orphan_survived"], "unpublished heap did not survive writeback trial")
+    ref = renamed["orphan_ref"]
+    digest = orphan_digest(rename_cut, ref, "first rename boundary")
+    require(orphan_digest(event(rename["recovered"], "before"), ref, "first rename remount")
+            == digest, "unpublished heap bytes changed on remount")
+
+    append_cut = event(append["interrupted"], "cut", append_phase)
+    append_witness = writeback_witness(append_cut)
+    appended = verify_effects(**append)
+    require(appended["first_line_survived"], "first recorder line did not survive writeback trial")
+    sync_cut = event(append["sync"], "cut", "effect-recovery-sync")
+    require("writeback" not in sync_cut, "recovery sync interruption had a writeback dwell")
+    for label, record in (
+        ("destination append boundary", append_cut),
+        ("destination remount", event(append["sync"], "before")),
+        ("recovery sync boundary", sync_cut),
+        ("post-sync remount", event(append["recovered"], "before")),
+    ):
+        require(record.get("recorderTerminated") is True,
+                f"{label}: recorder journal is missing its final newline")
+
+    return {
+        rename_phase: {**renamed, "writeback": rename_witness, "orphan_sha256": digest},
+        append_phase: {
+            **appended,
+            "writeback": append_witness,
+            "recorder_journal_sha256": journal(append_cut, vat="recorder").sha256,
+        },
+    }

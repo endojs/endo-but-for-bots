@@ -151,6 +151,8 @@ def boot(args, system, disk, action, report):
     array_measurement = action in ARRAY_TRIALS
     measuring = array_measurement or action == DAEMON or action.startswith("writes-")
     params = f"console=ttyAMA0 loglevel=2 root=/dev/vdb rootfstype=ext4 ro init=/init panic=1 -- {action}"
+    if args.suite == "writeback" and action in ("first-rename", APPEND, "read"):
+        params += " writeback"
     command = [
         QEMU, "-machine", f"virt,accel={args.accel},gic-version=3",
         "-cpu", "max" if args.accel == "tcg" else "host", "-smp", "2",
@@ -327,44 +329,46 @@ def run(args, scratch):
 
     # The first checkpoint never has a published predecessor. Restart from
     # the complete input journal even if a closed, renamed file survived.
-    initial = FIRST_CUTS[args.suite]
+    writeback = args.suite == "writeback"
+    initial = FIRST_CUTS["ordinary" if writeback else args.suite]
     disk = scratch / f"{initial}.raw"
     image(disk, 512)
     seed = start("first-seed")
     interrupted = start(initial)
     recovered = start("read")
     repeated = start("read")
-    report["checks"][initial] = verify_initial_checkpoint(
-        initial, seed, interrupted, recovered, repeated)
+    first = dict(seed=seed, interrupted=interrupted, recovered=recovered, repeated=repeated)
+    if not writeback:
+        report["checks"][initial] = verify_initial_checkpoint(initial, **first)
 
-    disk = scratch / "counter.raw"
-    image(disk, 512)
-    seed = start("seed")
-    original = disk
-    phases = WAL_CUTS if args.suite == "sqlite" else CUTS
-    for phase in phases:
-        disk = scratch / f"{phase}.raw"
-        shutil.copyfile(original, disk)
-        interrupted = start(phase)
-        resolved = (start("checkpoint-recovery")
-                    if phase in ("checkpoint-intent", "checkpoint-commit", *WAL_CUTS) else None)
-        recovered = start("read")
-        repeated = start("read")
-        report["checks"][phase] = verify_checkpoint(
-            phase, seed, interrupted, resolved, recovered, repeated)
-
-    if args.suite == "sqlite":
-        # A later fold happens on close, after promotion and trimming. No intent
-        # remains for a checkpoint-recovery interruption on the next boot.
-        disk = scratch / f"{PUBLISHED_FOLD}.raw"
+        disk = scratch / "counter.raw"
         image(disk, 512)
-        seed = start("fold-seed")
-        interrupted = start(PUBLISHED_FOLD)
-        recovered = start("read")
-        repeated = start("read")
-        report["checks"][PUBLISHED_FOLD] = verify_published_fold(
-            seed, interrupted, recovered, repeated)
-        return report
+        seed = start("seed")
+        original = disk
+        phases = WAL_CUTS if args.suite == "sqlite" else CUTS
+        for phase in phases:
+            disk = scratch / f"{phase}.raw"
+            shutil.copyfile(original, disk)
+            interrupted = start(phase)
+            resolved = (start("checkpoint-recovery")
+                        if phase in ("checkpoint-intent", "checkpoint-commit", *WAL_CUTS) else None)
+            recovered = start("read")
+            repeated = start("read")
+            report["checks"][phase] = verify_checkpoint(
+                phase, seed, interrupted, resolved, recovered, repeated)
+
+        if args.suite == "sqlite":
+            # A later fold happens on close, after promotion and trimming. No intent
+            # remains for a checkpoint-recovery interruption on the next boot.
+            disk = scratch / f"{PUBLISHED_FOLD}.raw"
+            image(disk, 512)
+            seed = start("fold-seed")
+            interrupted = start(PUBLISHED_FOLD)
+            recovered = start("read")
+            repeated = start("read")
+            report["checks"][PUBLISHED_FOLD] = verify_published_fold(
+                seed, interrupted, recovered, repeated)
+            return report
 
     disk = scratch / "effects.raw"
     image(disk, 512)
@@ -378,8 +382,18 @@ def run(args, scratch):
     sync = start("effect-recovery-sync")
     recovered = start("effect-read")
     repeated = start("effect-read")
-    report["checks"][APPEND] = verify_effects(
-        seed, control, interrupted, recovered, repeated, sync=sync)
+    effects = dict(seed=seed, control=control, interrupted=interrupted, sync=sync,
+                   recovered=recovered, repeated=repeated)
+    if writeback:
+        from power_oracle import verify_writeback
+
+        observations = report["observations"] = {initial: first, APPEND: effects}
+        try:
+            report["checks"] = verify_writeback(observations)
+        except ValueError as error:
+            report["invalid"] = str(error)
+    else:
+        report["checks"][APPEND] = verify_effects(**effects)
     return report
 
 
@@ -390,7 +404,7 @@ def main():
     parser.add_argument("--worker", type=Path, required=True)
     parser.add_argument("--baseline-worker", type=Path,
                         help="worker built before the array-capacity change (arrays suite)")
-    parser.add_argument("--suite", choices=(*FIRST_CUTS, *MEASUREMENT_DRIVERS), default="ordinary",
+    parser.add_argument("--suite", choices=(*FIRST_CUTS, "writeback", *MEASUREMENT_DRIVERS), default="ordinary",
                         help="use sqlite only with the separate VFS probe executable")
     parser.add_argument("--accel", choices=("hvf", "kvm", "tcg"), required=True)
     parser.add_argument("--timeout", type=int, default=180, help="seconds per guest")
