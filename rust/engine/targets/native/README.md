@@ -124,5 +124,7 @@ guest kernel's page cache and remount the same disk.
 The ordinary suite covers initial rename, promotion and destination journal recovery.
 The separate probe suite interrupts SQLite on both sides of WAL sync and after
 the first main page write in a fold.
+The [write comparison](device-writes.md) uses a dedicated guest volume to measure
+quiet intervals and whole wake and sleep cycles at two retained heap sizes.
 The [remaining checks](../../spec/holes/worker-recovery-power-loss.md) include
 interruption inside the kernel flush and physical power loss.

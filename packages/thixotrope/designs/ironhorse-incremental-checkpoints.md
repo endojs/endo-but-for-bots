@@ -136,6 +136,10 @@ SQLite page traffic and unrelated background writes require separate measurement
 A monitoring command that sends a guest message belongs in the delivery workload,
 even if the user considers the session idle.
 
+The [guest disk measurements](../../../rust/engine/targets/native/device-writes.md)
+include SQLite and filesystem traffic for both protocols with the current reader.
+A clean incremental cycle still wrote 49,152 bytes on ext4 at both payload sizes.
+
 ## Measuring a final-byte edit
 
 The [sparse checkpoint benchmark](../../../rust/engine/targets/native/measure_sparse_checkpoint.py)

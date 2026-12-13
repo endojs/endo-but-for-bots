@@ -127,4 +127,6 @@ The [storage fault vectors](registries/worker-storage-fault-vectors.md) distingu
 returned errors, reconstructed heap images, virtual machine loss and physical power loss.
 For a fresh guest without the old kernel's page cache, run the
 [virtual interruption test](../targets/native/virtual-power.md) separately.
+To measure [guest disk writes](../targets/native/device-writes.md) with a counting
+program and the same release worker, use the separate `writes` suite.
 `worker-check` verifies the mapped test anchors but does not launch QEMU.

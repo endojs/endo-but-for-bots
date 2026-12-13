@@ -54,10 +54,14 @@ Retain raw counts for each sample, including completed write requests, sectors w
 and flush requests.
 Field seven counts sectors of 512 bytes regardless of the filesystem block size.
 Reject a missing, reset or inconsistent counter and a missing case.
+A flush alone can advance both the request and flush counts without changing sectors.
+Require a completed write for positive sectors, and positive sectors for each dirty cycle.
 Report completed writes including filesystem metadata, journal and WAL traffic.
 Keep the control observations visible without subtracting them.
 Use total bytes over the five complete cycles for each paired comparison.
 Require the incremental path to write less than the legacy path on each active workload.
-Do not impose a wall-clock threshold.
+Keep valid samples and their totals in the report even if the comparison fails.
+Preserve the raw observations for diagnosis if the checker rejects a completed run.
+Require the full quiet interval but do not impose a speed threshold.
 These counts cannot establish physical device traffic, production write rates or
 the cause of idle writes elsewhere in a service.
