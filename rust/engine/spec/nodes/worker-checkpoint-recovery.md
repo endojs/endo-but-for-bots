@@ -183,6 +183,10 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   Distinguish reads needed to validate restored references from reads during the
   first delivery, which includes collection and cleanup.
   Use the same validation and collection rules as a production delivery.
+  Count [manifest queries](../registries/worker-wake-vectors.md#manifest-lookups)
+  separately from point reads and file traffic.
+  On a validated, exclusively owned heap, repeated point reads between writes
+  must not issue one additional manifest query per row.
 
 ## Vectors
 
