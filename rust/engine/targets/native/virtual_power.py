@@ -18,7 +18,12 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 
-from power_oracle import verify_checkpoint, verify_effects, verify_initial_checkpoint
+from power_oracle import (
+    verify_checkpoint,
+    verify_effects,
+    verify_initial_checkpoint,
+    verify_published_fold,
+)
 
 
 HERE = Path(__file__).resolve().parent
@@ -29,6 +34,7 @@ QEMU = "qemu-system-aarch64"
 CUTS = ("checkpoint-intent", "checkpoint-commit", "promotion-rename", "snapshot")
 WAL_CUTS = ("wal-before-sync", "wal-after-sync")
 FIRST_CUTS = {"ordinary": "first-rename", "sqlite": "first-fold"}
+PUBLISHED_FOLD = "published-fold"
 APPEND = "failed-destination-append"
 
 
@@ -125,7 +131,7 @@ def serial_lines(process, timeout):
 
 
 def boot(args, system, disk, action, report):
-    cut = action in (*CUTS, *WAL_CUTS, *FIRST_CUTS.values(),
+    cut = action in (*CUTS, *WAL_CUTS, *FIRST_CUTS.values(), PUBLISHED_FOLD,
                      "checkpoint-recovery", APPEND, "effect-recovery-sync")
     measuring = action.startswith("writes-")
     params = f"console=ttyAMA0 loglevel=2 root=/dev/vdb rootfstype=ext4 ro init=/init panic=1 -- {action}"
@@ -188,7 +194,7 @@ def boot(args, system, disk, action, report):
     if not stack or "/dev/vda /state ext4 rw" not in stack or report.setdefault("stack", stack) != stack:
         raise ValueError(f"unexpected test device or guest configuration: {stack}")
     expected = ["before", "cut"] if cut else ["before", "ready", "done"]
-    if action in ("seed", "effect-seed", "first-seed"):
+    if action in ("seed", "effect-seed", "first-seed", "fold-seed"):
         expected = ["done"]
     if measuring:
         if "noatime" not in stack or "data=ordered" not in stack:
@@ -285,6 +291,16 @@ def run(args, scratch):
             phase, seed, interrupted, resolved, recovered, repeated)
 
     if args.suite == "sqlite":
+        # A later fold happens on close, after promotion and trimming. No intent
+        # remains for a checkpoint-recovery interruption on the next boot.
+        disk = scratch / f"{PUBLISHED_FOLD}.raw"
+        image(disk, 512)
+        seed = start("fold-seed")
+        interrupted = start(PUBLISHED_FOLD)
+        recovered = start("read")
+        repeated = start("read")
+        report["checks"][PUBLISHED_FOLD] = verify_published_fold(
+            seed, interrupted, recovered, repeated)
         return report
 
     disk = scratch / "effects.raw"

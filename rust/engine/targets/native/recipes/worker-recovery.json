@@ -208,6 +208,25 @@
         "rust/engine/targets/native/test_virtual_power.py": "def test_missing_or_unrelated_cut("
       }
     },
+    "IH-RECOVERY-FOLD-1": {
+      "sources": {
+        "packages/thixotrope/src/core/durable-worker-transport.js": "publishSnapshot(snapshot, base, hubDelivery);",
+        "packages/thixotrope/src/store/store-fs.js": "writeJournalFile(trimmed);",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "child?.input(0)?.end();",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "match decide(limits.heap_mode, Event::Disconnect,",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "PRAGMA wal_autocheckpoint = 1000",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "pub fn resume_from_store_lazy<"
+      },
+      "checks": {
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "const journalBeforeTrim = publishedFold",
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "beforeTrim = inspectJournal(",
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int file_control_probe(",
+        "rust/engine/targets/native/virtual_power.py": "interrupted = start(PUBLISHED_FOLD)",
+        "rust/engine/targets/native/test_virtual_power.py": "def test_published_fold_requires_its_own_cut(",
+        "rust/engine/targets/native/power_oracle.py": "def verify_published_fold(",
+        "rust/engine/targets/native/test_power_oracle.py": "def test_published_fold_recovers_exact_token_after_trimming("
+      }
+    },
     "IH-RECOVERY-COPY-1": {
       "sources": {
         "rust/thixotrope-ironhorse-worker/src/main.rs": "if request[\"op\"] == \"close\"",

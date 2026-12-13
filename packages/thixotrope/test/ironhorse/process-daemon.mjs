@@ -317,8 +317,17 @@ const files = harden({
  * @param {number} pid
  * @param {string} phase
  * @param {CheckpointRequest} request
+ * @param {OwnerStart} [started]
+ * @param {Uint8Array} [journalBeforeTrim]
  */
-const waitForSqliteCut = async (path, pid, phase, request) => {
+const waitForSqliteCut = async (
+  path,
+  pid,
+  phase,
+  request,
+  started,
+  journalBeforeTrim,
+) => {
   await null;
   while (armed === phase) {
     // eslint-disable-next-line no-await-in-loop
@@ -355,6 +364,8 @@ const waitForSqliteCut = async (path, pid, phase, request) => {
         boundary(phase, {
           checkpointRequest: request,
           sqliteTrace: events.slice(commit),
+          ownerStart: started,
+          journalBeforeTrim,
         });
         return;
       }
@@ -417,6 +428,14 @@ const processes = harden({
                 const request = { heap, token, close };
                 checkpointRequest = request;
                 if (trace !== undefined) {
+                  // Keep the journal bytes from before the worker can reply
+                  // and the host can publish the cut and trim the journal.
+                  const publishedFold = powerAction === 'published-fold';
+                  const journalBeforeTrim = publishedFold
+                    ? fs.readFileSync(
+                        join(statePath, 'workers', ownerId, 'journal.jsonl'),
+                      )
+                    : undefined;
                   fs.writeFileSync(`${trace}.armed`, '', {
                     flag: 'wx',
                     mode: 0o600,
@@ -426,6 +445,8 @@ const processes = harden({
                     child.pid,
                     powerAction,
                     request,
+                    publishedFold ? ownerStart : undefined,
+                    journalBeforeTrim,
                   ).catch(reportError);
                 }
               }
@@ -587,6 +608,8 @@ try {
   if (config !== undefined) ownerId = config.ownerId;
   recorderId = config?.recorderId;
   daemon = await start();
+  /** @type {string | undefined} */
+  let seedCount;
   if (!config) {
     const owner = await daemon.createWorker({ debugLabel: 'owner' });
     ownerId = owner.workerId;
@@ -633,6 +656,8 @@ try {
       const counter = await owner.evaluate(counterSource);
       const caller = await guest.evaluate(callerSource, { counter });
       config = { ownerId, publication: daemon.publish(caller) };
+      if (powerAction === 'fold-seed')
+        seedCount = String(await E(caller).read());
     }
     syncFiles.writeTextAtomic(
       join(statePath, 'process.json'),
@@ -658,6 +683,7 @@ try {
       : {
           event: 'ready',
           ownerStart,
+          ...(seedCount === undefined ? {} : { seedCount }),
           ...(startupInputs === undefined ? {} : { startupInputs }),
         },
   );

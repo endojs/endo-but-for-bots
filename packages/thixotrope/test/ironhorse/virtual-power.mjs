@@ -33,7 +33,12 @@ import { readDelivery, readMarker } from './effect-replay.js';
  */
 
 const [action, statePath] = process.argv.slice(2);
-const sqliteCuts = harden(['first-fold', 'wal-before-sync', 'wal-after-sync']);
+const sqliteCuts = harden([
+  'first-fold',
+  'published-fold',
+  'wal-before-sync',
+  'wal-after-sync',
+]);
 const checkpointCuts = harden([
   'checkpoint-intent',
   'checkpoint-commit',
@@ -47,6 +52,7 @@ ok(
     (checkpointCuts.includes(action) ||
       [
         'seed',
+        'fold-seed',
         'first-seed',
         'read',
         'checkpoint-recovery',
@@ -61,7 +67,9 @@ ok(
 const effect =
   action.startsWith('effect-') || action === 'failed-destination-append';
 const firstSeed = action === 'first-seed';
-const seed = firstSeed || action === 'seed' || action === 'effect-seed';
+const foldSeed = action === 'fold-seed';
+const seed =
+  firstSeed || foldSeed || action === 'seed' || action === 'effect-seed';
 const sqliteProbeDir = sqliteCuts.includes(action)
   ? mkdtempSync(join(tmpdir(), 'ih-power-sqlite-'))
   : undefined;
@@ -82,10 +90,8 @@ if (observationPath !== undefined) {
 /** @param {string} path */
 const readText = path => readFileSync(join(statePath, path), 'utf8');
 
-/** @param {string} id */
-const readWorker = id => {
-  const path = join('workers', id);
-  const journal = readFileSync(join(statePath, path, 'journal.jsonl'));
+/** @param {Uint8Array} journal */
+const readJournal = journal => {
   const headerEnd = journal.indexOf(0x0a);
   ok(headerEnd >= 0, 'Journal header is missing its newline');
   const text = new TextDecoder().decode(journal);
@@ -103,9 +109,6 @@ const readWorker = id => {
     }
   }
   return {
-    meta: /** @type {WorkerMeta} */ (
-      JSON.parse(readText(join(path, 'meta.json')))
-    ),
     header: createHash('sha256')
       .update(journal.subarray(0, headerEnd + 1))
       .digest('hex'),
@@ -114,6 +117,27 @@ const readWorker = id => {
     entries,
   };
 };
+
+/** @param {string} id */
+const readWorker = id => {
+  const path = join('workers', id);
+  return {
+    meta: /** @type {WorkerMeta} */ (
+      JSON.parse(readText(join(path, 'meta.json')))
+    ),
+    ...readJournal(readFileSync(join(statePath, path, 'journal.jsonl'))),
+  };
+};
+
+/** @param {ReturnType<typeof readJournal>} journal */
+const inspectJournal = ({ journal, base, entries }) => ({
+  journal,
+  journalBase: base,
+  journalEnd: base + entries.length,
+  increments: entries.flatMap(({ b64 }, index) =>
+    readDelivery(decodeBase64(b64))?.method === 'incr' ? [base + index] : [],
+  ),
+});
 
 const readFixtureConfig = () =>
   /** @type {FixtureConfig} */ (JSON.parse(readText('process.json')));
@@ -127,14 +151,7 @@ const inspectState = () => {
   const common = {
     meta: owner.meta,
     watermark: sessions[ownerId].processedUpTo,
-    journal: owner.journal,
-    journalBase: owner.base,
-    journalEnd: owner.base + owner.entries.length,
-    increments: owner.entries.flatMap(({ b64 }, index) =>
-      readDelivery(decodeBase64(b64))?.method === 'incr'
-        ? [owner.base + index]
-        : [],
-    ),
+    ...inspectJournal(owner),
     heapRefs: readdirSync(join(statePath, 'heaps', 'snapshots'))
       .filter(name => /^[a-f0-9]{64}\.sqlite$/.test(name))
       .map(name => name.slice(0, -'.sqlite'.length))
@@ -239,9 +256,22 @@ const waitForPowerCut = async phase => {
     rename,
     sqliteTrace,
     ownerStart,
+    journalBeforeTrim,
   } = await receive('boundary');
   strictEqual(observedPhase, phase);
-  emit('cut', { phase, checkpointRequest, rename, sqliteTrace, ownerStart });
+  let beforeTrim;
+  if (phase === 'published-fold') {
+    ok(journalBeforeTrim instanceof Uint8Array, 'Missing journal before trim');
+    beforeTrim = inspectJournal(readJournal(journalBeforeTrim));
+  }
+  emit('cut', {
+    phase,
+    checkpointRequest,
+    rename,
+    sqliteTrace,
+    ownerStart,
+    beforeTrim,
+  });
   // Leave the stopped daemon and its workers in the guest until the external
   // controller terminates the guest without shutdown.
   const [code, signal] = await exited;
@@ -250,7 +280,7 @@ const waitForPowerCut = async phase => {
 
 const run = async () => {
   const startup = startupCut ? waitForPowerCut(action) : receive('ready');
-  const { ownerStart, startupInputs } = await startup;
+  const { ownerStart, startupInputs, seedCount } = await startup;
   if (checkpointCuts.includes(action)) {
     child.send({ command: 'kill-at', phase: action });
     await waitForPowerCut(action);
@@ -266,6 +296,10 @@ const run = async () => {
   }
   /** @type {{ count?: string, names?: string[], ownerStart?: unknown } | undefined} */
   let result;
+  if (foldSeed) {
+    strictEqual(seedCount, '0');
+    result = { count: seedCount };
+  }
   if (action === 'read' || firstSeed) {
     if (beforeRead !== undefined) {
       const ready = inspectState();
