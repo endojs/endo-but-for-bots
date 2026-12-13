@@ -61,14 +61,21 @@ function witnesses(native: NativeRecipe) {
 // built boot scripts. Resolve reviewed anchors at trace time so line numbers
 // follow the source. The native audit rejects absent or ambiguous anchors.
 function recoveryLinks(root: string) {
-  type Links = Record<string, Record<string, Record<string, string>>>;
+  type Links = Record<string, Record<string, Record<string, string | string[]>>>;
   const recipe = readJson<{ requirements: Links; callers?: Links }>(
     join(root, 'targets/native/recipes/worker-recovery.json'),
   );
   return [recipe?.requirements, recipe?.callers].flatMap(links =>
     Object.entries(links ?? {}).flatMap(([id, groups]) =>
       Object.entries(groups).flatMap(([group, entries]) =>
-        Object.entries(entries).map(([path, anchor]) => ({ id, group, path, anchor })),
+        Object.entries(entries).flatMap(([path, value]) => {
+          const anchors = Array.isArray(value) ? value : [value];
+          if (!anchors.length || new Set(anchors).size !== anchors.length ||
+              anchors.some(anchor => typeof anchor !== 'string' || !anchor.trim())) {
+            throw new Error(`${id}: invalid ${group} anchors for ${path}`);
+          }
+          return anchors.map(anchor => ({ id, group, path, anchor }));
+        }),
       ),
     ),
   );

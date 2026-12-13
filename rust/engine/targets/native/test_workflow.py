@@ -146,6 +146,22 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incorrect boot bundles"):
             recovery.audit(recipe)
 
+    def test_every_location_in_a_recovery_file_is_checked(self):
+        recipe = recovery.load()
+        sources = recipe["requirements"]["IH-RECOVERY-INPUT-1"]["sources"]
+        path = "packages/thixotrope/src/store/store-fs.js"
+        first, second = "appendJournal: entry =>", "const reopenJournal ="
+        self.assertEqual(list(recovery.anchors({path: [first, second]})),
+                         [(path, first), (path, second)])
+        for invalid in ([], [first, first], [first, None], [first, "  "], [first, [second]]):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "invalid recovery anchors"):
+                sources[path] = invalid
+                recovery.audit(recipe)
+        for bad in ("const noSuchJournalOperation =", "journalPath"):
+            sources[path] = [first, bad]
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "expected one sources anchor"):
+                recovery.audit(recipe)
+
     def test_stale_anchor(self):
         recipe = recovery.load()
         recipe["requirements"]["IH-RECOVERY-CUT-1"]["sources"][
