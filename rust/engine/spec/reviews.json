@@ -53,12 +53,13 @@
         "IH-RECOVERY-HEAP-1": "3af43e81faa993a1d7dbfb93e162397d1441029d4c00b6e99ff0e69d97ac2335",
         "IH-RECOVERY-IDLE-1": "7b08ba7eee392c81f552cf784ac4e8f58f1d7a281f1c46b974f4a0c05318c422",
         "IH-RECOVERY-OBJECTS-1": "c0cc3afb56c2c996210f773c62afbfee5fcdde04d90aa113514552ec754c195e",
+        "IH-RECOVERY-RESERVE-1": "844d6b74591d83208361a1a0694935ae7e6b105353505bdffd497485faf7dffc",
         "IH-RECOVERY-WAKE-1": "9b56dcfb0f2d480be5dd97df6cd348c9fae0c82a537cc22a122649313bd54071"
       },
       "review": {
         "by": "coordinator",
-        "reason": "Checked real peer batches across replays and resident cuts against saved meters and retained array rows. Kept section submissions, WAL lengths and guest disk counters separate.",
-        "at": "2026-12-13T07:45:33.450Z"
+        "reason": "Checked paired block counters, replay parity, shifts of the retained array and the single attempt per delivery across two Linux guest comparisons. Verified the trace to the worker, transport, store and witnesses.",
+        "at": "2026-12-13T08:02:40.842Z"
       }
     },
     "worker-publication": {
@@ -75,15 +76,15 @@
         "IH-RECOVERY-INTENT-1": "f46076595c0dd0a51503fe1e1138b65df0a3743705e2fac20c8b906e6f25654f",
         "IH-RECOVERY-OPEN-1": "dac842f9f41940baa91c213dbfacd4f0b09281620f911267804d17e7a7e735ca",
         "IH-RECOVERY-REPLAY-1": "bfc5d90a595919c8d8d8ee074cec32e4ffd68d8936209734aa6b52e99398f8fa",
-        "IH-RECOVERY-RESERVE-1": "c37476a69d459f903f3e0a4d9759057d52fbb229b92fe49545f324ff9cd8e6fe",
+        "IH-RECOVERY-RESERVE-1": "844d6b74591d83208361a1a0694935ae7e6b105353505bdffd497485faf7dffc",
         "IH-RECOVERY-RESYNC-1": "8669bb2df0ee5101792326f235d9102375e4f5e5b4bfb11452c5048883e37c8d",
         "IH-RECOVERY-STORAGE-1": "399318d227541e2978795f3944d8dea28a27b0e4d57e39f88cf6b16f387e1d6b",
         "IH-RECOVERY-WAKE-1": "9b56dcfb0f2d480be5dd97df6cd348c9fae0c82a537cc22a122649313bd54071"
       },
       "review": {
         "by": "coordinator",
-        "reason": "Reviewed physical reserve creation, prior writer interoperability, transaction rollback and canonical bytes. Verified the worker integration gate and both virtual interruption suites. Physical storage qualification remains open.",
-        "at": "2026-12-13T07:45:33.310Z"
+        "reason": "Checked reserve compatibility, rollback and canonical bytes through worker-check and verified recovery across 42 guest boots including 15 forced interruptions.",
+        "at": "2026-12-13T08:02:40.704Z"
       }
     },
     "worker-recovery-power-loss": {

@@ -193,6 +193,35 @@ socket, watcher or application services.
 The reported deployment writes changed hub rows and uses a different workload.
 Zero starts alone cannot establish inactivity or explain that deployment's rate.
 
+### Passive comparison on the target service
+
+For [IH-RECOVERY-IDLE-1](../../spec/nodes/worker-checkpoint-recovery.md), record
+the daemon revision and the store in use before interpreting a status sample.
+The tower revision inspected for comparison (`14519bb7cd`) exposes per-worker
+`wakes` and `cranks` through the supervisor.
+These count attempts, including replayed cranks.
+It reports elapsed times across the daemon and combines cadence and final snapshots.
+This checkout's [engine wrapper](../../../../packages/thixotrope/src/control/measured-engine.js)
+also reports aggregate timings.
+Do not infer per-vat elapsed time from either aggregate.
+
+Compare equal windows of settled service, status inspection alone and ordinary
+traffic on the same deployment.
+Use cached status rather than a guest query that wakes sessions.
+Match counters by full worker ID within the same daemon and transport lifetime.
+Separate new workers, resets, retry and replay from steady operation.
+Record the change in service write bytes and the underlying volume counters
+separately, with the sampling output kept off the measured volume.
+Flag activity from other writers and delayed writeback before attributing bytes.
+Keep periods with cranks but no wakes separate from periods with neither.
+A wake without a crank can still cost time, and a clean sleep can skip the snapshot.
+
+For a comparison by heap size, the missing data are per-worker elapsed times.
+Separate engine start from replay and measure sleep through close, including
+sleeps that make no checkpoint.
+Use existing file sizes outside the sample window without opening sleeping workers.
+This comparison remains open on the target service.
+
 ### Unused publication names
 
 The same daemon run makes three fresh copies of one fully closed fixture for the
@@ -406,3 +435,94 @@ of that addition, earlier SQL on the extended layout and reuse after another res
 The consumer continues to pin its runtime identity.
 WAL lengths do not include the final fold or filesystem journal traffic and cannot
 establish production disk throughput or latency.
+
+## Array writes on the guest disk
+
+Run `rust/engine/spec/specgraph trace IH-RECOVERY-RESERVE-1` for the store,
+transport and [paired measurement](../../spec/registries/worker-device-write-vectors.md#array-writes-on-the-state-volume).
+This comparison tests whether the smaller WAL translates into fewer guest writes
+once SQLite folds it into the main database on close.
+
+Use the [same Linux ARM64 toolchain](virtual-power.md#run-the-controller) to build
+the worker before the change and the worker with the reserve.
+The observed pair used Rust 1.91.1 and revisions `54b541ba7` and `5c6313d27`.
+The only Rust source difference was the SQLite store.
+Keep the current checkout for the JavaScript harness and both boot bundles.
+On a configured builder, the following example creates the pair in a temporary
+directory and runs the controller from the checkout.
+
+```sh
+(
+  set -eu
+  scratch=$(mktemp -d)
+  trap 'rm -rf "$scratch"' EXIT
+  for revision in 54b541ba7 5c6313d27; do
+    mkdir "$scratch/$revision"
+    git archive "$revision" Cargo.toml Cargo.lock rust-toolchain.toml rust |
+      tar -xf - -C "$scratch/$revision"
+    (
+      cd "$scratch/$revision"
+      cargo build --locked --release -p thixotrope-ironhorse-worker \
+        --target aarch64-unknown-linux-musl
+      cp target/aarch64-unknown-linux-musl/release/thixotrope-ironhorse-worker \
+        "$scratch/worker-$revision"
+    )
+  done
+  corepack yarn workspace @endo/thixotrope build:ironhorse-bundles
+  PATH="$(brew --prefix e2fsprogs)/sbin:$PATH" \
+    python3 -B rust/engine/targets/native/virtual_power.py --suite arrays --accel hvf \
+    --kernel /Applications/Docker.app/Contents/Resources/linuxkit/kernel \
+    --rootfs "$HOME/ironhorse-guest/rootfs" \
+    --baseline-worker "$scratch/worker-54b541ba7" --worker "$scratch/worker-5c6313d27"
+)
+```
+
+Each boot uses a new 2 GiB ext4 volume and the same read-only system disk.
+The [driver](../../../../packages/thixotrope/scripts/measure-ironhorse-arrays.mjs)
+keeps the durable transport, heap and worker journal on the measured volume.
+Each sample begins asleep before a send and ends asleep after publication,
+journal trimming and close.
+There is no extra replay, observer trigger or control copy in either guest.
+Seed publication, section inspection, final recovery checks and teardown are
+outside the measured intervals.
+The [checker](array_writes.py) compares the two builds at every delivery,
+including the peer inputs and outputs, saved meter and canonical array bytes.
+The runtime profiles identify different worker binaries.
+Each guest independently verifies the 100,000 retained markers after the last close.
+
+The [paired run](evidence/array-writes.json) used Linux 7.0.14-linuxkit, Node
+22.23.4 and QEMU 11.1.2 with HVF and guest flushes enabled.
+Both runs measured the baseline first.
+Each of the 32 samples per run recorded one worker start and one delivery attempt.
+Both no-operation controls recorded one flush and zero bytes written.
+The table gives gross guest disk bytes for delivery one and deliveries two to four,
+then the total and the sum of pre-close WAL lengths in bytes.
+WAL lengths describe some of the same writes and must not be added to disk totals.
+
+| Batches | Worker | First | Next three | Total | WAL lengths |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Empty | Baseline | 5,816,320 | 2,207,744 | 8,024,064 | 3,292,008 |
+| Empty | Reserve | 888,832 | 2,207,744 | 3,096,576 | 824,128 |
+| Three frames | Baseline | 6,238,208 | 3,108,864 | 9,347,072 | 3,988,288 |
+| Three frames | Reserve | 1,306,624 | 3,108,864 | 4,415,488 | 1,520,408 |
+| Alternating | Baseline | 5,816,320 | 18,006,016 | 23,822,336 | 11,210,648 |
+| Alternating | Reserve | 888,832 | 3,248,128 | 4,136,960 | 1,343,248 |
+| Alternating with shift | Baseline | 5,816,320 | 18,006,016 | 23,822,336 | 11,210,648 |
+| Alternating with shift | Reserve | 5,701,632 | 17,694,720 | 23,396,352 | 11,000,528 |
+
+The reserve saved 82.6% of guest disk bytes for alternating batches when the
+retained row stayed at offset 47,056.
+In the last workload the same row alternated between offsets 47,080 and 47,056.
+The owner and row digest stayed constant.
+Moving the bytes within a fixed-size record left only a 1.8% saving.
+Increasing the trailing reserve would still leave those bytes on different page offsets.
+
+For constant batch sizes all the saving in this run came on the first delivery.
+A second run reproduced both alternating totals exactly.
+The three-frame baseline rose by 61,440 bytes while all other totals held steady.
+Earlier trials before adding the attempt checks also showed a 4,096-byte increase
+with the reserve for the last three populated deliveries in one run and a tie in
+another.
+Do not assume a steady-state benefit for a constant batch size.
+These counts include the filesystem journal and database fold.
+They do not measure production write rates, physical SSD writes or latency.
