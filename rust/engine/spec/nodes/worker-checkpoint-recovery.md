@@ -56,12 +56,17 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   WAL recovery and match the manifest token before replay.
   The previous token cancels the intent and the reserved token promotes it.
   Reject any other token.
+  An intent requires a published predecessor, the same database reference and a distinct
+  valid token, even when the heap still carries the predecessor token.
+  Reject an invalid intent before replay, promotion or journal pruning.
   Repeated interruption of recovery must preserve the same selection, including a snapshot
   at cut zero and a retained journal prefix after publication.
   Never reclaim a database while its published reference is needed.
 
 ## Vectors
 
+Use the [recovery decision table](../registries/worker-recovery-vectors.md) for
+selection and rejection cases.
 See the [consumer recovery protocol](../../../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md)
 and the [source and test recipe](../../targets/native/recipes/worker-recovery.json).
 
