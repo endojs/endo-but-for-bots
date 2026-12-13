@@ -680,6 +680,26 @@ test('impact preserves usage errors and unknown IDs with or without a recognized
   equal(JSON.parse(trace.stdout).known, false);
 });
 
+test('Array encoding vectors identify the live rows, SQLite write and retry checks', () => {
+  const path = 'spec/registries/worker-array-encoding-vectors.md';
+  const result = run('impact', path, '--json');
+  equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  deepEqual(report.inputs, [
+    { arg: path, kind: 'registry', requirements: [nativeCheckpoint, 'IH-RECOVERY-ARRAYS-1'] },
+  ]);
+  /** @type {{ id: string, code: TraceHit[], tests: TraceHit[] }[]} */
+  const units = report.units;
+  const unit = units.find(entry => entry.id === 'worker-checkpoint-recovery');
+  ok(unit);
+  anchored(unit.code.filter(hit => hit.name === 'pub fn arrays_rows('),
+    'rust/engine/ironhorse-vm/src/interp/persist.rs');
+  anchored(unit.code.filter(hit => hit.name === 'let rows = interp.arrays_rows();'), vm);
+  anchored(unit.code.filter(hit => hit.name === 'write_section_updates(&tx, updates)?;'), sqlite);
+  anchored(unit.tests.filter(hit => hit.name.includes('dirty_array_checkpoint_encodes_borrowed_rows')), vm);
+  anchored(unit.tests.filter(hit => hit.name.includes('mixed_arrays_and_arguments_survive_rollback')), sqlite);
+});
+
 test('a worker status registry path traces its declared requirement and source line', () => {
   const path = 'spec/registries/worker-status-write-vectors.md';
   const id = 'IH-RECOVERY-IDLE-1';

@@ -1331,6 +1331,11 @@ impl HeapStore for SqliteHeapStore {
                 // bounded by the initial full snapshot, never a warmed checkpoint.
                 let small = ironhorse_snapshot::store_sections::merge_framed(None, batch)?;
                 write_small_state(&tx, batch.manifest.store_schema, &small)?;
+            } else if let Some(updates) = &batch.small_updates {
+                // req: IH-RECOVERY-ARRAYS-1
+                // The verifier already admitted these bytes. Borrow them until
+                // SQLite finishes the write, including large Array payloads.
+                write_section_updates(&tx, updates)?;
             } else {
                 let updates = ironhorse_snapshot::store_sections::batch_updates(batch)?;
                 write_section_updates(&tx, &updates)?;
@@ -1605,6 +1610,64 @@ mod tests {
             .unwrap();
         assert!(zeroed, "reserve must contain only zero bytes");
         (bytes, reserve)
+    }
+
+    // req: IH-RECOVERY-ARRAYS-1
+    #[test]
+    fn mixed_arrays_and_arguments_survive_rollback_retry_and_reopen() {
+        let dir = tmp_dir("mixed-array-retry");
+        let path = dir.join("heap.sqlite");
+        let signature = sig();
+        let mut store = SqliteHeapStore::open(&path).unwrap();
+        let mut machine = Interp::new();
+        run_array_crank(
+            &mut machine,
+            "var a = [17]; function capture(x,y) { return arguments; }
+             var saved = capture(23,31); 0",
+        );
+        let mut session = begin_store_session(machine, &signature, &mut store)
+            .map_err(|(_, e)| e)
+            .unwrap();
+        let before = store.manifest().unwrap();
+        let inspect = "a.length + ':' + (1 in a) + ':' + a[0] + ':' + saved[0] + ':' + saved[1]";
+        run_array_crank(session.machine_mut(), "a[7] = 41; saved[1] = 37; 0");
+        store
+            .conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER abort_mixed BEFORE UPDATE ON meta WHEN NEW.key = 'manifest'
+             BEGIN SELECT RAISE(ABORT, 'mixed rollback'); END;",
+            )
+            .unwrap();
+        assert!(matches!(
+            checkpoint_to_store(&mut session, &signature, &mut store),
+            Err(StoreError::Io(message)) if message.contains("mixed rollback")
+        ));
+        store.close().unwrap();
+
+        let mut store = SqliteHeapStore::open(&path).unwrap();
+        assert_eq!(store.manifest().unwrap(), before);
+        let mut recovered = resume_from_store(&store, &signature).unwrap();
+        assert_eq!(
+            run_array_crank(recovered.machine_mut(), inspect),
+            "1:false:17:23:31"
+        );
+        drop(recovered);
+
+        checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        let image = session
+            .machine()
+            .snapshot_image(&signature)
+            .unwrap()
+            .into_image();
+        assert_eq!(store_to_image(&store).unwrap(), image);
+        store.close().unwrap();
+        let store = SqliteHeapStore::open(&path).unwrap();
+        let mut recovered = resume_from_store(&store, &signature).unwrap();
+        assert_eq!(
+            run_array_crank(recovered.machine_mut(), inspect),
+            "8:false:17:23:37"
+        );
+        assert_eq!(run_array_crank(recovered.machine_mut(), "a[7]"), "41");
     }
 
     // req: IH-RECOVERY-RESERVE-1
