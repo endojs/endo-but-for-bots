@@ -1,6 +1,6 @@
 # Storage faults during worker checkpoint recovery
 
-These vectors exercise [IH-RECOVERY-STORAGE-1, IH-RECOVERY-HEAP-1,
+These vectors exercise [IH-RECOVERY-STORAGE-1, IH-RECOVERY-RESYNC-1, IH-RECOVERY-HEAP-1,
 IH-RECOVERY-CUT-1 and IH-RECOVERY-REPLAY-1](../nodes/worker-checkpoint-recovery.md).
 Use the [recovery decision table](worker-recovery-vectors.md) to select the record and
 the [storage failure hole](../holes/worker-recovery-power-loss.md) to track coverage.
@@ -17,6 +17,12 @@ Run `rust/engine/spec/specgraph worker-check` from the repository root.
   across two starts, with a fresh transport and native worker on each start.
   The [multi-frame vectors](worker-effect-replay-vectors.md) exercise the actual hub
   and boot bundles separately.
+- Three more transport cases use a [separate worker build](../../../thixotrope-ironhorse-worker/tests/sqlite-fault/build.py)
+  with a [test VFS](../../../thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c).
+  They return SQLite errors on WAL and main file sync or stop the writer immediately
+  before WAL sync.
+  The worker's [resume test](../../../thixotrope-ironhorse-worker/src/main.rs) injects
+  failures into the subsequent file and directory syncs independently.
 - The [WAL write test](../../targets/native/test_worker_io.py) limits file growth for
   one Unix worker so SQLite stops midway through a page before the commit frame.
   The worker exits with a SQLite error and gives no checkpoint reply.
