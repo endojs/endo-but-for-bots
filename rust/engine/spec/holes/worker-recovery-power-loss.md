@@ -9,6 +9,10 @@ status: open
 
 # Storage failure coverage
 
+Use the [storage fault vectors](../registries/worker-storage-fault-vectors.md)
+to distinguish returned I/O errors, reconstructed database images and faults at a
+real storage boundary.
+
 Process death can exercise a lost reply or interrupted promotion.
 It cannot establish power-loss behavior during WAL flush, checkpoint folding or directory
 sync, or exercise every torn-write interleaving.
