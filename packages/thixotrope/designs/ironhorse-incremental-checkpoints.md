@@ -33,6 +33,10 @@ This protocol neither moves the outbox into IronHorse nor changes delivery caden
    Wake opens the published database in place, without a host copy or whole-file hash.
    Restore eagerly reads and validates the heap, then moves the decoded slot and chunk
    vectors into the VM.
+   A worker can die between writing the complete commit frame and syncing the WAL.
+   The next worker can read that frame from the kernel cache.
+   Before reporting a token on resume it must sync a nonempty WAL and its directory.
+   If either sync fails, keep the intent and journal for another attempt.
    At wake, compare the recovered token before replay or initialization.
    Follow the [recovery decision table](../../../rust/engine/spec/registries/worker-recovery-vectors.md).
    The old token discards the intent, the new token promotes it and any other token fails.
