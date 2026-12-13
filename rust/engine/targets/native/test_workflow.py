@@ -144,6 +144,31 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing or duplicate"):
             recovery.verify_measurements(output)
 
+    def test_read_gate_rejects_a_deferred_scan_or_a_missing_control(self):
+        def cycle(*operations):
+            return {key: {"requested_bytes": 4096 if key == "ready" else 0}
+                    for key in ("ready", *operations, "close")}
+
+        rows = [{
+            "payload_bytes": size,
+            "standalone": {"ready": {"requested_bytes": size}},
+            "idle": cycle(),
+            "small_update": cycle("scalar_delivery", "sparse_edit", "checkpoint"),
+            "reopen": cycle("verify_bytes"),
+        } for size in (16 * 1024**2, 100 * 1024**2)]
+        recovery.verify_reads(rows)
+        with self.assertRaisesRegex(ValueError, "16 and 100"):
+            recovery.verify_reads(rows[:1])
+        for cycle_name, operation in (("small_update", "sparse_edit"), ("idle", "close"),
+                                      ("reopen", "verify_bytes")):
+            changed = copy.deepcopy(rows)
+            changed[1][cycle_name][operation]["requested_bytes"] = changed[1]["payload_bytes"]
+            with self.assertRaisesRegex(ValueError, "excess or inconsistent"):
+                recovery.verify_reads(changed)
+        del rows[0]["small_update"]["scalar_delivery"]
+        with self.assertRaisesRegex(ValueError, "missing read observations"):
+            recovery.verify_reads(rows)
+
     def test_missing_transport_verdict(self):
         with self.assertRaisesRegex(ValueError, "expected a TAP report"):
             recovery.verify_transport("TAP version 13\n" * 2)
