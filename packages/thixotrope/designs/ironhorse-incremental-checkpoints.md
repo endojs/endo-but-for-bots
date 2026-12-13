@@ -164,7 +164,12 @@ The [worker comparison](../../../rust/engine/targets/native/device-writes.md#ref
 separates reference index writes from the first outbound drain.
 In a synthetic empty queue, replacing the queue changed the entire 2.4 MB array
 section on the first delivery only.
-The cost with varying numbers of real frames remains open.
+With a [real peer](../../../rust/engine/targets/native/device-writes.md#real-peer-deliveries-and-array-capacity),
+alternating zero and three frames resized the array section by 72 bytes each time.
+Reserving space inside the SQLite record reduced the four WAL lengths combined
+from 11,177,688 to 1,339,128 bytes.
+Both workers produced identical frame bytes and saved meters.
+The runtime pin still applies when changing executables.
 
 ## Measuring a final-byte edit
 
