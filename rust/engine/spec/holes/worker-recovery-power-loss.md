@@ -31,7 +31,11 @@ pin a separate executable for the entire test, including recovery.
 Only the targeted child activates the VFS wrapper.
 The cases check the transport's recovery after SQLite refuses a WAL sync or the first
 close's main file sync, and after the worker exits just before WAL sync.
-The Rust checks separately refuse each sync on resume before the ready reply.
+The [native open checks](../registries/worker-storage-fault-vectors.md#wal-creation-on-reopen)
+separately refuse the file and directory syncs, compare the surviving main file and WAL
+after cleanup, then recover the token and guest value on retry.
+They exercise an empty or previously absent WAL and failure before schema initialization.
+They apply to the current worker and cannot qualify older executables pinned to a vat.
 
 These checks use a counting bootstrap for the transport and model hub deduplication.
 The multi-frame checks exercise the actual hub independently.
@@ -117,7 +121,33 @@ forced a prefix of a non-header page to storage while leaving the committed WAL 
 The recovery guest read the exact mixed page on remount before opening SQLite.
 The published successor resumed with no replay on two successive boots.
 
+The [repeat after the open change](../../targets/native/virtual-power.md#repeat-after-checking-the-wal-name-on-reopen)
+covered 55 boots and 20 abrupt stops across four suites.
+The tests on failed open check storage errors separately from these guest interruptions.
+
 ## Still open
+
+The [recovery argument](../decisions/worker-crash-consistency.md) assumes durable storage
+directories and a complete journal from its absolute base through every accepted input.
+Keep these limits visible when choosing further tests.
+
+- Interrupt creation of a parent directory before its own parent is synced.
+  Restart, reuse that directory and interrupt power again after a child is published.
+  The [synchronous](../../../../packages/thixotrope/src/platform/node/sync-files.js)
+  and [asynchronous](../../../../packages/thixotrope/src/platform/node/files.js)
+  helpers currently return on an existing directory.
+  A prior process may have created its name without making it durable.
+- Check diagnostics for externally inconsistent images with a selected cut below the
+  journal base or beyond its end.
+  The [filesystem reader](../../../../packages/thixotrope/src/store/store-fs.js)
+  can return a shorter suffix by slicing at that offset.
+  Ordinary ordered interruption should never produce these images.
+  No replay algorithm can regenerate a lost accepted input from its position alone.
+- Qualify the entire flush chain for each deployment.
+  On Darwin, SQLite synchronous FULL and a regular file sync do not by themselves
+  request a full hardware cache flush.
+  Include the journal, metadata, hub and directory operations as well as SQLite
+  when testing device behavior.
 
 A fixture that shortens an append cannot identify device-level torn writes.
 The partial fold covers one injected split and requires an intact committed WAL.

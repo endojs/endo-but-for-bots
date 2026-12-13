@@ -1,5 +1,7 @@
 # Incremental IronHorse checkpoints
 
+Start with the [crash consistency decision](../../../rust/engine/spec/decisions/worker-crash-consistency.md)
+for the ownership boundaries, interruption cases and review procedure.
 This consumer refines [IH-NATIVE-CHECKPOINT-1 and IH-NATIVE-ROLLBACK-1](../../../rust/engine/spec/nodes/native-checkpoint-primitives.md).
 It assumes exclusive ownership, durable local transactions and functioning storage.
 The durable input journal and the hub's atomic frame effects and sequence watermark
@@ -53,8 +55,14 @@ exercise both outcomes, including failure during repair.
    The session keeps that store alive through checkpoint and releases it before close.
    A worker can die between writing the complete commit frame and syncing the WAL.
    The next worker can read that frame from the kernel cache.
-   Before reporting a token on resume it must sync a nonempty WAL and its directory.
-   If either sync fails, keep the intent and journal for another attempt.
+   On supervised resume, disable automatic and close-time folds before reading the database.
+   Under exclusive ownership sync the opened WAL if nonempty, then sync its directory.
+   Even an empty WAL needs its name to be durable before startup repairs or live commits.
+   A large commit can start overwriting the main file before the worker replies.
+   If a sync fails, stop before readiness and retain both files, the records and the journal.
+   After success restore normal folding and the automatic checkpoint threshold.
+   This requires a worker with the [early sync checks](../../../rust/engine/spec/registries/worker-storage-fault-vectors.md#wal-creation-on-reopen).
+   An older pinned binary retains its original open sequence.
    At wake, compare the recovered token before replay or initialization.
    Follow the [recovery decision table](../../../rust/engine/spec/registries/worker-recovery-vectors.md).
    The old token discards the intent, the new token promotes it and any other token fails.
@@ -389,3 +397,44 @@ python3 -B rust/engine/targets/native/measure_object_wake.py --samples 20 \
   --baseline "$BASE" --candidate "$CANDIDATE" \
   --baseline-probe "$BASE_PROBE" --candidate-probe "$CANDIDATE_PROBE"
 ```
+
+## Tokyo checkpoint protocol measurements
+
+On December 13, 2026, the Tokyo evaluation ran the
+[host protocol benchmark](../scripts/measure-ironhorse-checkpoints.mjs)
+from pushed revision `1b7d43d892ebe738a83a72edc70b112bd4779946` in scratch storage
+isolated from production state.
+Both protocols used the same release worker built with the pinned Rust 1.97.1 toolchain.
+The benchmark used the revision's default engine limits.
+The fixture retains one `Uint8Array` and a counter, and checks the counter and array endpoints.
+The scalar workload increments the counter before each timed sleep and wake.
+The idle workload wakes and sleeps an already published checkpoint without delivering messages.
+Each row records five timed cycles after untimed setup.
+The [archived samples](../../../rust/engine/targets/native/evidence/tokyo-checkpoints.json)
+include the individual timings and the heap copy samples.
+
+| Retained payload | Workload | Protocol | Median sleep, ms | Median wake, ms | Logical heap bytes copied in five cycles |
+| --- | --- | --- | ---: | ---: | ---: |
+| 1 MiB | Scalar | Legacy | 25.97 | 15.30 | 11,919,360 |
+| 1 MiB | Scalar | Incremental | 7.00 | 10.70 | 0 |
+| 16 MiB | Scalar | Legacy | 82.01 | 61.88 | 170,434,560 |
+| 16 MiB | Scalar | Incremental | 5.97 | 9.29 | 0 |
+| 100 MiB | Scalar | Legacy | 345.66 | 271.10 | 1,058,119,680 |
+| 100 MiB | Scalar | Incremental | 7.80 | 11.55 | 0 |
+| 16 MiB | Idle | Incremental | 0.99 | 11.10 | 0 |
+| 100 MiB | Idle | Incremental | 1.07 | 10.54 | 0 |
+
+Each legacy row recorded ten copies and ten whole-file hashes, one of each
+on sleep and one of each on wake per cycle.
+The copy lengths come from counting the bytes read by the whole-file hash
+paired with each copy.
+These lengths describe logical file data.
+The incremental scalar rows recorded zero heap copies and whole-file hashes,
+five worker starts compared with ten for legacy, and five snapshot requests in both modes.
+Both incremental idle rows recorded five worker starts, with zero snapshot requests,
+heap copies, whole-file hashes, and metadata or journal writes.
+
+The run measured these host transport operations on a synthetic fixture.
+The results give no measurement of physical device writes, full daemon or production
+session behavior, or crash recovery.
+The later native durability experiments use separate fixtures and evidence.

@@ -760,7 +760,12 @@
           "static int power_write(",
           "static int power_sync("
         ],
-        "rust/engine/targets/native/evidence/virtual-power-publication.json": "\"suite\": \"publication\""
+        "rust/engine/targets/native/evidence/virtual-power-publication.json": "\"suite\": \"publication\"",
+        "rust/engine/targets/native/test_tokyo_checkpoints.py": [
+          "def test_scalar_protocols(",
+          "def test_incremental_idle_cycles("
+        ],
+        "rust/engine/targets/native/evidence/tokyo-checkpoints.json": "\"revision\": \"1b7d43d892ebe738a83a72edc70b112bd4779946\""
       }
     },
     "IH-RECOVERY-CUT-1": {
@@ -895,11 +900,16 @@
         "rust/thixotrope-ironhorse-worker/src/main.rs": [
           "closing the heap left a WAL sidecar",
           "fn checkpoint(",
-          "fn close_store("
+          "fn close_store(",
+          "fn sync_heap_wal(",
+          "SqliteHeapStore::open_with_wal_fence("
         ],
         "rust/endo/ironhorse-store-sqlite/src/lib.rs": [
           "conn.execute_batch(\"PRAGMA synchronous = FULL\")",
-          ".query_row(\"PRAGMA journal_mode=WAL\","
+          ".query_row(\"PRAGMA journal_mode=WAL\",",
+          "pub fn open_with_wal_fence(",
+          "fence(Path::new(",
+          "PRAGMA wal_autocheckpoint = 1000"
         ]
       },
       "checks": {
@@ -1017,7 +1027,12 @@
           "static int power_write(",
           "static int power_sync("
         ],
-        "rust/engine/targets/native/evidence/virtual-power-publication.json": "\"suite\": \"publication\""
+        "rust/engine/targets/native/evidence/virtual-power-publication.json": "\"suite\": \"publication\"",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": [
+          "fn empty_wal_syncs_directory_before_ready(",
+          "fn recovered_wal_sync_failure_preserves_main_and_wal("
+        ],
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn wal_fence_precedes_stamp_and_schema_initialization("
       }
     },
     "IH-RECOVERY-FOLD-1": {
@@ -1087,15 +1102,25 @@
       "sources": {
         "rust/thixotrope-ironhorse-worker/src/main.rs": [
           "// req: IH-RECOVERY-RESYNC-1",
-          "fn sync_recovered_wal(",
-          "sync_recovered_wal(recovered_wal.as_deref(), sync)?;"
+          "fn sync_heap_wal(",
+          "SqliteHeapStore::open_with_wal_fence(",
+          "sync(parent).map_err("
         ],
-        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "PRAGMA locking_mode=EXCLUSIVE",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": [
+          "pub fn open_with_wal_fence(",
+          "PRAGMA locking_mode=EXCLUSIVE",
+          "// req: IH-RECOVERY-RESYNC-1",
+          "fence(Path::new(",
+          "SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)"
+        ],
         "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const ready = await request();",
         "packages/thixotrope/src/core/durable-worker-transport.js": "const recovered = recoverSnapshot(started.checkpointToken);"
       },
       "checks": {
-        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn recovered_wal_sync_fences_ready_and_skips_clean_heaps(",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": [
+          "fn empty_wal_syncs_directory_before_ready(",
+          "fn recovered_wal_sync_failure_preserves_main_and_wal("
+        ],
         "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": [
           "_exit(73);",
           "if (commit && (cut == BEFORE_SYNC || cut == PENDING_SYNC))",
@@ -1140,7 +1165,8 @@
         "rust/engine/targets/native/flush_witness.py": "def verify_pending(",
         "rust/engine/targets/native/test_flush_gate.py": "class FlushGateTest(",
         "rust/engine/targets/native/test_flush_witness.py": "class FlushEvidenceTest(",
-        "rust/engine/targets/native/evidence/virtual-power-flush.json": "\"suite\": \"flush\""
+        "rust/engine/targets/native/evidence/virtual-power-flush.json": "\"suite\": \"flush\"",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn wal_fence_precedes_stamp_and_schema_initialization("
       }
     },
     "IH-RECOVERY-WAKE-1": {

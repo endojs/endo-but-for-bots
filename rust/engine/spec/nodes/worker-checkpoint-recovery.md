@@ -130,7 +130,8 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   record and the proposed token, reference, delivered input cut, outbound sequence base and
   hub delivery watermark.
   Require all output callbacks covered by that cut to have succeeded.
-  On a matching reply publish the proposed record before pruning any journal entries.
+  Require a matching reply and successful storage syncs before publishing the proposal.
+  Publish it durably before pruning any journal entries.
   Failed preparation must not request a commit.
 - **IH-RECOVERY-REPLAY-1** — After any uncertain outcome, wait for writer exit, reopen with
   WAL recovery and match the manifest token before replay.
@@ -145,11 +146,10 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
 - **IH-RECOVERY-STORAGE-1** — Stop publication on a failed write, rename or sync.
   No failed preparation may request an in-place heap commit.
   No failed promotion may trim the journal.
-  Before accepting the first in-place commit on each newly opened connection,
-  check that the stable heap directory has synced since the WAL was created.
-  On failure abandon the incarnation, retain the intent and complete journal,
-  and resolve the token by reopening.
-  A worker reply alone does not establish durability of a new directory entry.
+  On each supervised reopen, establish the WAL name durably under exclusive ownership
+  before a write or fold can overwrite any part of the published predecessor.
+  This includes startup repairs, automatic checkpoints and cleanup on a failed open.
+  A sync after the commit reply would be too late for an automatic checkpoint.
   A failed WAL sync must leave the intent and untrimmed journal available for recovery.
   A failed fold of the first checkpoint must leave the private heap unpublished.
   A failed trim must preserve the absolute positions of every unconsumed input.
@@ -168,13 +168,14 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   sidecar before hashing or copying it.
   If the WAL survives or the check fails, preserve the prior publication and journal.
   In-place checkpoints keep the database and WAL together.
-- **IH-RECOVERY-RESYNC-1** — Before reporting a recovered token on supervised resume,
-  sync any nonempty surviving WAL and then its containing directory under the writer fence.
+- **IH-RECOVERY-RESYNC-1** — On supervised resume, acquire the exclusive writer lock
+  and verify that the opened WAL exists as a regular file.
+  Sync its contents if nonempty, then sync its directory even for a newly created empty WAL.
   A complete commit frame can be visible in the operating system cache even if the
   previous writer stopped before sync.
-  If either sync fails, exit without reporting readiness.
-  The consumer must preserve the two candidate records and the journal.
-  A missing or empty WAL requires neither extra sync.
+  Complete both applicable checks before schema maintenance, folding or reporting readiness.
+  If a sync fails, exit without a ready reply and preserve the main file and surviving WAL.
+  The consumer retains the candidate records and journal for another attempt.
 - **IH-RECOVERY-WAKE-1** — Supervised resume reads the state needed to attach the
   heap and validate its identity before readiness.
   Read slot pages and chunk extents as needed without decoding unrelated buffer payloads.
@@ -254,6 +255,9 @@ See the [consumer recovery protocol](../../../../packages/thixotrope/designs/iro
 and the [source and test recipe](../../targets/native/recipes/worker-recovery.json).
 
 ## Decisions
+
+Start with the [end-to-end recovery argument](../decisions/worker-crash-consistency.md)
+and check each handoff before changing the order of writes or acknowledgments.
 
 See the [worker publication decision](../decisions/worker-publication.md).
 

@@ -22,16 +22,32 @@ Compare the canonical target bytes within the transaction that checks the predec
 Reuse the reverse rows only when the index is maintained or has been rebuilt on open.
 The [edge checks](../registries/worker-device-write-vectors.md#page-references)
 cover the index epoch, query answers and actual row changes.
-A reply, file timestamp or bare epoch cannot decide which record survived.
+In the live path, require the matching checkpoint reply before promotion.
+If that reply was lost, a fresh owner's ready reply with the recovered token
+can confirm the same outcome.
+A stale reply, file timestamp or bare epoch cannot decide which record survived.
 After writer exit a new process can read a complete transaction from kernel caches
 before the transaction has reached storage.
-On supervised resume the worker syncs a nonempty WAL and its directory before
-reporting the token that permits the consumer to trim the journal.
-This preserves the existing token protocol and avoids forcing a fold at startup.
-Once the consumer trims the journal, recovery must find the effects of the covered
-inputs on guest state in the heap and its WAL.
+On supervised resume disable automatic and close-time folds before reading the database.
+Acquire exclusive ownership, verify the opened WAL and sync its contents if nonempty.
+Always check the sync of the parent directory, even if the WAL is new and empty.
+The pinned SQLite Unix VFS can report a successful file sync despite a failed directory sync.
+A large commit can trigger a fold before its reply, overwriting the predecessor.
+Waiting for that reply to establish the WAL name would leave a gap.
+Only after the checks succeed may the connection enable folding, maintain the schema
+or report a token to the consumer.
+On failure leave both files intact and keep all recovery records and journal entries.
+The [fault checks](../registries/worker-storage-fault-vectors.md#wal-creation-on-reopen)
+exercise the open sequence and failed cleanup paths.
+The checked name remains valid for this connection while the WAL stays in place.
+First publication has its own close, file sync, rename, and directory sync sequence.
+After journal trimming, recovery must preserve the published token and guest contents at the
+stable reference and resume at the same cut, outbound base, and hub delivery watermark.
+Recovery cannot depend on replaying a removed input.
 The [interrupted fold](../registries/worker-virtual-power-vectors.md#fold-after-journal-trimming)
-must recover this checkpoint even when the database closes after publication.
+checks the last connection's close after publication.
+The [partial-page check](../registries/worker-virtual-power-vectors.md#incomplete-main-page-after-trimming)
+checks a surviving page with bytes from both versions and an intact committed WAL.
 A consumer can defer checkpoints across deliveries because it retains durable inputs and
 uses deterministic replay with the hub's durable duplicate suppression.
 Tests compare the entire replayed batch before the hub discards duplicates.
@@ -67,6 +83,9 @@ The [workload](../registries/worker-device-write-vectors.md#array-record-capacit
 changes the queue length while a large array remains at a stable offset.
 Equal-sized records let this SQLite build skip unchanged overflow pages.
 An insert before the large array can still move those bytes.
+The [workspace comparison](../registries/worker-device-write-vectors.md#interpreting-array-shifts-in-application-traffic)
+measures displaced unchanged bytes independently of aligned overflow page reuse.
+The recorded workspace edit stayed below the reserve band.
 The worker still encodes and hashes the section when it changes.
 
 Apply this only to the Arrays section from 1 MiB up to the next SQLite record

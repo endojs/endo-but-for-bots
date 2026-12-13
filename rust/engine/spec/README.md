@@ -1,5 +1,9 @@
 # IronHorse specification graph
 
+For checkpoint changes, start with the [crash consistency review](decisions/worker-crash-consistency.md).
+Run `rust/engine/spec/specgraph impact worker-crash-consistency` from the repository
+root to find the affected production paths and tests across both projects.
+
 Start with the requirement that describes the behavior you want to change.
 Use `impact` to locate the production code, callers, checks and dependent contracts.
 Update the requirement and its examples first, then change the affected code and tests.
@@ -119,6 +123,14 @@ rust/engine/spec/specgraph worker-check
 rust/engine/spec/specgraph trace packages/thixotrope/dist-ironhorse/boot.js
 rust/engine/spec/specgraph trace packages/thixotrope/dist-ironhorse/worker-peer.js
 ```
+
+The CLI tests require current, explicit reviews of the recovery and policy links.
+They check the crash decision's links to native checkpoint and rollback and change
+a requirement in a temporary graph to confirm that the existing reviews go stale.
+After changing a decision that affects the policy, recheck the scoped Rust inputs
+even when the policy action table stays unchanged.
+See the [Rust target instructions](../targets/rust/README.md) and the
+[review procedure](decisions/worker-crash-consistency.md#how-to-review-a-change).
 
 The Rust target's `worker-check` command verifies the checkpoint policy lock and checks,
 builds the release worker and both bundles, runs the worker, buffer and restore tests,
