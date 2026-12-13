@@ -315,6 +315,20 @@ class ControllerTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected daemon"):
             self.simulate([mount, observation, "IH-CLOSED"], action="writes-legacy-16")
 
+    def test_status_probe_requires_one_observation_and_unmount(self):
+        mount = STACK.replace("relatime", "noatime")
+        name = "status-writes"
+        event = 'IH-STATUS {"samples":[]}'
+        self.assertEqual(
+            self.simulate([mount, event, "IH-CLOSED"], action=name, suite=name),
+            [{"action": name, "termination": "unmounted"}],
+        )
+        for invalid in ([], [event, event], ["IH-STATUS []"], ["IH-SERVICE {}"]):
+            with self.subTest(events=invalid), self.assertRaises(ValueError):
+                self.simulate([mount, *invalid, "IH-CLOSED"], action=name, suite=name)
+        with self.assertRaisesRegex(ValueError, "unexpected status"):
+            self.simulate([mount, event, "IH-CLOSED"], action="service", suite="service")
+
     def test_service_measurement_requires_four_json_objects_and_clean_unmount(self):
         mount = STACK.replace("relatime", "noatime")
         observations = [f'IH-SERVICE {{"window":{index}}}' for index in range(4)]

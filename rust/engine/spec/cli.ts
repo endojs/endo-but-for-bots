@@ -138,6 +138,9 @@ function formatTrace(root: string, trace: TraceReport, req: Requirement): string
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/publication_recovery.py')) {
     out.push('  separate publication fault test: python3 -B rust/engine/targets/native/publication_recovery.py');
   }
+  if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/status_writes.py')) {
+    out.push('  control socket writes: see rust/engine/targets/native/device-writes.md#control-socket-writes');
+  }
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/service_sizes.py')) {
     out.push('  heap size and elapsed time: see rust/engine/targets/native/device-writes.md#heap-size-and-elapsed-time');
   }

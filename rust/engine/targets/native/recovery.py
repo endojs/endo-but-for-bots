@@ -114,6 +114,7 @@ def check():
                    "rust/engine/spec/registries/worker-recovery-vectors.md",
                    "rust/engine/spec/registries/worker-wake-vectors.md",
                    "rust/engine/spec/registries/worker-device-write-vectors.md",
+                   "rust/engine/spec/registries/worker-status-write-vectors.md",
                    "rust/engine/spec/registries/worker-journal-append-vectors.md",
                    "rust/engine/targets/native/measure_sparse_checkpoint.py",
                    "rust/engine/spec/registries/worker-storage-fault-vectors.md",

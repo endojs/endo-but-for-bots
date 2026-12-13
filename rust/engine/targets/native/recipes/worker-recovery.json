@@ -400,7 +400,8 @@
           "timings: entry.transport.timings(),",
           "pending: entry.transport.isPending() || journal?.pending === true,",
           "const journal = workerStore.inspectJournal?.();",
-          "const inspectWorkers ="
+          "const inspectWorkers =",
+          "const ENDPOINT_ID = 'e'.repeat(32);"
         ],
         "packages/thixotrope/src/core/durable-worker-transport.js": [
           "const recordTiming =",
@@ -416,11 +417,15 @@
           "recordTiming(sleeping ? 'sleepSnapshot'",
           "recordTiming('sleep', sleepAt);"
         ],
-        "packages/thixotrope/src/net/hub.js": "const persist = () =>",
+        "packages/thixotrope/src/net/hub.js": [
+          "const persist = () =>",
+          "if (session.discardOnRestart) {"
+        ],
         "packages/thixotrope/src/net/hub-state.js": "state.publications = Object.fromEntries(publications);",
         "packages/thixotrope/src/store/store-fs.js": [
           "setHubState: state =>",
-          "inspectJournal: () =>"
+          "inspectJournal: () =>",
+          "syncFiles.writeTextAtomic(tablesPath,"
         ],
         "packages/thixotrope/src/platform/node/sync-files.js": "writeTextAtomic:",
         "packages/thixotrope/src/ironhorse/ironhorse-engine.js": [
@@ -436,7 +441,9 @@
         "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn commit_verified(",
         "rust/engine/ironhorse-vm/src/value.rs": "pub fn compact_local(",
         "packages/thixotrope/bin/thix.js": "const result = await client.call(command);",
-        "packages/thixotrope/src/store/store.js": "[inspectJournal]"
+        "packages/thixotrope/src/store/store.js": "[inspectJournal]",
+        "packages/thixotrope/resources/control/ephemeral.js": "const facet = await E(spec.admin).connect();",
+        "packages/thixotrope/src/control/local-control.js": "export const connectLocalControl ="
       },
       "bundles": {
         "packages/thixotrope/dist-ironhorse/boot.js": "globalThis.thixotropeTakeOutbound =",
@@ -457,7 +464,8 @@
           "if args.suite == \"daemon\":",
           "report[\"checks\"] = compare_series(report[\"observations\"])",
           "report[\"checks\"] = verify_files(",
-          "report[\"checks\"] = verify_sizes("
+          "report[\"checks\"] = verify_sizes(",
+          "report[\"checks\"] = verify_status_writes("
         ],
         "rust/engine/targets/native/virtual-power-init.sh": [
           "node packages/thixotrope/scripts/measure-ironhorse-daemon.mjs",
@@ -467,13 +475,15 @@
           "node packages/thixotrope/test/ironhorse/service-files.mjs finish",
           "node packages/thixotrope/test/ironhorse/service-files.mjs report",
           "node packages/thixotrope/bin/thix.js attach",
-          "node packages/thixotrope/bin/thix.js status"
+          "node packages/thixotrope/bin/thix.js status",
+          "node packages/thixotrope/test/ironhorse/status-writes.mjs"
         ],
         "rust/engine/targets/native/test_virtual_power.py": [
           "def test_daemon_measurement_is_one_report_on_the_quiet_volume(",
           "def test_service_measurement_requires_four_json_objects_and_clean_unmount(",
           "def test_file_trace_requires_the_four_service_windows_and_clean_unmount(",
-          "def test_size_trial_preserves_observations_on_comparison_failure("
+          "def test_size_trial_preserves_observations_on_comparison_failure(",
+          "def test_status_probe_requires_one_observation_and_unmount("
         ],
         "rust/engine/targets/native/device_writes.py": [
           "def verify_worker_timings(",
@@ -490,13 +500,17 @@
           "const projectStatus =",
           "const sample =",
           "const readStatusWithHeapBytes =",
-          "const readHeapBytes ="
+          "const readHeapBytes =",
+          "const withStatusClient =",
+          "const withStatusTimeout ="
         ],
         "packages/thixotrope/scripts/sample-ironhorse-service.test.mjs": [
           "keeps all cgroup devices and exact write counters",
           "filters for the exact control listener and refuses ambiguity",
           "brackets all heap stats with two status queries",
-          "worker activity and replacement across heap stats omit size"
+          "worker activity and replacement across heap stats omit size",
+          "uses one connection for both status brackets and closes it",
+          "releases the single status client when identity verification fails"
         ],
         "rust/engine/targets/native/service_window.py": [
           "def compare_window(",
@@ -533,8 +547,23 @@
           "inspection does not sync the trim"
         ],
         "rust/engine/targets/native/service_sizes.py": "def verify_sizes(",
-        "rust/engine/targets/native/test_service_sizes.py": "class ServiceSizesTest(",
-        "rust/engine/targets/native/evidence/service-size.json": "\"suite\": \"service-size\""
+        "rust/engine/targets/native/test_service_sizes.py": [
+          "class ServiceSizesTest(",
+          "def test_shared_connection_capture("
+        ],
+        "rust/engine/targets/native/evidence/service-size.json": "\"suite\": \"service-size\"",
+        "packages/thixotrope/test/ironhorse/status-writes.mjs": [
+          "const recordWrite =",
+          "const findNativeListener ="
+        ],
+        "rust/engine/targets/native/status_writes.py": "def verify_status_writes(",
+        "rust/engine/targets/native/test_status_writes.py": [
+          "def test_status_connections(",
+          "def test_repeat_on_final_sampler("
+        ],
+        "rust/engine/targets/native/evidence/status-writes.json": "\"suite\": \"status-writes\"",
+        "rust/engine/targets/native/evidence/service-size-shared.json": "\"suite\": \"service-size\"",
+        "rust/engine/targets/native/evidence/status-writes-repeat.json": "\"suite\": \"status-writes\""
       }
     },
     "IH-RECOVERY-OPEN-1": {

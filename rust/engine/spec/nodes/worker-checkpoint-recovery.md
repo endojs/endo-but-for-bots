@@ -94,6 +94,8 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   Pair [published heap sizes](../registries/worker-device-write-vectors.md#published-heap-size-and-elapsed-time)
   with a single worker's restore or sleep only when the sleeping endpoint is stable.
   Keep replay separate from restore and count final snapshot time inside sleep.
+  Measure [control socket writes](../registries/worker-status-write-vectors.md)
+  separately from local inspection and reuse one connection within a window.
 - **IH-RECOVERY-OPEN-1** — An exclusive SQLite heap owner must keep the WAL index
   private to its connection on a normal reopen of a closed heap.
   Do not create a shared-memory index on that path.
