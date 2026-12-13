@@ -86,6 +86,27 @@ The incremental path made zero heap copies, zero whole-file hashes and five work
 These count host calls and exclude SQLite's own page traffic.
 Wake includes eager VM restore.
 
+### Wake and sleep with no incoming work
+
+The same script also publishes one increment and closes the worker.
+It runs five incremental wake and sleep cycles without delivering a message.
+It checks the journal and metadata after each cycle and verifies the guest counter and
+both ends of the buffer on a final untimed wake.
+Warmup must observe a checkpoint request and a write to the worker's state files before
+the script resets its counters.
+
+| Retained payload | Median wake | Median sleep | Starts | Checkpoint requests |
+| --- | ---: | ---: | ---: | ---: |
+| 16 MiB | 13.83 ms | 1.32 ms | 5 | 0 |
+| 100 MiB | 41.03 ms | 2.36 ms | 5 | 0 |
+
+Neither case copied or hashed a whole heap or wrote the worker metadata or journal.
+These are local host-operation counts.
+A wake still starts a process and reads the heap.
+SQLite page traffic and unrelated background writes require separate measurements.
+A monitoring command that sends a guest message belongs in the delivery workload,
+even if the user considers the session idle.
+
 ## Measuring a final-byte edit
 
 The [sparse checkpoint benchmark](../../../rust/engine/targets/native/measure_sparse_checkpoint.py)
