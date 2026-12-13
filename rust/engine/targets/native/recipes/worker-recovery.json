@@ -117,6 +117,21 @@
         "rust/engine/targets/native/power_oracle.py": "def verify_published_fold("
       }
     },
+    "IH-RECOVERY-EDGES-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "checkpoint_to_store(session, signature, store)",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "page_edges.push((page, derive_page_edges(page, &records)));",
+        "rust/engine/ironhorse-snapshot/src/store.rs": "pub fn derive_page_edges(",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "page_edges.targets IS NOT excluded.targets"
+      },
+      "checks": {
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn scalar_checkpoint_reuses_unchanged_page_edges(",
+        "rust/endo/ironhorse-store-sqlite/tests/query_gc.rs": "fn stale_store_rebuilds_before_its_first_commit_attests_the_index(",
+        "rust/engine/targets/native/recovery.py": "verify_rust(sqlite, \"page_edge_changes_survive_retry_and_shrink\")",
+        "packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs": "const deviceBoot =",
+        "rust/engine/targets/native/device_writes.py": "def verify_device_writes("
+      }
+    },
     "IH-RECOVERY-HEAP-1": {
       "sources": {
         "rust/thixotrope-ironhorse-worker/src/main.rs": "fn serve_heap(",

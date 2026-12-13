@@ -88,6 +88,8 @@ The unmodified release executable runs the other integration cases and timing be
 The [wake vectors](registries/worker-wake-vectors.md) check the first delivery and
 checkpoint separately so moving a full buffer read out of startup cannot pass.
 The sleep and wake benchmark checks operation counts for scalar edits and idle wakes.
+The [page reference checks](registries/worker-device-write-vectors.md#page-references)
+count SQLite mutations separately and check query results after rebuild and rollback.
 Elapsed times are observations and have no CI threshold.
 The frame checks require the freshly built SES bundle and run with assertions enabled.
 Use `impact IH-RECOVERY-FRAME-1` for the pipe, the SES hardener and its 1 MiB fixture.
@@ -113,6 +115,7 @@ Use these requirement IDs with `trace` in execution order.
 | IH-RECOVERY-EFFECT-1 | The worker drains jobs and the hub commits ordered effects. |
 | IH-RECOVERY-CUT-1 | The transport saves the proposed journal position and sequence numbers. |
 | IH-RECOVERY-OPEN-1 | Follow exclusive SQLite open, writer exclusion and WAL recovery. |
+| IH-RECOVERY-EDGES-1 | Check when the store may reuse a dirty page’s reverse references. |
 | IH-RECOVERY-HEAP-1 | SQLite commits the reserved token with the heap changes. |
 | IH-RECOVERY-STORAGE-1 | Check the surviving heap, token and journal when a storage operation fails. |
 | IH-RECOVERY-FOLD-1 | Follow an acknowledged checkpoint through journal trimming and SQLite close. |

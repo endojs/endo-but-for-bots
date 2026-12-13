@@ -114,15 +114,19 @@ def check():
     before = hashes()
     rust = subprocess.check_output(["cargo", "test", *cargo[2:]], cwd=ROOT, env=env, text=True)
     print(rust, flush=True)
-    exclusion = subprocess.check_output([
+    sqlite = subprocess.check_output([
         "cargo", "test", "--locked", "--release", "-p", "ironhorse-store-sqlite",
-        "--lib", "--test", "writer_exclusion", "--test", "engine_lifecycle", "--",
-        "writer", "wal_index", "second_opener", "read_only_store", "foreign",
+        "--lib", "--test", "writer_exclusion", "--test", "engine_lifecycle",
+        "--test", "query_gc",
     ], cwd=ROOT, env=env, text=True)
-    print(exclusion, flush=True)
-    verify_rust(exclusion, "an_open_store_excludes_other_writers")
-    verify_rust(exclusion, "second_opener_of_an_existing_store_fails_closed")
-    verify_rust(exclusion, "recovers_a_committed_wal_from_a_previous_shared_memory_writer")
+    print(sqlite, flush=True)
+    verify_rust(sqlite, "page_edge_changes_survive_retry_and_shrink")
+    verify_rust(sqlite, "commit_clears_pairs_when_a_page_loses_all_edges")
+    verify_rust(sqlite, "edge_pairs_agree_with_dense_reachability")
+    verify_rust(sqlite, "edge_pairs_backfill_for_a_store_that_predates_the_table")
+    verify_rust(sqlite, "an_open_store_excludes_other_writers")
+    verify_rust(sqlite, "second_opener_of_an_existing_store_fails_closed")
+    verify_rust(sqlite, "recovers_a_committed_wal_from_a_previous_shared_memory_writer")
     subprocess.run([
         sys.executable, "-B", str(NATIVE / "test_worker_io.py"), "--worker", str(binary),
     ], cwd=ROOT, env=env, check=True)
@@ -161,7 +165,7 @@ def check():
                 if source.startswith(WORKER + "/"):
                     output = rust
                 elif source.startswith("rust/endo/ironhorse-store-sqlite/"):
-                    output = exclusion
+                    output = sqlite
                 elif source == "rust/engine/ironhorse-vm/tests/harden_large_bytes.rs":
                     output = frames
                 elif source.startswith("rust/engine/ironhorse-snapshot/"):
