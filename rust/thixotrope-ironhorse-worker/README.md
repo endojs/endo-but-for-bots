@@ -24,6 +24,11 @@ The optional `heapMode` in the limits record selects the
   Under SQLite's exclusive lock the worker syncs that WAL and then its directory
   before reporting readiness.
   Failure of either sync stops startup without selecting a journal position.
+  The worker reads slot pages and chunk extents as needed through the same SQLite
+  connection used to commit changes.
+  It releases the lazy session before explicitly closing that connection.
+  The [wake checks](../engine/spec/registries/worker-wake-vectors.md) compare reads,
+  guest results, budget outcomes and durable state with standalone eager restore.
 
 The `ready` record includes `features: ["deliver-v1"]`, the restored `token` and a
 distinct reserved `nextToken`.
@@ -46,6 +51,8 @@ The next crank can reclaim those temporaries.
 The adapter uses this operation only when the ready record advertises `deliver-v1`.
 Pinned older binaries retain their original two-evaluation delivery schedule.
 
+A deferred store read failure ends the process without a reply to the failing request.
+The supervisor can retry the journaled input once storage is available.
 Deterministic VM halts produce `op: "fatal"` and exit without checkpointing the failed crank.
 A result from `eval` or `deliver` leaves the live heap speculative.
 An explicit `checkpoint` request must include the reserved token and a boolean `close`.

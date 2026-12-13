@@ -115,4 +115,8 @@ the failing worker and reopens its heap in a fresh worker with ordinary limits.
 The [test VFS](../../../thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c)
 returns a sync error or exits the test worker after a complete WAL commit frame.
 The file and directory syncs on resume have separate Rust error controls.
+The same VFS counts reads in the [worker wake comparison](test_worker_reads.py).
+The [resume checker](test_worker_resume.py) uses the regular release binary to compare
+delivery and budget outcomes across the two readers and to trigger a missing extent
+during execution.
 [Device power interruption](../../spec/holes/worker-recovery-power-loss.md) remains open.
