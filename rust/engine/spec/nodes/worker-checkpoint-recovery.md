@@ -1,0 +1,69 @@
+---
+id: worker-checkpoint-recovery
+kind: behaviour
+target: rust
+prefix: IH-RECOVERY
+depends: [native-checkpoint-primitives]
+---
+
+# Recover a worker and its journal position together
+
+## Contract
+
+A single supervised Rust worker owns a compatible SQLite heap.
+Its consumer owns a durable input journal, checkpoint metadata and an ordered hub sink.
+The worker announces the current and reserved successor tokens as lowercase hexadecimal.
+A checkpoint request names that successor and specifies whether to close the file.
+A result identifies the committed token.
+A disconnected caller must reopen to discover the outcome.
+Assume durable local transactions, a filesystem honoring sync and one fenced writer.
+This profile uses the ordinary native checkpoint API and the worker's own dispatch adapter.
+
+## Requirements
+
+- **IH-RECOVERY-BOOT-1** — Pin the executable, boot script and peer bundle before starting.
+  Fence abandoned writers before removing disposable incarnations.
+  Bootstrap once on a new private heap and reapply limits on restore.
+  Refuse a missing published file, incompatible profile or unknown committed token before
+  dispatching input.
+- **IH-RECOVERY-INPUT-1** — Durably append accepted input before dispatch.
+  Keep the absolute journal index and hub delivery watermark across truncation.
+  Restart must rediscover an unconsumed journal suffix without a new message.
+- **IH-RECOVERY-EFFECT-1** — Complete dispatch, runnable jobs and scheduled cleanup rounds
+  before taking ordered frames from the trusted bootstrap.
+  The consumer assigns stable sequence numbers and commits the hub watermark with frame
+  effects before forwarding.
+  Replay may regenerate frames but cannot apply their effects twice.
+  A failed dispatch must not checkpoint its writes.
+- **IH-RECOVERY-HEAP-1** — On initial publication, close the SQLite database, sync the file,
+  rename it into its stable directory and sync the directory before publishing the reference.
+  Thereafter explicitly commit dirty heap rows and the reserved token in one transaction.
+  Later cadence checkpoints keep the worker alive.
+  Neither wake nor checkpoint copies or hashes the whole database on this path.
+  Disconnect and ordinary shutdown discard speculative changes.
+- **IH-RECOVERY-CUT-1** — Before an in-place commit, durably retain both the last published
+  record and the proposed token, reference, delivered input cut, outbound sequence base and
+  hub delivery watermark.
+  Require all output callbacks covered by that cut to have succeeded.
+  On a matching reply publish the proposed record before pruning any journal entries.
+  Failed preparation must not request a commit.
+- **IH-RECOVERY-REPLAY-1** — After any uncertain outcome, wait for writer exit, reopen with
+  WAL recovery and match the manifest token before replay.
+  The previous token cancels the intent and the reserved token promotes it.
+  Reject any other token.
+  Repeated interruption of recovery must preserve the same selection, including a snapshot
+  at cut zero and a retained journal prefix after publication.
+  Never reclaim a database while its published reference is needed.
+
+## Vectors
+
+See the [consumer recovery protocol](../../../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md)
+and the [source and test recipe](../../targets/native/recipes/worker-recovery.json).
+
+## Decisions
+
+See the [worker publication decision](../decisions/worker-publication.md).
+
+## Open questions
+
+The [fault coverage gap](../holes/worker-recovery-power-loss.md) tracks untested failures.

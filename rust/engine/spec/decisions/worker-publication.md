@@ -1,0 +1,35 @@
+---
+id: worker-publication
+kind: decision
+status: decided
+affects: [IH-RECOVERY-BOOT-1, IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1]
+sources: [ironhorse-baseline]
+---
+
+# The committed heap token selects the consumer's recovery record
+
+## Decision
+
+Keep the current journal and hub protocol outside the VM.
+The live worker reserves one random store token without exposing it to guest code.
+A durable intent makes both possible recovery records available before SQLite selects one.
+The commit includes allocator and collection changes and the complete manifest.
+A reply, file timestamp or bare epoch cannot decide which record survived.
+A consumer can defer checkpoints across deliveries because it retains durable inputs and
+uses deterministic replay with the hub's durable duplicate suppression.
+This is a checkpoint optimization for that consumer.
+It does not provide a general per-turn durable outbox or an atomic cross-store commit.
+
+## Alternatives
+
+Immutable full copies preserve the old record but charge for unchanged bytes.
+Writing the same file without a durable intent risks replaying an already absorbed input.
+A transport with different output guarantees may need a durable private batch and its own
+publication and acknowledgment protocol.
+
+## Verification boundary
+
+The [effect replay gap](../holes/worker-effect-replay.md) tracks the consumer's obligation
+to reproduce a previously committed batch across restart.
+The [storage fault gap](../holes/worker-recovery-power-loss.md) tracks the assumptions
+behind the SQLite and metadata commits.
