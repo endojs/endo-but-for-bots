@@ -9,8 +9,9 @@ useful vat pay for the state it adds.
 Its identity and host routing records still cost space.
 Start by testing whether the daemon can recognize and discard a reproducible initialization.
 A shared pre-init heap could then reduce the work of waking that vat.
-The revocable forwarder needs a separate experiment because its capabilities and revocation
-state must survive.
+An offline experiment reconstructed the revocable forwarder's closed SQLite file and reopened
+one reconstructed revoked checkpoint after orderly daemon shutdown.
+[Offline delta measurements](vat-delta.md)
 
 ## Where the bytes go
 
@@ -82,9 +83,15 @@ The hub retained the routing and publication records.
    revoker identities, closure flag, peer tables and any outstanding promise state.
    Test storing changes and removals relative to the pinned base, including allocator geometry
    and free-list order, versioned sections, metering and reference indexes.
-   Compare complete keyed rows, smaller blocks and encoded differences using the same vat ID.
-   Using another initialized vat as a base already changed 435–437 physical SQLite pages across
-   five IDs and 943 pages for a held-out pair, before any application state.
+   With a captured same-vat base, XZ-compressed 512 B block deltas needed 548,318–550,598 B
+   for install and 552,978–555,386 B for the revoked state.
+   Keeping the compressed base privately alongside its delta cost more than a standalone
+   compressed checkpoint.
+   Using one independently initialized vat as a shared reference for both runs needed
+   870,210–871,702 B for install and 873,938–874,478 B for the revoked state, plus one
+   3,846,774 B shared reference.
+   Recreating the exact same-vat base from its init inputs remains unmeasured.
+   [Offline delta measurements](vat-delta.md#one-reference-across-both-runs)
    Price the index, checksums and private publication record in each candidate.
    Keeping the journal and replaying a short prefix offers another baseline at the cost of
    re-executing guest code and reproducing effects on each wake.
@@ -117,8 +124,8 @@ Storage sharing alone establishes no reduction in the memory of an awake worker.
 Use the same first input in each run and compare meter, guest result and ordered frame bytes,
 source identity and sequence numbers *before* hub duplicate suppression.
 Reject a seed or recipe that fails those checks or leaks state between vats.
-For the delta experiment, encode the actual patch, reconstruct a complete independent store,
-then forward, reject an out-of-range call, revoke, sleep and restart.
+In a follow-up, reconstruct and reopen the installed checkpoint before forwarding the first
+call, then reject an out-of-range call, revoke, sleep and restart.
 The revoked client must still reject and the provider's call count must remain one.
 
 Exercise the transition from recipe to private heap and subsequent delta publication under the
