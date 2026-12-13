@@ -32,9 +32,12 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
 - [x] Check repeated wake and sleep without deliveries at 16 and 100 MiB.
   Trace the [worker frame checks](spec/nodes/worker-checkpoint-recovery.md#inbound-frame-hardening)
   through the SES bundle separately from the native VM hardening pilot.
-- [ ] Exercise [storage faults](spec/holes/worker-recovery-power-loss.md) and
-  [multi-frame replay](spec/holes/worker-effect-replay.md) before claiming end-to-end
-  recovery qualification.
+- [x] Compare [multi-frame replay](spec/holes/worker-effect-replay.md) before hub
+  duplicate suppression and check the destination journal across repeated restarts.
+- [x] Exercise ten host file errors, a refused WAL write and reconstructed SQLite
+  images in the [storage fault vectors](spec/registries/worker-storage-fault-vectors.md).
+- [ ] Check [storage recovery](spec/holes/worker-recovery-power-loss.md) across
+  SQLite sync and fold errors and qualify power interruption separately.
 
 The December 13 tower report motivates whole-heap copy removal (item 1) and reducing
 boot and wake work (part of item 6).
@@ -108,9 +111,10 @@ Power-loss injection and the separate M4 goal of reading only demanded objects r
 
 ## Next change
 
-Run the [multi-frame replay vectors](spec/registries/worker-effect-replay-vectors.md)
-to compare output before hub deduplication across interrupted recovery.
-Qualify the primitive execution and checkpoint vectors against the pinned native release.
+On the checkpoint branch, exercise a failed SQLite sync after the commit frame write.
+Check which heap survives, match it to the journal position and verify that the failed
+attempt never prunes the journal.
+Keep primitive qualification and M4 on the other roadmap branches.
 M4 separately tracks selective access to persisted Maps.
 The [language baseline](targets/native/evidence/README.md#review-of-lost-passes) tracks the
 upstream global Proxy setter failure.
