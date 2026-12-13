@@ -105,6 +105,31 @@ Require exactly one matched injection and a trace with offset, length, file role
 operation ordering and returned errno.
 An untriggered fault fails the test.
 
+### Returning a sync error through SQLite
+
+Use a separate test executable built from the same Rust worker source and bundled
+SQLite with a test-only wrapper around the SQLite virtual filesystem (VFS).
+Keep the ordinary release worker unchanged.
+Delegate file operations to the native VFS except for one selected sync on the exact
+heap or its WAL.
+Arm the test when the transport sends the checkpoint, after opening the heap.
+Record the file role, operation order, write offsets and lengths, commit frame marker,
+whether the test is armed and SQLite result code.
+Reject a trace unless the target sync returns `SQLITE_IOERR_FSYNC` exactly once.
+This is a VFS return value and makes no claim about a kernel error or lost writes.
+
+- For an in-place checkpoint, require a completed write of the commit frame before
+  the failed WAL sync.
+  The journal must still contain inputs two and three and metadata must retain
+  both the published predecessor and proposed successor.
+  Recover according to the actual ready token, check the matching guest state and
+  output sequences, then repeat recovery with no new input.
+- For the first checkpoint, require a successful WAL sync after the commit frame
+  and a main file write before the failed main file sync.
+  The host must receive no successful checkpoint reply and perform no publication.
+  Start again from the retained input, checkpoint successfully and verify direct
+  resume on a third start.
+
 ## Losing writes in a deterministic crash image
 
 Use the same production worker and real filesystem for recovery.

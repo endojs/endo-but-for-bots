@@ -73,6 +73,8 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
 - **IH-RECOVERY-STORAGE-1** — Stop publication on a failed write, rename or sync.
   No failed preparation may request an in-place heap commit.
   No failed promotion may trim the journal.
+  A failed WAL sync must leave the intent and untrimmed journal available for recovery.
+  A failed fold of the first checkpoint must leave the private heap unpublished.
   A failed trim must preserve the absolute positions of every unconsumed input.
   On reopen, an incomplete final WAL transaction leaves its predecessor visible.
   A complete durable transaction must survive a partial fold into the main file.
