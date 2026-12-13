@@ -150,6 +150,8 @@ A failed durability operation cannot authorize a subsequent publication step.
 If a rename or database commit could have happened, recover from the complete record
 visible on reopen and the heap token before allowing replay.
 Check host errors separately from recovery of controlled SQLite images.
+Run the [virtual interruption vectors](../registries/worker-virtual-power-vectors.md)
+to check the same records after losing the entire guest page cache.
 
 ### Choosing the journal position
 

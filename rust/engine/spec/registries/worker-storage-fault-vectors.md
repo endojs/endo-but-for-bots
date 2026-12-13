@@ -203,3 +203,7 @@ Record the filesystem, mount options, block device, cache and flush configuratio
 exact cut point and resulting record.
 A VM run covers that virtual storage stack and its flush model.
 A physical power cut is a separate run on the tested device and filesystem.
+
+The [virtual power vectors](worker-virtual-power-vectors.md) cover checkpoint
+selection, a promotion rename and the destination journal on a fresh guest.
+Track the remaining cuts in the [storage gap](../holes/worker-recovery-power-loss.md).

@@ -62,8 +62,13 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   A full unsynced line survived process death.
   The queued frame matched its bytes and destination sequence.
   Two interrupted restarts followed by a successful one delivered each marker once.
-- [ ] Qualify [power interruption](spec/holes/worker-recovery-power-loss.md) on a
-  named storage stack separately from process death and returned I/O errors.
+- [x] Interrupt a [Linux VM](targets/native/virtual-power.md) at checkpoint and journal
+  boundaries, including a second stop during recovery.
+  The unsynced promotion rename and destination line disappeared on remount.
+  The committed increment and all three ordered markers survived without duplication.
+- [ ] Extend the [storage checks](spec/holes/worker-recovery-power-loss.md) to cuts
+  during SQLite WAL sync, checkpoint folding and initial heap publication.
+  Qualify physical power loss separately on the target storage stack.
 
 The December 13 tower report motivates whole-heap copy removal (item 1) and reducing
 boot and wake work (part of item 6).
@@ -137,9 +142,9 @@ Power-loss injection and the separate M4 goal of reading only demanded objects r
 
 ## Next change
 
-On the checkpoint branch, qualify the remaining
-[storage interruption vectors](spec/registries/worker-storage-fault-vectors.md#device-power-interruption)
-on a disposable volume with an independent controller.
+On the checkpoint branch, extend the
+[VM controller](targets/native/virtual-power.md) to interrupt the worker inside
+SQLite and the consumer during first publication.
 Keep returned errors, process death and device power interruption distinct in reports.
 For performance, compare production write rates before and after the checkpoint change
 on the same workload, separating idle writes from wake activity.

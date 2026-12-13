@@ -5,9 +5,10 @@ import { E } from '@endo/eventual-send';
 import { decodeHex } from '@endo/hex';
 import { makeTcpNetLayer } from '@endo/ocapn/netlayer/tcp-testing';
 import { syrupCodec } from '@endo/ocapn/syrup';
-import { appendFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -16,9 +17,10 @@ import {
 } from '../../src/ironhorse/demo-counter-vats.js';
 import { makeIronhorseEngine } from '../../src/ironhorse/ironhorse-engine.js';
 import { readIronhorseLimits } from '../../src/ironhorse/ironhorse-limits.js';
+import { makeNodePowers } from '../../src/platform/node/powers.js';
+import { makeSyncFilePowers } from '../../src/platform/node/sync-files.js';
 import { makeFsStore } from '../../src/store/store-fs.js';
 
-import { makeNodePowers } from '../../src/platform/node/powers.js';
 import { readDelivery, readMarker } from './effect-replay.js';
 import { makeThixotropeDaemon } from './observed-daemon.mjs';
 
@@ -46,7 +48,7 @@ let batchLastSequence;
 /** @param {Record<string, unknown>} event */
 const observe = event => {
   if (observationPath !== undefined) {
-    appendFileSync(observationPath, `${JSON.stringify(event)}\n`);
+    fs.appendFileSync(observationPath, `${JSON.stringify(event)}\n`);
   }
 };
 /** @param {string} b64 */
@@ -63,11 +65,47 @@ const boundary = phase => {
   process.kill(process.pid, 'SIGSTOP');
 };
 const appendFailure = Error('injected destination journal append failure');
+/** @type {string | undefined} */
+let promotionPath;
+/** @type {number | undefined} */
+let recorderJournalFd;
+const syncFiles = makeSyncFilePowers({
+  fs: {
+    ...fs,
+    renameSync: (source, destination) => {
+      fs.renameSync(source, destination);
+      if (destination === promotionPath) boundary('promotion-rename');
+    },
+    openSync: (path, flags, mode) => {
+      const fd = fs.openSync(path, flags, mode);
+      if (
+        armed === 'effect-recovery-sync' &&
+        recorderId !== undefined &&
+        flags === 'r' &&
+        path === join(statePath, 'workers', recorderId, 'journal.jsonl')
+      ) {
+        recorderJournalFd = fd;
+      }
+      return fd;
+    },
+    closeSync: fd => {
+      if (fd === recorderJournalFd) recorderJournalFd = undefined;
+      fs.closeSync(fd);
+    },
+    fsyncSync: fd => {
+      fs.fsyncSync(fd);
+      if (fd === recorderJournalFd) boundary('effect-recovery-sync');
+    },
+  },
+  dirname,
+  randomUUID,
+  getUserId: () => process.getuid?.(),
+});
 const rawStore = makeFsStore(
   {
     ...nodePowers,
     syncFiles: {
-      ...nodePowers.syncFiles,
+      ...syncFiles,
       appendTextDurable: (path, text) => {
         if (
           armed === 'failed-destination-append' &&
@@ -78,10 +116,10 @@ const rawStore = makeFsStore(
           if (daemon.getWorker(recorderId).isAwake())
             throw Error('recorder was awake at first live append');
           // Leave the full line visible before the journal can sync it.
-          appendFileSync(path, text);
+          fs.appendFileSync(path, text);
           throw appendFailure;
         }
-        nodePowers.syncFiles.appendTextDurable(path, text);
+        syncFiles.appendTextDurable(path, text);
       },
     },
   },
@@ -151,6 +189,26 @@ const store = harden({
         if (meta.pendingSnapshot && armed === 'fail-intent-write') {
           armed = undefined;
           throw Error('injected checkpoint intent write failure');
+        }
+        const { pendingSnapshot: intent } = previous;
+        const { snapshot } = meta;
+        if (
+          armed === 'promotion-rename' &&
+          intent !== undefined &&
+          meta.pendingSnapshot === undefined &&
+          snapshot?.ref === intent.ref &&
+          snapshot.token === intent.token &&
+          snapshot.cut === intent.cut &&
+          meta.outboundBase === intent.outboundBase &&
+          meta.hubDelivery === intent.hubDelivery
+        ) {
+          promotionPath = join(statePath, 'workers', ownerId, 'meta.json');
+          try {
+            s.setMeta(meta);
+          } finally {
+            promotionPath = undefined;
+          }
+          return;
         }
         s.setMeta(meta);
         if (meta.pendingSnapshot && !previous.pendingSnapshot) {
@@ -392,7 +450,11 @@ try {
       daemon = await start();
     }
   }
-  if (startupPhase === 'before-replay-sink' && armed !== undefined) {
+  if (
+    (startupPhase === 'before-replay-sink' ||
+      startupPhase === 'effect-recovery-sync') &&
+    armed !== undefined
+  ) {
     throw Error(`boundary not reached: ${startupPhase}`);
   }
   process.send?.({ event: 'ready' });
@@ -413,6 +475,7 @@ process.on('message', async message => {
       const caller = await daemon.lookup(config.publication);
       if (
         phase === 'snapshot' ||
+        phase === 'promotion-rename' ||
         phase === 'checkpoint-intent' ||
         phase === 'checkpoint-commit' ||
         phase === 'fail-intent-write'

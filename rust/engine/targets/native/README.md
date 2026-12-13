@@ -119,4 +119,7 @@ The same VFS counts reads in the [worker wake comparison](test_worker_reads.py).
 The [resume checker](test_worker_resume.py) uses the regular release binary to compare
 delivery and budget outcomes across the two readers and to trigger a missing extent
 during execution.
-[Device power interruption](../../spec/holes/worker-recovery-power-loss.md) remains open.
+Run the [virtual interruption test](virtual-power.md) separately to discard the
+guest kernel's page cache and remount the same disk.
+The [remaining checks](../../spec/holes/worker-recovery-power-loss.md) include
+interruptions inside SQLite and physical power loss.

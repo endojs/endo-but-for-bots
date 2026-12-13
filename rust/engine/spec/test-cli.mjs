@@ -85,6 +85,16 @@ test('retained recovery impact ties the requirement to production sources and ch
   deepEqual(trace.tests, unit.tests);
 });
 
+test('interruption evidence is separate from the ordinary worker check', () => {
+  const id = 'IH-RECOVERY-REPLAY-1';
+  const result = run('trace', id);
+  equal(result.status, 0, result.stderr);
+  match(result.stdout, /separate VM interruption test: .*virtual-power\.md/);
+  const reverse = run('trace', 'rust/engine/targets/native/virtual_power.py');
+  equal(reverse.status, 0, reverse.stderr);
+  ok(reverse.stdout.includes(id));
+});
+
 test('recovery impact connects each failure mode to the code and its witnesses', () => {
   const fixture = 'packages/thixotrope/test/ironhorse/';
   const host = 'packages/thixotrope/src/';
@@ -100,7 +110,8 @@ test('recovery impact connects each failure mode to the code and its witnesses',
     [
       'IH-RECOVERY-EFFECT-1',
       [worker, host + 'core/daemon.js', host + 'net/hub.js', host + 'core/durable-worker-transport.js'],
-      [fixture + 'observed-hub.mjs', fixture + 'reliability.js'],
+      [fixture + 'observed-hub.mjs', fixture + 'reliability.js', fixture + 'virtual-power.mjs',
+        'rust/engine/targets/native/virtual_power.py', 'rust/engine/targets/native/power_oracle.py'],
     ],
     [
       'IH-RECOVERY-STORAGE-1',
