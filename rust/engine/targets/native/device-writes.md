@@ -803,10 +803,10 @@ The next boot returned one again without replay.
 The saved delayed observations support offline replay of the guest checks.
 The immediate report records the checks performed during the run.
 
-These results cover returned errors and process exits during mode changes,
-plus whole-guest interruption after rename.
-They leave device loss during the journal transitions and measurements on
-the target storage open.
+A [separate guest run](virtual-power.md#private-journal-transitions) interrupted
+both journal transitions before and after SQLite synced the new header.
+All four cases replayed six inputs and then resumed without replay.
+Physical power loss and measurements on the target storage remain open.
 
 ### Unused publication names
 

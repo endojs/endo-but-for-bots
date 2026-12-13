@@ -196,8 +196,11 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   across the experimental worker and consumer.
   Both guest rename outcomes replayed six inputs on first recovery and none
   on the following restart.
-- [ ] Before adopting an alternative journal mode, interrupt guest storage
-  during both mode changes and compare first sleep on the target storage.
+- [x] Interrupt the [guest during both journal transitions](targets/native/virtual-power.md#private-journal-transitions).
+  All four cuts around SQLite header sync retained the full journal.
+  Every recovery replayed six inputs into a fresh heap and the next restart replayed none.
+- [ ] Compare first sleep latency and volume writes on the target storage
+  before adopting an alternative journal mode.
 - [ ] Compare target-service writes during confirmed quiet intervals and during
   sleep with a final snapshot, using the same devices and daemon generation.
   Identify which files account for the writes before changing storage policy.
@@ -289,9 +292,9 @@ The [private checkpoint experiment](targets/native/device-writes.md#first-public
 reduced writes in a guest but added syncs and did not improve aggregate snapshot time.
 The process interruption and refusal tests passed, including the consumer's
 journal, replay and ordered effects.
-Test guest interruption during the journal transitions before considering adoption.
-Keep the production rate and storage qualification open until measured on the target
-system.
+The guest interruption checks now cover both journal changes.
+Measure the production write rate and first sleep cost on the target storage before
+considering adoption.
 Keep primitive qualification and selective access to persisted Maps on the other
 roadmap branches.
 The [language baseline](targets/native/evidence/README.md#review-of-lost-passes) tracks the

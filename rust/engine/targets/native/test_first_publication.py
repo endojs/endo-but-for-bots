@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from measure_first_publication import SIZE, compare_probes, count_io, publish_closed
-from power_oracle import verify_writeback
+from power_oracle import PUBLICATION_CUTS, verify_publication_power, verify_writeback
 from publication_recovery import HOST_CASES, WORKER_CASES
 from service_files import measure_files, verify_files
 
@@ -144,3 +144,27 @@ class FirstPublicationTest(unittest.TestCase):
             self.assertNotEqual(first["checkpoint"]["ref"], first["orphan_ref"])
             self.assertEqual(first["replayed_inputs"], [6, 0])
             self.assertEqual(first["recovered_counts"], [1, 1])
+
+    def test_journal_transition_interruptions(self):
+        data = json.loads((NATIVE / "evidence/virtual-power-publication.json").read_text())
+        self.assertEqual(data["suite"], "publication")
+        self.assertNotIn("invalid", data)
+        self.assertIn("guest flushes enabled", data["machine"])
+        self.assertIn("/dev/vda /state ext4 rw", data["stack"])
+        self.assertTrue(data["stack"].endswith("data=ordered 0 0 write back"))
+        self.assertEqual(data["boots"], [
+            {"action": "first-seed", "termination": "unmounted"},
+            *[{"action": action, "termination": "unmounted" if action == "read" else "SIGKILL"}
+              for phase in PUBLICATION_CUTS for action in (phase, "read", "read")],
+        ])
+        for pin, file in (("probe", "publication-power.c"), ("candidate", "first-publication.patch"),
+                          ("stages", "publication-cuts.patch")):
+            self.assertEqual(data["sha256"][pin],
+                             sha256((NATIVE / "experiments" / file).read_bytes()).hexdigest())
+        checks = verify_publication_power(data["observations"])
+        self.assertEqual(checks, data["checks"])
+        self.assertEqual(len({row["unpruned_journal_sha256"] for row in checks.values()}), 1)
+        self.assertEqual(len({row["checkpoint"]["token"] for row in checks.values()}), 4)
+        for row in checks.values():
+            self.assertEqual(row["replayed_inputs"], [6, 0])
+            self.assertEqual(row["recovered_counts"], [1, 1])

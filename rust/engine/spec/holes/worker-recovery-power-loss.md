@@ -46,7 +46,11 @@ The [private publication experiment](../../targets/native/device-writes.md#recov
 checks process exits, a refused close and I/O errors on the candidate's journal
 transitions and publication path.
 The guest suite exercised both survival and loss of an unpublished rename.
-It did not interrupt guest storage inside the mode transitions themselves.
+The [journal transition suite](../../targets/native/virtual-power.md#private-journal-transitions)
+also interrupted the guest on both sides of the main file sync during each
+mode change.
+Recovery replayed every retained input from an unpublished state, independently
+of which private database pages survived.
 
 The [two-vat daemon](worker-effect-replay.md) retained a complete unsynced line
 after process death.

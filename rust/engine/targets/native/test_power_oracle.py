@@ -7,6 +7,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 from power_oracle import (
+    PUBLICATION_CUTS,
+    verify_publication_power,
     verify_checkpoint,
     verify_effects,
     verify_flushes,
@@ -177,6 +179,81 @@ def initial_records(phase, survived=False):
         action(before=cut, ready={**cut, "replayedInputs": cut["journalEnd"]}, done=done),
         action(before=done, ready={**done, "replayedInputs": 0}, done=repeat_done),
     )
+
+
+def publication_records():
+    trials = {}
+    for phase in PUBLICATION_CUTS:
+        _, seed, interrupted, recovered, repeated = initial_records("first-fold")
+        mode = phase.split("-")[1]
+        version = {"delete": 1, "wal": 2}[mode]
+        common = {"role": "main", "armed": True, "rc": 0, "stage": f"before-{mode}"}
+        rows = [{**common, "op": "write", "offset": 0, "length": 4096,
+                 "writeVersion": version, "readVersion": version}]
+        if "-after-" in phase:
+            rows.append({**common, "op": "sync", "syncFlags": 2})
+        rows.append({**common, "op": "cut", "boundary": phase, "pid": 31, "syncFlags": 2})
+        interrupted["cut"].update(phase=phase, sqliteTrace=rows)
+        trials[phase] = dict(seed=seed, interrupted=interrupted, recovered=recovered, repeated=repeated)
+    return trials
+
+
+class PublicationPowerTest(unittest.TestCase):
+    def test_four_recoveries(self):
+        records = publication_records()
+        results = verify_publication_power(records)
+        self.assertEqual(results.keys(), records.keys())
+        for phase, result in results.items():
+            self.assertEqual(result["sqlite_trace"], records[phase]["interrupted"]["cut"]["sqliteTrace"])
+            self.assertEqual(result["replayed_inputs"], [5, 0])
+
+    def test_require_all_cuts_and_same_seed(self):
+        records = publication_records()
+        records[PUBLICATION_CUTS[-1]]["seed"]["done"]["count"] = "00"
+        with self.assertRaisesRegex(ValueError, "share one unpublished seed"):
+            verify_publication_power(records)
+        del records[PUBLICATION_CUTS[-1]]
+        with self.assertRaisesRegex(ValueError, "all four"):
+            verify_publication_power(records)
+
+    def test_exact_sqlite_operations(self):
+        for phase in PUBLICATION_CUTS:
+            for index, field, value in (
+                (0, "stage", "after-delete"), (0, "readVersion", False),
+                (0, "offset", False), (0, "length", 2048), (0, "armed", 1),
+                (0, "role", "wal"), (0, "rc", 10), (0, "extra", 0),
+                (-1, "boundary", "first-fold"), (-1, "pid", True), (-1, "syncFlags", 0),
+            ):
+                with self.subTest(phase=phase, index=index, field=field):
+                    records = publication_records()
+                    records[phase]["interrupted"]["cut"]["sqliteTrace"][index][field] = value
+                    with self.assertRaisesRegex(ValueError, "publication"):
+                        verify_publication_power(records)
+            records = publication_records()
+            rows = records[phase]["interrupted"]["cut"]["sqliteTrace"]
+            if "-after-" in phase:
+                rows[1]["syncFlags"] = 3
+                with self.assertRaisesRegex(ValueError, "SQLite witness"):
+                    verify_publication_power(records)
+                del rows[1]
+            else:
+                rows.insert(1, dict(rows[0], op="sync"))
+            with self.assertRaisesRegex(ValueError, "trace length"):
+                verify_publication_power(records)
+
+    def test_retention_fresh_heap_and_replay(self):
+        phase = PUBLICATION_CUTS[0]
+        for boot, event_name, key, value in (
+            ("interrupted", "cut", "journalBase", 1), ("recovered", "before", "journal", digest("other")),
+            ("interrupted", "cut", "heapRefs", [digest(SUCCESSOR)]),
+            ("recovered", "done", "ownerStart", {"ref": None, "token": SUCCESSOR}),
+            ("recovered", "ready", "replayedInputs", 4), ("repeated", "ready", "replayedInputs", 1),
+        ):
+            with self.subTest(boot=boot, event=event_name, key=key):
+                records = publication_records()
+                records[phase][boot][event_name][key] = value
+                with self.assertRaises(ValueError):
+                    verify_publication_power(records)
 
 
 def published_fold_records():

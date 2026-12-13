@@ -94,6 +94,77 @@ Compare the decisions, sequences and counts across runs.
 The controller copies closed seed disks to isolate cases.
 Those test setup copies are outside the measured worker path.
 
+## Private journal transitions
+
+The [four interruption cases](../../spec/registries/worker-virtual-power-vectors.md#interrupt-the-private-heaps-journal-changes)
+exercise the [private publication experiment](device-writes.md#first-publication-with-the-release-worker).
+Production continues to use WAL throughout.
+Build a separate ARM64 Linux executable in a temporary directory using the
+cross toolchain above.
+Set `CC_ARM64` to the path of its C compiler or compiler wrapper and
+`SQLITE_INCLUDE` to the bundled SQLite header directory.
+Apply the candidate and the stage hooks only.
+All reservations here use the worker's ordinary token source.
+
+```sh
+set -eu
+d=$(mktemp -d)
+e="$PWD/rust/engine/targets/native/experiments"
+w=thixotrope-ironhorse-worker
+target=aarch64-unknown-linux-musl
+git archive HEAD Cargo.toml Cargo.lock rust-toolchain.toml rust | tar -xf - -C "$d"
+"$CC_ARM64" -std=c11 -O2 -Wall -Wextra -Werror -I "$SQLITE_INCLUDE" \
+  -c "$e/publication-power.c" -o "$d/probe.o"
+(
+  cd "$d"
+  git apply "$e/first-publication.patch"
+  git apply "$e/publication-cuts.patch"
+  cargo rustc --locked --release --target "$target" --target-dir "$d/target" \
+    -p "$w" --bin "$w" -- -C "link-arg=$d/probe.o"
+)
+PATH="$(brew --prefix e2fsprogs)/sbin:$PATH" \
+  python3 -B rust/engine/targets/native/virtual_power.py --suite publication --accel hvf \
+  --kernel /Applications/Docker.app/Contents/Resources/linuxkit/kernel \
+  --rootfs "$HOME/ironhorse-guest/rootfs" \
+  --worker "$d/target/$target/release/$w" > "$d/publication.json"
+```
+
+The [probe](experiments/publication-power.c) checks the SQLite header on the
+main file selected for the first closing checkpoint.
+It waits for a successful write of the new mode's version bytes during the
+matching stage.
+In particular, the seed WAL fold can write page one with the **old** versions.
+That write cannot trigger the DELETE interruption.
+For the post-sync cuts the probe must also observe a successful main file sync.
+The worker stops inside the VFS method before SQLite can continue.
+The daemon checks the PID, boundary and stopped process state.
+The host then terminates the guest.
+
+The [recorded run](evidence/virtual-power-publication.json) used 13 boots.
+One prepared the closed seed and each copy used three boots for interruption,
+recovery and another ordinary restart.
+
+| Header change | Interruption | Replayed on recovery | Replayed on restart | Counts on both reads |
+| --- | --- | ---: | ---: | --- |
+| WAL to DELETE | Before sync | 6 | 0 | 1, 1 |
+| WAL to DELETE | After sync | 6 | 0 | 1, 1 |
+| DELETE to WAL | Before sync | 6 | 0 | 1, 1 |
+| DELETE to WAL | After sync | 6 | 0 | 1, 1 |
+
+All four interruptions left the same complete journal digest, with no
+published heap or pending snapshot for the owner.
+The [checker](power_oracle.py) compares that journal at remount and startup
+and verifies publication of a fresh heap followed by direct resume.
+The consumer therefore had enough input to repeat the work in every case.
+The test does not determine which private pages survived or establish the
+behavior of physical storage on power loss.
+
+Recheck the saved guest records without building the worker or running QEMU.
+
+```sh
+python3 -B -m unittest discover -s rust/engine/targets/native -p test_first_publication.py
+```
+
 ## Background writeback
 
 Run the ordinary release command again with `--suite writeback`.
