@@ -288,13 +288,64 @@ service's I/O accounting in sequence.
 It did not record a device identifier, a daemon generation or a writeback barrier.
 The counts cannot attribute the 41,041,920 bytes to snapshots or exclude earlier
 work reaching disk later.
-Among the first thirteen observations through 09:36 UTC, no adjacent pair on the
-same revision had zero starts, deliveries and snapshots.
-One pair spans a revision change and counter resets.
-The final three intervals on revision `3e4e3c07a1` each span about 30 minutes.
-The sampled counter rose by 13,051,019,264, 11,417,235,456 and 22,997,835,776 bytes.
-Each interval included over 11,000 deliveries and at least 130 snapshots.
-There is no measured steady idle write rate in those samples.
+
+### Session heap sizes and starts across repeated samples
+
+The first 17 local samples on December 13 span 04:05:25 through 11:36:38 UTC.
+The sampling script reads the length of each published main file and the
+daemon's cumulative counters.
+It omits per-worker elapsed times and a stable process generation.
+The following describes the workload and cannot measure the effect of this branch.
+
+Of 56 distinct session workers, 41 were present in every sample.
+The median persisted length for those 41 was 38.94 MiB at both endpoints.
+Thirty-seven never changed length in the samples.
+The other four grew by a combined 2,166,784 bytes.
+The largest observed file in the group was 89.18 MiB.
+
+For wake counts, match full worker identities between adjacent samples and
+exclude the two pairs where the revision changed and counters reset.
+That leaves 14 pairs for each of the 41 workers.
+In 27 of these 574 comparisons the worker's wake count increased.
+In all 27 its crank count and absolute journal length also increased.
+In 13 of the 27, the main file length stayed the same.
+
+| Published size at start, MiB | Published size at end, MiB | Wake attempts across retained intervals |
+| ---: | ---: | ---: |
+| 38.09 | 38.23 | 18 |
+| 42.75 | 42.92 | 13 |
+| 43.35 | 44.61 | 40 |
+| 67.95 | 68.45 | 163 |
+
+The last row accounted for 163 of 234 observed wakes in this group.
+It would be easy to miss that workload by testing only the median file or the
+largest file.
+Use both worker counts and attempt counts when choosing a workload.
+Retain the [16 and 100 MiB controls](#exploratory-results-on-december-13)
+and include repeated wakes near 68 MiB when testing representative session state.
+A synthetic byte array of the same size need not have the same cost as a
+session with many small objects and a large program.
+
+The daemon totals include other worker classes, arrivals and departures.
+Compute the mean for each operation by dividing its elapsed-time delta by its
+attempt-count delta over one span with an unchanged recorded revision.
+
+| Revision prefix | Start attempts | Mean start, ms | Snapshot attempts | Mean snapshot, ms |
+| --- | ---: | ---: | ---: | ---: |
+| `14519bb7cd` | 296 | 483.78 | 294 | 649.10 |
+| `3e4e3c07a1` | 890 | 466.94 | 1,087 | 685.51 |
+| `62ca9d5339` | 46 | 384.11 | 52 | 642.75 |
+
+These are different workloads.
+The middle span had 51,984 delivery attempts and the last one had 1,044.
+Three consecutive intervals ending at 09:36 UTC on the middle revision each
+included over 11,000 deliveries and at least 130 snapshots.
+The sampled write counter rose by 13,051,019,264, 11,417,235,456 and
+22,997,835,776 bytes over those intervals.
+There was no adjacent same-revision pair without engine activity.
+The data cannot attribute an elapsed time to a particular worker, identify a
+quiet write rate or distinguish copied bytes from changed pages.
+An unchanged revision alone cannot establish the same daemon generation.
 
 ### Passive comparison on the target service
 
