@@ -493,7 +493,11 @@ pub fn image_to_interp(
 ) -> Result<Interp, crate::format::SnapshotError> {
     let image = snapshot.into_image();
     let meter = image.meter.to_state();
-    let (slots, chunks) = image.try_to_arenas()?;
+    // req: IH-NATIVE-CHECKPOINT-1
+    let slots =
+        ironhorse_vm::SlotArena::try_from_image(image.slots, image.slot_free, image.slot_live)
+            .map_err(|_| SnapshotError::Corrupt("invalid slot arena image"))?;
+    let chunks = ironhorse_vm::ChunkArena::from_image(image.chunks);
     let mut interp = Interp::begin_restore();
     interp
         .restore_snapshot_state(slots, chunks, image.stack, image.names, meter)
@@ -1815,6 +1819,28 @@ mod tests {
 
     fn sig() -> Signature {
         Signature::new("ironhorse-worker-v1")
+    }
+
+    // req: IH-NATIVE-CHECKPOINT-1
+    #[test]
+    fn eager_restore_reuses_the_owned_chunk_allocation() {
+        let image = Interp::new().snapshot_image_for_testing(&sig()).unwrap();
+        assert!(!image.chunks.is_empty());
+        let image_bytes = image.chunks.as_ptr();
+        let restored = image_to_interp(ValidatedSnapshot::from_validated_image(image)).unwrap();
+        assert_eq!(restored.chunks().raw_bytes().as_ptr(), image_bytes);
+    }
+
+    // req: IH-NATIVE-CHECKPOINT-1
+    #[test]
+    fn eager_restore_rejects_an_invalid_free_entry() {
+        let mut image = Interp::new().snapshot_image_for_testing(&sig()).unwrap();
+        image.slot_free.push(u32::MAX);
+        image.slot_live -= 1;
+        assert_eq!(
+            image_to_interp(ValidatedSnapshot::from_validated_image(image)).err(),
+            Some(SnapshotError::Corrupt("invalid slot arena image"))
+        );
     }
 
     // Exercise the structured restore boundary directly: these corrupt rows

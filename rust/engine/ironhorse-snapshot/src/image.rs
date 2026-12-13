@@ -814,9 +814,7 @@ impl MachineImage {
 
     /// [`Self::to_arenas`], refusing an out-of-range or duplicate free
     /// entry, or a live count the free list does not account for, instead
-    /// of panicking. The store's eager resume restores through here from
-    /// a free list no validator has checked (the store-seam design's trust
-    /// model), so a bad one must come back as an error.
+    /// of panicking. Copies the arena data so callers can keep the image.
     pub fn try_to_arenas(&self) -> Result<(SlotArena, ChunkArena), SnapshotError> {
         let slots =
             SlotArena::try_from_image(self.slots.clone(), self.slot_free.clone(), self.slot_live)
