@@ -410,3 +410,40 @@ Only compare a window containing final snapshot attempts and no other work with
 an equal-duration window of no observed worker activity when both occur.
 A missing comparison is an observation about this run, never evidence for a
 zero-cost sleep.
+
+### File activity during first sleep
+
+For IH-RECOVERY-IDLE-1 and IH-RECOVERY-HEAP-1, repeat the supervisor sleep
+comparison on a fresh, isolated Linux volume with filesystem tracing enabled.
+Keep the same supervisor, worker, control commands and automatic sleep policy.
+Collect the trace outside the measured volume and omit file contents.
+Run this separately from the uninstrumented comparison.
+Tracing can change scheduling.
+
+- Inventory the private databases and their WALs by system device and inode
+  before the first window.
+  Require one distinct pair per awake worker and no previously published heaps.
+  Observe the same main file identities under the snapshot directory after the
+  first sleep, with no private WAL remaining.
+  Report file lengths separately from writes.
+- Count work on the state filesystem by inode.
+  Attribute writes only within a proven file lifetime.
+  An inode can be reused after unlink and a rename can preserve it.
+  Never charge a later use of a WAL inode to the deleted WAL.
+  Keep unmatched operations separate and reject a trace with lost events,
+  ambiguous identities or incomplete coverage of the measured windows.
+- Distinguish writes of the log, writes of the main database and other files.
+  Report what the kernel actually counted and its units.
+  Do not infer total file traffic from growth or count the same bytes again at
+  the application, filesystem and block layers.
+  Compare the trace with the independent service and volume counters and report
+  gaps in timing and attribution explicitly.
+- Require a window of first sleep snapshot attempts with no starts or deliveries,
+  the same workers asleep afterwards and an equal-duration quiet comparison.
+  Check the saved observations offline against their capture configuration,
+  active observer, file identities and worker activity.
+  A failure to isolate those conditions must not qualify as a comparison.
+
+The fixture can identify a source of writes on this guest.
+It cannot establish the breakdown on a deployment or justify changing durability
+or crash recovery guarantees.
