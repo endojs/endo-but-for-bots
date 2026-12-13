@@ -4,7 +4,7 @@ kind: hole
 about: [IH-POLICY-REQUEST-1]
 found-by: adversary-checks
 class: check-gap
-status: open
+status: resolved
 ---
 
 # Compare exact bytes across separate allocations
@@ -17,3 +17,6 @@ Both violate the complete string comparison required for a checkpoint.
 
 Check a separately allocated equal token, one with an added trailing space and
 one with an interior space for both values of close in every mode.
+
+The additional test in `check/adv-exact-token.rs` rejects both mutations.
+The complete set of ten semantic mutations now fails against the updated checks.

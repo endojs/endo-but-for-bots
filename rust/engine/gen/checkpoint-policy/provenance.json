@@ -16,6 +16,14 @@
       "view": "254d71d3b15c74009391013f81d4f112777f07faf2d8ac641e05c0e31ec51a43",
       "at": "2026-12-13T03:47:36.074Z"
     },
+    "check/adv-exact-token.rs": {
+      "sha256": "17a74adf442d7a85a60c942b9103580b04b881e06073a5fb028625b752f16e68",
+      "role": "port-tests",
+      "model": "gpt-6.2-sol",
+      "brief": "80bb6913eae8cc570bd598b4b4d893b1d808ca9af06d9abc7ab6de82cdd16893",
+      "view": "388993933bedec891c883f37b4312aff6bdd908f334e2e115b829ea0760726b5",
+      "at": "2026-12-13T03:50:09.272Z"
+    },
     "check/checks.rs": {
       "sha256": "e3dc34100678314819673b3ae576cd4423e75c5b74748ca742a2d38d1f77271a",
       "role": "check-writer",
@@ -78,6 +86,23 @@
         "context/target/README.md": "41ac5bc4d6bfbccf76322957b3d655e03455a5a250481ca4ecdf4476642f62b1",
         "context/upstream/worker-commands.md": "4bab324613d4e0f0394140adf6a93ecf0a13347300a66597988de3537657cb43",
         "context/upstream/worker-crash-tests.md": "61ab45ea6448703a6c03128634016f9b932179998370a750fb1c3a5efc189f4f",
+        "spec/config.json": "000b5a6229e981460324ea79d2a79f164708e29a4e6c82bd3da17bc66553e5a6",
+        "spec/constraints/rust-unit.md": "65f19d8d503a3cbd318a0b990d8c268567ab7bb8df3cd0218ecba31aba242170",
+        "spec/constraints/traceability.md": "7bd7eefb9b88dc716f4649ab002ca822fd82181233d3c96676a1a2b6efcd08a9",
+        "spec/nodes/checkpoint-policy.md": "deac851e0bb119b24e35fb183d97fc1682a3f0a183d9c7755d5a0fb4adafb676"
+      }
+    },
+    "388993933bedec891c883f37b4312aff6bdd908f334e2e115b829ea0760726b5": {
+      "role": "port-tests",
+      "unit": "checkpoint-policy",
+      "created": "2026-12-13T03:50:09.057Z",
+      "files": {
+        "context/README.md": "a9e52329065565faed006324dd019a509ac49631201d818a330371857b1afe98",
+        "context/briefs/port-tests.md": "80bb6913eae8cc570bd598b4b4d893b1d808ca9af06d9abc7ab6de82cdd16893",
+        "context/method/README.md": "f5a2557ff830a7c081494c47f74f5c1466fd51979c7cbd1133ec549d95dbf8e4",
+        "context/target/README.md": "41ac5bc4d6bfbccf76322957b3d655e03455a5a250481ca4ecdf4476642f62b1",
+        "gen/checkpoint-policy/check/checks.rs": "e3dc34100678314819673b3ae576cd4423e75c5b74748ca742a2d38d1f77271a",
+        "gen/checkpoint-policy/check/inputs.sha256": "573b4ae945a1b94e4ac5cd2e4432c45d8b03093f18ba09cfa970b353e79e158c",
         "spec/config.json": "000b5a6229e981460324ea79d2a79f164708e29a4e6c82bd3da17bc66553e5a6",
         "spec/constraints/rust-unit.md": "65f19d8d503a3cbd318a0b990d8c268567ab7bb8df3cd0218ecba31aba242170",
         "spec/constraints/traceability.md": "7bd7eefb9b88dc716f4649ab002ca822fd82181233d3c96676a1a2b6efcd08a9",

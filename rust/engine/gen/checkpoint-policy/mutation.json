@@ -1,7 +1,7 @@
 {
   "implHash": "206e5d52a6bed71bd450aa26dead3911f17a92837eee40a828e8dce23c21cf45",
-  "checkHash": "7bc65b7e16f3c3a0757759c24075055efe7f4bd84cf18728a734c5c776131e06",
-  "baselineMs": 797,
+  "checkHash": "ffc3cad7a8325f5d64f97ac63bb579ca748b5973b224171002a344868dcd954c",
+  "baselineMs": 1471,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -106,6 +106,7 @@
       "replacement": "if false",
       "outcome": "killed",
       "killedBy": [
+        "adv-exact-token::compares_token_content_without_whitespace_normalization",
         "checkpoint_vectors",
         "token_comparison_checks_case_length_whitespace_and_all_positions",
         "checkpoint_matches_model_for_varied_reservations",
@@ -121,10 +122,12 @@
       "op": "extra",
       "original": "if token != Some(reserved)",
       "replacement": "if !token.is_some_and(|s| core::ptr::eq(s, reserved))",
-      "outcome": "survived",
-      "killedBy": [],
-      "class": "gap",
-      "note": "Test equal strings from separate allocations"
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-token::compares_token_content_without_whitespace_normalization"
+      ],
+      "class": null,
+      "note": ""
     },
     {
       "id": "trim-space",
@@ -133,10 +136,12 @@
       "op": "extra",
       "original": "if token != Some(reserved)",
       "replacement": "if token.map(|s| s.trim_end_matches(' ')) != Some(reserved)",
-      "outcome": "survived",
-      "killedBy": [],
-      "class": "gap",
-      "note": "Reject a lone trailing ASCII space"
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-token::compares_token_content_without_whitespace_normalization"
+      ],
+      "class": null,
+      "note": ""
     },
     {
       "id": "swapped-close",
@@ -147,6 +152,7 @@
       "replacement": "if !close {",
       "outcome": "killed",
       "killedBy": [
+        "adv-exact-token::compares_token_content_without_whitespace_normalization",
         "checkpoint_vectors",
         "checkpoint_matches_model_for_varied_reservations",
         "checkpoint_accepts_corrected_fields_after_rejection",
