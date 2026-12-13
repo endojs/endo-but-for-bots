@@ -67,6 +67,13 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   when an earlier writer reopens the store.
   Change storage layout only within an authorized write transaction.
   A failed checkpoint must leave the previous layout and contents recoverable.
+- **IH-RECOVERY-INVENTORY-1** — Initialize the workspace inventory in a single
+  worker evaluation and preserve an existing inventory on restart.
+  Keep the factory source intact across transport, including non-BMP characters.
+  Do not introduce intermediate journal entries or persisted staging variables.
+  Reduce [first sleep storage](../registries/worker-device-write-vectors.md#workspace-inventory)
+  on the supervisor fixture without additional workspace deliveries.
+  Leave journal replay, boot identity and SQLite durability unchanged.
 - **IH-RECOVERY-IDLE-1** — In a settled daemon, inspecting cached worker status must
   leave sleeping vats asleep and must not send guest messages or request checkpoints.
   Measure delivery, wake, checkpoint and storage activity separately.

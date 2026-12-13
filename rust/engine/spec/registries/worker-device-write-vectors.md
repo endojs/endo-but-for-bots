@@ -410,3 +410,105 @@ Only compare a window containing final snapshot attempts and no other work with
 an equal-duration window of no observed worker activity when both occur.
 A missing comparison is an observation about this run, never evidence for a
 zero-cost sleep.
+
+### File activity during first sleep
+
+For IH-RECOVERY-IDLE-1 and IH-RECOVERY-HEAP-1, repeat the supervisor sleep
+comparison on a fresh, isolated Linux volume with filesystem tracing enabled.
+Keep the same supervisor, worker, control commands and automatic sleep policy.
+Collect the trace outside the measured volume and omit file contents.
+Run this separately from the uninstrumented comparison.
+Tracing can change scheduling.
+Keep the quiet one-second control, but allow twelve seconds for startup
+deliveries to settle before sampling.
+Take a second, two-second resident sample, then two 30-second windows.
+In calibration, early and late sleepers straddled a sample boundary about
+22 seconds after readiness.
+Use the full idle delay as the length of each comparison window so a single
+sample can cover both groups.
+Require all five first sleeps in the first long window and quiet in the second.
+Retain the original cadence for the untraced run.
+
+- Inventory the private databases and their WALs by system device and inode
+  before the first window.
+  Require one distinct pair per awake worker and no previously published heaps.
+  Observe the same main file identities under the snapshot directory after the
+  first sleep, with no private WAL remaining.
+  Report file lengths separately from writes.
+- Count work on the state filesystem by inode.
+  Attribute writes only within a proven file lifetime.
+  An inode can be reused after unlink and a rename can preserve it.
+  Never charge a later use of a WAL inode to the deleted WAL.
+  Keep unmatched operations separate and reject a trace with lost events,
+  ambiguous identities or incomplete coverage of the measured windows.
+- Distinguish writes of the log, writes of the main database and other files.
+  Report what the kernel actually counted and its units.
+  Do not infer total file traffic from growth or count the same bytes again at
+  the application, filesystem and block layers.
+  Compare the trace with the independent service and volume counters and report
+  gaps in timing and attribution explicitly.
+- Require a window of first sleep snapshot attempts with no starts or deliveries,
+  the same workers asleep afterwards and an equal-duration quiet comparison.
+  Check the saved observations offline against their capture configuration,
+  active observer, file identities and worker activity.
+  A failure to isolate those conditions must not qualify as a comparison.
+
+The fixture can identify a source of writes on this guest.
+It cannot establish the breakdown on a deployment or justify changing durability
+or crash recovery guarantees.
+
+After the last window, freeze the entire supervisor cgroup and wait for confirmation.
+Require closed published files, no sidecars and unchanged inodes and lengths
+throughout the read-only inspection.
+Thaw the supervisor and stop it cleanly afterwards.
+Shutdown can send additional messages to the control worker and grow its heap.
+Exclude this from first sleep.
+Match each original worker ID to its own published file using the worker's
+snapshot record and the observed rename identity.
+Record no token, reference, path or application data.
+Use stable categories for known fixture roles only.
+Account separately for space occupied by each SQLite table and index, unallocated
+database pages, and any remaining space.
+This is a read-only space measurement on the disposable guest.
+A large table need not have generated the same number of writes.
+For each interval, report the signed differences between the page equivalent at
+writeback result time and the observed byte counts.
+Keep service and volume differences separate and do not assume they are overhead.
+
+Distinguish space allocated by SQLite from reusable space within the VM.
+Count ordinary chunk blocks and explicitly reusable spans, headers included,
+by walking the stored length words in order while the supervisor is frozen.
+Account for every byte in the logical arena, including headers split across extents.
+Reject truncated chains, missing extents and impossible span lengths.
+An ordinary block can be unreachable and a reusable span can contain old bytes.
+Neither count by itself measures live JavaScript data or zero-filled pages.
+
+### Workspace inventory
+
+For IH-RECOVERY-INVENTORY-1 compare two fresh supervisor runs of the
+[file activity fixture](#file-activity-during-first-sleep).
+Use the same release worker, kernel, observer, boot and peer bundles, workspace
+factory and state volume configuration.
+Record hashes of the affected sources.
+The control sends the factory as part of one long expression.
+In the candidate, bound the individual strings the guest decoder processes
+while keeping one call and the same factory.
+The current decoder constructs each prefix of a string and temporary allocations
+can raise the persisted arena length even after collection.
+
+- Require identical source after reassembly, including a surrogate pair spanning
+  a proposed cut, and check empty, exact-boundary and partial final pieces.
+  Use only well-formed strings in this fixture.
+- On first open, initialize the inventory in the workspace's own compartment.
+  On later opens keep its identity and entries without evaluating the factory again.
+  Preserve the existing behavior for a null or undefined inventory.
+  Confirm retained entries across an ordinary supervisor restart.
+- Require fewer bytes in the workspace chunk arena and SQLite file, fewer main
+  and WAL writeback pages in aggregate and fewer volume bytes in the first sleep
+  window.
+  Compare absolute workspace live delivery counts through first sleep.
+  Record any change in cumulative delivery time and snapshot time separately.
+  Timing is diagnostic and includes scheduling noise.
+  Different inputs can consume different fuel and produce different heap bytes.
+  Each run must still support replay of its own journal without changing any
+  previously committed input.
