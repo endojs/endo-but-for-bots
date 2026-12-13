@@ -53,6 +53,56 @@ function anchored(hits, file) {
   ok(line?.includes(hit.name), `${file}:${hit.line} should contain ${hit.name}`);
 }
 
+test('status separates generated-unit work from existing-source checks', () => {
+  const text = run('status');
+  equal(text.status, 0, text.stderr);
+  match(text.stdout, /^  worker-checkpoint-recovery +missing +no gen\/worker-checkpoint-recovery\/$/m);
+  match(text.stdout, /^Generation order if building new units: .*worker-checkpoint-recovery$/m);
+  match(text.stdout, /Run the integration check with rust\/engine\/spec\/specgraph worker-check/);
+  match(text.stdout, /Find mapped code and checks with python3 .*workflow\.py impact IH-NATIVE-CHECKPOINT-1/);
+
+  const json = run('status', '--json');
+  equal(json.status, 0, json.stderr);
+  /** @type {{ nodes: { id: string; status: string; reasons: string[]; retained?: { command: string } }[] }} */
+  const report = JSON.parse(json.stdout);
+  const workerRecovery = report.nodes.find(node => node.id === 'worker-checkpoint-recovery');
+  equal(workerRecovery?.status, 'missing');
+  deepEqual(workerRecovery?.reasons, ['no gen/worker-checkpoint-recovery/']);
+  equal(workerRecovery?.retained?.command, 'rust/engine/spec/specgraph worker-check');
+  ok(!json.stdout.includes('Run the integration check with'));
+});
+
+test('missing recovery check retains its failure and shows three ways to check existing source', () => {
+  const id = 'worker-checkpoint-recovery';
+  const text = run('check', id);
+  equal(text.status, 1, text.stderr);
+  match(text.stdout, /^error: gen\/worker-checkpoint-recovery\/ does not exist$/m);
+  match(text.stdout, /Run the integration check with rust\/engine\/spec\/specgraph worker-check/);
+  ok(text.stdout.includes(
+    "python3 -B -m unittest discover -s rust/engine/targets/native -p 'test_writeback_evidence.py'",
+  ));
+  match(text.stdout, /For a fresh VM run see rust\/engine\/targets\/native\/virtual-power\.md/);
+
+  const json = run('check', id, '--json');
+  equal(json.status, 1, json.stderr);
+  deepEqual(JSON.parse(json.stdout), { ok: false, graphErrors: [], unknown: [id], units: [] });
+});
+
+test('missing native checks show their inventory and unrelated check errors stay unchanged', () => {
+  const native = run('check', 'native-checkpoint-primitives');
+  equal(native.status, 1, native.stderr);
+  match(native.stdout, /Find mapped code and checks with python3 .*workflow\.py impact IH-NATIVE-CHECKPOINT-1/);
+
+  const unknown = run('check', 'unrecognized-unit');
+  equal(unknown.status, 1, unknown.stderr);
+  equal(unknown.stdout, "error: no behaviour node 'unrecognized-unit'\ncheck: 0 unit(s), 0 failed\n");
+
+  const invalid = run('check', '--bogus', 'worker-checkpoint-recovery');
+  equal(invalid.status, 2);
+  equal(invalid.stdout, '');
+  match(invalid.stderr, /unknown option --bogus for 'check'/);
+});
+
 test('retained recovery impact ties the requirement to production sources and checks', () => {
   const text = run('impact', heap);
   equal(text.status, 0, text.stderr);
@@ -176,6 +226,14 @@ test('both sides of recovery lead to the surviving-file observations', () => {
     match(result.stdout, /pre-sync survivors: .*virtual-power\.md#background-writeback/);
     ok(result.stdout.includes(file));
     ok(result.stdout.includes('def test_recorded_writeback_survivors('));
+    if (id !== heap) {
+      match(result.stdout, /interrupted journal repair: .*virtual-power\.md#short-destination-appends/);
+      ok(result.stdout.includes('def test_recorded_short_append_repair('));
+      ok(result.stdout.includes('def verify_short_appends('));
+      ok(result.stdout.includes("boundary('effect-repair-rename',"));
+    } else {
+      ok(!result.stdout.includes('interrupted journal repair:'));
+    }
   }
 });
 
@@ -429,4 +487,36 @@ test('impact keeps missing bundles visible and resolves them when present', t =>
   equal(built.status, 0, built.stderr);
   const resolved = JSON.parse(built.stdout).units[0].code;
   equal(resolved.find(/** @param {{ file: string }} entry */ entry => entry.file === boot).line, 2);
+});
+
+test('recorded VM results trace back to journal acceptance and replay', () => {
+  const journal = ['IH-RECOVERY-INPUT-1', 'IH-RECOVERY-EFFECT-1'];
+  for (const suite of ['short-append', 'writeback']) {
+    const file = `rust/engine/targets/native/evidence/virtual-power-${suite}.json`;
+    const result = run('--json', 'trace', file);
+    equal(result.status, 0, result.stderr);
+    /** @type {{ id: string }[]} */
+    const ids = JSON.parse(result.stdout).ids;
+    deepEqual(ids.map(entry => entry.id).sort(),
+      (suite === 'writeback' ? [...journal, heap] : [...journal]).sort());
+  }
+  for (const id of journal) {
+    const result = run('--json', 'trace', id);
+    equal(result.status, 0, result.stderr);
+    /** @type {{ impl: TraceHit[]; tests: TraceHit[] }} */
+    const { impl, tests } = JSON.parse(result.stdout);
+    for (const anchor of [
+      'BigInt(hubSequence) <= receivedHubSequence',
+      'decodeHex(session.queue[0]),',
+      '(session.requireAcceptance && accepted !== true)',
+      'session.queueSequences.shift()',
+    ]) {
+      const hit = impl.find(entry => entry.name === anchor);
+      ok(hit, anchor);
+      anchored([hit], hit.file);
+    }
+    for (const suite of ['short-append', 'writeback']) {
+      anchored(tests, `rust/engine/targets/native/evidence/virtual-power-${suite}.json`);
+    }
+  }
 });

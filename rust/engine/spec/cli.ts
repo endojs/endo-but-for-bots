@@ -108,6 +108,10 @@ function formatTrace(root: string, trace: TraceReport, req: Requirement): string
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/test_writeback_evidence.py')) {
     out.push('  pre-sync survivors: see rust/engine/targets/native/virtual-power.md#background-writeback');
   }
+  if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/power_oracle.py'
+      && hit.name === 'def verify_short_appends(')) {
+    out.push('  interrupted journal repair: see rust/engine/targets/native/virtual-power.md#short-destination-appends');
+  }
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/array_writes.py')) {
     out.push('  paired VM write measurement: see rust/engine/targets/native/device-writes.md#array-writes-on-the-guest-disk');
   } else if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/device_writes.py'
@@ -127,6 +131,49 @@ function formatTrace(root: string, trace: TraceReport, req: Requirement): string
   return out.join('\n') + '\n';
 }
 
+function existingSourceCommand(command: string): string {
+  const label = command.endsWith(' worker-check')
+    ? 'Run the integration check with'
+    : 'Find mapped code and checks with';
+  return `${label} ${command}`;
+}
+
+function formatStatus(stdout: string): string {
+  const mapped = stdout.replace(
+    /^( +note: retained code: \d+ paths, \d+ check files)\. (.+)$/gm,
+    (_line, note: string, command: string) => `${note}. ${existingSourceCommand(command)}`,
+  );
+  return mapped === stdout ? stdout : mapped.replace(
+    /^to \(re\)generate, in order: /m,
+    'Generation order if building new units: ',
+  );
+}
+
+function formatMissingChecks(root: string, stdout: string): string {
+  const missing = new Set(Array.from(
+    stdout.matchAll(/^error: gen\/([a-z][a-z0-9-]*)\/ does not exist$/gm),
+    match => match[1]!,
+  ));
+  if (!missing.size) return stdout;
+
+  const spec = loadSpec(root);
+  const guidance: string[] = [];
+  for (const id of missing) {
+    const node = spec.nodes.get(id);
+    if (!node) continue;
+    const command = retainedStatus(root, node.requirements.map(req => req.id))?.command;
+    if (!command) continue;
+    guidance.push(`${id} — ${existingSourceCommand(command)}`);
+    if (id === 'worker-checkpoint-recovery') {
+      guidance.push(
+        "  Replay the saved journal observations with python3 -B -m unittest discover -s rust/engine/targets/native -p 'test_writeback_evidence.py'",
+        '  For a fresh VM run see rust/engine/targets/native/virtual-power.md',
+      );
+    }
+  }
+  return guidance.length ? `${stdout}\n${guidance.join('\n')}\n` : stdout;
+}
+
 // The pinned CLI owns argument validation, spec expansion and generated hits.
 async function run(argv: string[], cwd: string): Promise<RunResult> {
   const options = { progress: (line: string) => process.stderr.write(line + '\n') };
@@ -142,6 +189,12 @@ async function run(argv: string[], cwd: string): Promise<RunResult> {
   }
   const textQuery = !json && (command === 'impact' || command === 'trace');
   const result = await runAsync(textQuery ? ['--json', ...argv] : argv, cwd, options);
+  if (!json && command === 'status' && result.code === 0) {
+    return { ...result, stdout: formatStatus(result.stdout) };
+  }
+  if (!json && command === 'check' && result.code === 1) {
+    return { ...result, stdout: formatMissingChecks(root, result.stdout) };
+  }
   if (!result.stdout.startsWith('{')) return result;
   if (command === 'impact') {
     const impact = withRetainedImpact(root, JSON.parse(result.stdout) as Impact);
