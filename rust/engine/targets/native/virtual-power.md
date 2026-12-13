@@ -382,6 +382,32 @@ Each counter check returned one on two successive reads after interruption.
 The final restart replayed no inputs.
 The host retained power during every trial.
 
+## Repeat with the batched text decoder
+
+The earlier guest interruption reports used the boot bundle with SHA-256
+`56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82`.
+After the [inbound text decoder change](../../../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md#inbound-text-delivery),
+all four suites passed on fresh LinuxKit ext4 state with boot SHA-256
+`2832dd3dc3f1cb731432725580298540c21a6f9c0c852b8ade61ea3f287bb3b4`.
+The peer SHA-256 remained `8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd`.
+The Linux worker and SQLite probe also matched their earlier digests.
+
+Rebuild the boot bundles and use the ordinary worker for `ordinary` and the SQLite
+probe for `sqlite`, `partial-fold` and `flush`, with a separate output for each suite.
+Run them serially using the same LinuxKit kernel and root filesystem.
+The rerun used `--accel hvf --timeout 150` in each invocation.
+
+| Suite | Boots | Abrupt stops | Observed recovery |
+| --- | ---: | ---: | --- |
+| `ordinary` | 25 | 9 | The lost first rename replayed six inputs, the prepared intent replayed two, and the committed heap replayed none. The destination received sequences 3 through 5 in order. |
+| `sqlite` | 17 | 6 | The old cut replayed two inputs before WAL sync. The new cut after sync and after the published fold replayed none. |
+| `partial-fold` | 4 | 1 | The mixed main page and intact WAL recovered the published cut of six without replay. |
+| `flush` | 9 | 4 | The interrupted flush selected the predecessor and replayed two inputs. The released control selected the successor without replay. |
+
+The counter results, replay counts and destination ordering matched the earlier controls.
+The counter returned one on both recovery reads and the final restart replayed no inputs.
+These runs check guest interruption with the new boot identity on fresh state.
+
 ## December 13, 2026 observations
 
 The [ordinary release](evidence/virtual-power.json) ran 25 boots with nine abrupt stops.

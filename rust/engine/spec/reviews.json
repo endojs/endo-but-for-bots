@@ -93,15 +93,16 @@
         "IH-RECOVERY-FRAME-1": "45c0b58aa1e7b1f7d082826b7a93ed19afe2f7e144e48381f6d5b80c528e7d4e",
         "IH-RECOVERY-HEAP-1": "3af43e81faa993a1d7dbfb93e162397d1441029d4c00b6e99ff0e69d97ac2335",
         "IH-RECOVERY-IDLE-1": "04adfd749dfe3f0b2deb9084f890d70b17007a60742aedcea77632e638b40edc",
-        "IH-RECOVERY-INVENTORY-1": "e3ad77817ce5e31734876da5f7491635ba8803a975f9f41ec80979686c158a2c",
+        "IH-RECOVERY-INVENTORY-1": "62b555b8c5eb74b26b76223a6706d83f584d11d94c52bcacc166c701136cda6a",
         "IH-RECOVERY-OBJECTS-1": "151dcd0453345cc003770410afac701bce68d47f8ee203b83e8a8bee552614a8",
         "IH-RECOVERY-RESERVE-1": "a14e8a5e6175b3c3157d11e393cc1cbc625bd65fce16bebc8c9971dd11ca1df7",
+        "IH-RECOVERY-TEXT-1": "6092e07c7d118b51a3c4ba3e5bc756515ea3fa5f209722cd1494023d35c94092",
         "IH-RECOVERY-WAKE-1": "9b56dcfb0f2d480be5dd97df6cd348c9fae0c82a537cc22a122649313bd54071"
       },
       "review": {
-        "by": "coordinator",
-        "reason": "Checked array, reserve, inventory, idle and manifest changes against their paired witnesses. Recomputed five-cycle logical totals from eight Tokyo rows. Isolated frame hardening does not measure complete text delivery.",
-        "at": "2026-12-13T14:02:46.356Z"
+        "by": "integration-reviewer",
+        "reason": "Verified fallback parity in 4,632 cases and two 23,000-byte ASCII arguments plus mixed-width Unicode through the release worker, rebuilt boot and peer at default limits. The 64 KiB default-fuel halt and workspace first-sleep savings describe their recorded probes.",
+        "at": "2026-12-13T14:11:25.816Z"
       }
     },
     "worker-publication": {

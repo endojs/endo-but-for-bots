@@ -398,6 +398,58 @@ python3 -B rust/engine/targets/native/measure_object_wake.py --samples 20 \
   --baseline-probe "$BASE_PROBE" --candidate-probe "$CANDIDATE_PROBE"
 ```
 
+## Inbound text delivery
+
+Trace `IH-RECOVERY-TEXT-1` in the [worker recovery node](../../../rust/engine/spec/nodes/worker-checkpoint-recovery.md)
+for the default-limit regression `native worker decodes repeated 23000-byte text arguments at default limits`.
+From the repository root with workspace dependencies installed, build the release worker and its
+boot bundles and run the regression by its title.
+
+```sh
+cargo build --locked --release -p thixotrope-ironhorse-worker
+yarn workspace @endo/thixotrope build:ironhorse-bundles
+yarn workspace @endo/thixotrope test:ironhorse test/ironhorse/scenarios.js \
+  --match='native worker decodes repeated 23000-byte text arguments at default limits'
+```
+
+An independent probe on the earlier decoder decoded an 8 KiB ASCII string at default limits.
+In one crank it also decoded sixteen 1 KiB strings and joined them, while decoding the same
+16 KiB as one string exhausted the heap.
+The real daemon likewise delivered the sixteen strings in one call twice and checked lengths
+and endpoints on both replies.
+For `n` ASCII bytes, copying every growing prefix into a fresh UTF-16 chunk writes
+`2 × (1 + … + n) = n(n + 1)` bytes before allocation overhead.
+At 16,384 bytes that is 268,451,840 bytes, already above the 256 MiB chunk ceiling.
+Collecting the decoded pieces and joining them once removes that growing-prefix copy pattern.
+
+The controlled daemon comparison used fresh scratch state, the same release worker and peer,
+and boot bundles that differed only in the decoder's string assembly.
+Both used a 1,000,000-slot ceiling, a 256 MiB chunk ceiling and 10,000,000 computrons per crank.
+The earlier boot halted with `HeapExhausted` on the first 16,384-byte or 23,000-byte argument.
+The changed boot returned the checked scalar at both sizes and completed three consecutive
+23,000-byte arguments on one vat with tiny calls interleaved.
+At 64 KiB the changed boot halted with `MeterAbort` under default limits.
+The same call returned the checked scalar with 50,000,000 computrons and the same memory
+ceilings.
+This is a limit observation for the full delivery path in this fixture.
+
+SES still hardens the decoded pipe frame before enqueueing it.
+The [isolated hardening check](../../../rust/engine/spec/nodes/worker-checkpoint-recovery.md#inbound-frame-hardening)
+measures that per-byte work on a preallocated view.
+The isolated decoder probe measures text assembly, while the daemon comparison includes
+journalling, frame handling, decoding and the guest reply.
+Comparisons with timings from a different runtime require matching the boot identity, limits,
+workload and measurement boundaries.
+
+Changing the decoder changes the pinned boot identity.
+Use fresh state for the changed bundle under the current pinning protocol.
+Existing state requires its original pinned runtime unless a separate compatibility procedure
+is available.
+The earlier guest interruption reports used the preceding boot bundle.
+A [fresh-state rerun](../../../rust/engine/targets/native/virtual-power.md#repeat-with-the-batched-text-decoder)
+with the changed boot matched the earlier recovery outcomes across 55 guest boots and
+20 abrupt stops in the ordinary, SQLite, partial-fold and flush suites.
+
 ## Tokyo checkpoint protocol measurements
 
 On December 13, 2026, the Tokyo evaluation ran the

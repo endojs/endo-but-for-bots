@@ -527,8 +527,8 @@ test('workspace inventory impact and reverse traces include the source and paire
   for (const [group, file, name] of /** @type {['code' | 'tests', string, string][]} */ ([
     ['code', 'packages/thixotrope/src/control/workspaces.js', 'export const splitInventorySource = source => {'],
     ['code', 'packages/ocapn/src/syrup/encode.js', 'function writeString(bufferWriter, value)'],
-    ['code', 'rust/endo/xsnap/src/polyfills.js', 'out += String.fromCharCode(code);'],
-    ['code', 'rust/engine/ironhorse-vm/src/interp/strings.rs', 'fn concat_add('],
+    ['code', 'rust/endo/xsnap/src/polyfills.js', 'globalThis.TextDecoder = class TextDecoder'],
+    ['code', 'rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs', 'NativeMethod::ArrayJoin => {'],
     ['code', boot, 'globalThis.TextDecoder = class TextDecoder'],
     ['code', workerPeerBundle, '.thixotropeDispatch = dispatch'],
     ['tests', 'packages/thixotrope/test/workspaces.test.js', 'workspace inventory bootstrap preserves identity and entries across restart'],
@@ -552,6 +552,47 @@ test('workspace inventory impact and reverse traces include the source and paire
     /** @type {{ id: string, lines: number[] }[]} */
     const ids = JSON.parse(reverse.stdout).ids;
     ok(ids.find(entry => entry.id === inventory)?.lines.includes(hits[0].line), file);
+  }
+});
+
+test('text decoding impact traces the worker path and both installed bundles', () => {
+  const id = 'IH-RECOVERY-TEXT-1';
+  const result = run('impact', id, '--json');
+  equal(result.status, 0, result.stderr);
+  /** @type {{ id: string, code: TraceHit[], tests: TraceHit[] }} */
+  const [unit] = JSON.parse(result.stdout).units;
+  equal(unit.id, 'worker-checkpoint-recovery');
+
+  const joinDecoded = "return out.join('');";
+  const decodeText = "type: 'string', value: textDecoder.decode(valueBytes)";
+  const caseName =
+    'native worker decodes repeated 23000-byte text arguments at default limits';
+  for (const [group, file, name] of /** @type {['code' | 'tests', string, string][]} */ ([
+    ['code', worker, 'fn deliver('],
+    ['code', 'packages/thixotrope/src/core/worker-peer-xs.js', 'const frame = decodeBase64(message.b64);'],
+    ['code', 'packages/ocapn/src/syrup/decode.js', decodeText],
+    ['code', 'rust/endo/xsnap/src/polyfills.js', joinDecoded],
+    ['code', 'rust/engine/ironhorse-vm/src/interp/natives/string.rs', 'NativeMethod::StringFromCharCode => {'],
+    ['code', 'rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs', 'NativeMethod::ArrayPush => {'],
+    ['code', 'rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs', 'NativeMethod::ArrayJoin => {'],
+    ['code', boot, joinDecoded],
+    ['code', workerPeerBundle, decodeText],
+    ['tests', 'packages/thixotrope/test/ironhorse/scenarios.js', caseName],
+    ['tests', 'rust/engine/targets/native/recovery.py', `"${caseName}",`],
+  ])) {
+    const hits = unit[group].filter(hit => hit.file === file && hit.name === name);
+    equal(hits.length, 1, `${file} ${name}`);
+    if ((file === boot || file === workerPeerBundle) && !existsSync(join(repo, file))) {
+      equal(hits[0].origin, 'retained', file);
+      equal(hits[0].line, null, file);
+      continue;
+    }
+    anchored(hits, file);
+    const reverse = run('trace', `${file}:${hits[0].line}`, '--json');
+    equal(reverse.status, 0, reverse.stderr);
+    /** @type {{ id: string }[]} */
+    const ids = JSON.parse(reverse.stdout).ids;
+    ok(ids.some(entry => entry.id === id), `${file}:${hits[0].line}`);
   }
 });
 
