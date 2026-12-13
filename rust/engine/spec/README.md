@@ -30,6 +30,16 @@ The Rust target combines unit citations with the
 [hardening recipe](../targets/native/recipes/uint8array-harden.json),
 [primitive recipe](../targets/native/recipes/native-primitives.json) and
 [recovery recipe](../targets/native/recipes/worker-recovery.json).
+When several operations in one file implement the same requirement, list each
+location in the recovery recipe.
+A path maps to a unique string in that file or to a nonempty list of distinct
+strings, each of which must occur exactly once.
+Keep every reviewed location visible in forward and reverse traces and count
+the file once in the status inventory.
+Check every mapped Rust test verdict, including additional tests in the same file.
+For example, a change to `IH-RECOVERY-INPUT-1` needs review of journal parsing,
+reopen, repair under the same lease and append, all in `store-fs.js`.
+
 Text and JSON impact reports include both implementation and test locations.
 Paths under `gen/` are relative to `rust/engine`.
 Other production paths are relative to the repository root.

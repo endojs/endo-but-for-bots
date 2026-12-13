@@ -32,6 +32,18 @@ Check journal entries and guest deliveries independently.
 Reopen once more to verify the result.
 Do not rewrite an intact journal on every wake or sync it on every length query.
 
+## Refusal during journal repair
+
+On a fresh store, refuse the scratch file sync before replacement or the containing
+directory sync after replacement for each of the two
+[short tails](worker-virtual-power-vectors.md#short-destination-appends).
+Require the former failure to leave the original tail and the latter to expose the
+repaired bytes without treating them as durable.
+Block journal use until retry succeeds.
+Check the successful retry sync order, absolute positions, a following append and
+another reopen.
+Never discard an acknowledged prefix or join a new line to an unterminated record.
+
 These cases concern the single writer and the hub's stable destination sequence.
 They confer no duplicate detection on unnumbered calls.
 Physical power interruption remains a [separate check](../holes/worker-recovery-power-loss.md).
