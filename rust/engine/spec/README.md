@@ -117,6 +117,7 @@ Use these requirement IDs with `trace` in execution order.
 | IH-RECOVERY-FOLD-1 | Follow an acknowledged checkpoint through journal trimming and SQLite close. |
 | IH-RECOVERY-COPY-1 | Check that a pinned older worker left a self-contained database before copying it. |
 | IH-RECOVERY-RESYNC-1 | Sync a surviving WAL and its directory before readiness can authorize journal trimming. |
+| IH-RECOVERY-IDLE-1 | Distinguish passive inspection, answer releases and guest calls. |
 | IH-RECOVERY-WAKE-1 | Inspect lazy attachment, bounded buffer accesses and SQLite read volumes. |
 | IH-RECOVERY-OBJECTS-1 | Compare object reads during array validation and the first delivery with full collection. |
 | IH-RECOVERY-FAULT-1 | Preserve replay after a deferred storage failure during delivery. |
@@ -132,4 +133,6 @@ For a fresh guest without the old kernel's page cache, run the
 [virtual interruption test](../targets/native/virtual-power.md) separately.
 To measure [guest disk writes](../targets/native/device-writes.md) with a counting
 program and the same release worker, use the separate `writes` suite.
+Use the [daemon suite](../targets/native/device-writes.md#daemon-and-hub) to
+include the hub and distinguish worker starts from deliveries.
 `worker-check` verifies the mapped test anchors but does not launch QEMU.

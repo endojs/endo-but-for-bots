@@ -125,3 +125,70 @@ absent before wake and after shutdown.
 Launching the worker alone reproduced the writes without a transport checkpoint.
 The experiment does not apportion the bytes between SQLite sidecars, other files
 and ext4 metadata or explain writes during periods without any wakes.
+
+## Daemon and hub
+
+Run the [daemon comparison](../../spec/registries/worker-device-write-vectors.md#daemon-and-hub-activity)
+with the same kernel, state disk settings and release worker as above.
+Build both boot bundles first.
+Use `rust/engine/spec/specgraph trace IH-RECOVERY-IDLE-1` for the links from
+supervisor status and guest calls to the hub, filesystem store, worker and checks.
+
+```sh
+corepack yarn workspace @endo/thixotrope build:ironhorse-bundles
+PATH="$(brew --prefix e2fsprogs)/sbin:$PATH" \
+  python3 -B rust/engine/targets/native/virtual_power.py --suite daemon --accel hvf \
+  --kernel /Applications/Docker.app/Contents/Resources/linuxkit/kernel \
+  --rootfs "$HOME/ironhorse-guest/rootfs" \
+  --worker target/aarch64-unknown-linux-musl/release/thixotrope-ironhorse-worker
+```
+
+The [driver](../../../../packages/thixotrope/scripts/measure-ironhorse-daemon.mjs)
+publishes a caller that reads a counter in a second vat.
+It increments the counter to one, then puts both workers to sleep.
+Automatic sleep and periodic checkpoints are disabled.
+The [December 13 observations](evidence/daemon-writes.json) include the raw sector
+counters for each window in this single guest.
+Starts count worker launches, and releases count the `op:gc-answers` messages
+among journal appends.
+Each guest read includes draining both active transport queues after the answer.
+
+| Window | Starts | Deliveries | Releases | Snapshots | Guest disk bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| No operation | 0 | 0 | 0 | 0 | 0 |
+| 25 s starting asleep | 2 | 2 | 2 | 0 | 352,256 |
+| Five status inspections | 0 | 0 | 0 | 0 | 0 |
+| First guest read | 2 | 5 | 1 | 0 | 995,328 |
+| 25 s already awake | 0 | 0 | 0 | 0 | 0 |
+| Five more guest reads | 0 | 25 | 5 | 0 | 4,362,240 |
+| Explicit sleep | 0 | 0 | 0 | 2 | 2,662,400 |
+
+With no new application requests, two releases woke the sleeping workers.
+The timing of host garbage collection can change this observation.
+The driver returned the workers to sleep outside the samples and verified both
+published checkpoints before inspecting them.
+All five inspections kept the same journal positions, references and tokens.
+The final sleep advanced both tokens and cuts on the same heaps and left no
+pending intents or journal suffixes.
+The published caller returned one again after restarting the daemon.
+
+Each cell below shows completed store calls and UTF-8 bytes submitted.
+The remaining three windows recorded no store calls.
+All journal calls were appends except for the two rewrites on sleep.
+
+| Window | Hub | Worker journals | Worker metadata | Other store files |
+| --- | ---: | ---: | ---: | ---: |
+| 25 s starting asleep | 2 / 6,795 | 2 / 122 | 0 / 0 | 0 / 0 |
+| First guest read | 7 / 28,253 | 5 / 461 | 0 / 0 | 3 / 603 |
+| Five more guest reads | 35 / 171,375 | 25 / 2,328 | 0 / 0 | 15 / 4,230 |
+| Explicit sleep | 0 / 0 | 2 / 24 | 4 / 1,156 | 0 / 0 |
+
+The [local store](../../../../packages/thixotrope/src/store/store-fs.js) replaces
+all of `hub.json` on each save.
+The store counters exclude worker SQLite writes, filesystem metadata and journal
+traffic internal to ext4.
+The block counters include all three, so the hub's share of disk writes is unknown.
+This trial exercises the daemon's local inspection method without a supervisor
+socket, watcher or application services.
+The reported deployment writes changed hub rows and uses a different workload.
+Zero starts alone cannot establish inactivity or explain that deployment's rate.
