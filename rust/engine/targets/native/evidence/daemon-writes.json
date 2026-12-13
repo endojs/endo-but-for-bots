@@ -6,13 +6,13 @@
   "accel": "hvf",
   "sha256": {
     "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
-    "system": "050fab690eac6071fea6b2beff47a3927620a3f67f4b05522704329ab3026b63",
-    "worker": "5be328b73b11e259c378c4a925459a6801e1b836a42b5470949fe989117591d3",
+    "system": "7ed8b92f56ce1c877702c066cacc95f3df6b56731a347c41a4bb6d934ca08ef7",
+    "worker": "fc1ae3ddf9d02cb10ee67c90208e3d9432e68bef2dbafc67f7d3a75ec3f3b884",
     "controller": "0a6c42a1c7ac1d9b1ce358cf9d17fe81c109ae7a740407dabb6dfea0bd2033bb",
     "init": "50c2632b720be833ef5ef11022f12be4c235164065834c3670a71878a12f3b93",
-    "driver": "ce23090e65bde45672324cd5929852a2596a3b9b234b553d315fbd70e21a3a93",
+    "driver": "8a79f9a1c34880ba508b3a55331b5eeab80b1d94aed501f3fe845a3b432d269b",
     "sampler": "34085b05a13bc3c6e5102975a98b4f1eb1d04d940d00558be1fd908f373b5e74",
-    "oracle": "de66b9a4a2b477d377bd36d018e088bd66d1f64216d9b9d8dbe92e6fea439a73",
+    "oracle": "3fd3ed66c8b1af39322a539c126863253132e132bed4f4fee71cf9e4c9ea0573",
     "boot": "56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82",
     "peer": "8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd"
   },
@@ -28,49 +28,94 @@
       "bytesWritten": 0,
       "writesCompleted": 1,
       "flushesCompleted": 1,
-      "elapsedMs": 0.014083000000027823
+      "elapsedMs": 0.014375000000200089
     },
     {
       "workload": "asleep",
-      "bytesWritten": 352256,
-      "writesCompleted": 31,
-      "flushesCompleted": 18,
-      "elapsedMs": 25027.287012
+      "bytesWritten": 253952,
+      "writesCompleted": 26,
+      "flushesCompleted": 15,
+      "elapsedMs": 25027.066095
     },
     {
       "workload": "inspect",
       "bytesWritten": 0,
       "writesCompleted": 1,
       "flushesCompleted": 1,
-      "elapsedMs": 0.772584000002098
+      "elapsedMs": 0.7617080000018177
     },
     {
       "workload": "firstRead",
-      "bytesWritten": 995328,
-      "writesCompleted": 80,
-      "flushesCompleted": 54,
-      "elapsedMs": 263.8993750000009
+      "bytesWritten": 897024,
+      "writesCompleted": 75,
+      "flushesCompleted": 51,
+      "elapsedMs": 242.08854200000133
     },
     {
       "workload": "resident",
       "bytesWritten": 0,
       "writesCompleted": 1,
       "flushesCompleted": 1,
-      "elapsedMs": 25027.614511999996
+      "elapsedMs": 25025.536054000004
     },
     {
       "workload": "reads",
       "bytesWritten": 4362240,
       "writesCompleted": 334,
       "flushesCompleted": 251,
-      "elapsedMs": 1268.637917
+      "elapsedMs": 882.8917509999956
     },
     {
       "workload": "sleep",
-      "bytesWritten": 2662400,
+      "bytesWritten": 2654208,
       "writesCompleted": 113,
       "flushesCompleted": 40,
-      "elapsedMs": 74.53133300000627
+      "elapsedMs": 36.44329199999629
+    },
+    {
+      "workload": "reads",
+      "bytesWritten": 4382720,
+      "writesCompleted": 335,
+      "flushesCompleted": 251,
+      "elapsedMs": 849.5960419999974,
+      "extraPublications": 0,
+      "extraBytes": 0,
+      "hubBytesBefore": 6142,
+      "hubBytesAfter": 7587,
+      "hubWrites": 35,
+      "hubBytes": 258807,
+      "incrementalHubBytes": 0,
+      "expectedIncrementalHubBytes": 0
+    },
+    {
+      "workload": "reads",
+      "bytesWritten": 4808704,
+      "writesCompleted": 336,
+      "flushesCompleted": 252,
+      "elapsedMs": 817.1920010000031,
+      "extraPublications": 128,
+      "extraBytes": 12032,
+      "hubBytesBefore": 18174,
+      "hubBytesAfter": 19619,
+      "hubWrites": 35,
+      "hubBytes": 679927,
+      "incrementalHubBytes": 421120,
+      "expectedIncrementalHubBytes": 421120
+    },
+    {
+      "workload": "reads",
+      "bytesWritten": 11173888,
+      "writesCompleted": 335,
+      "flushesCompleted": 251,
+      "elapsedMs": 915.2932499999952,
+      "extraPublications": 2048,
+      "extraBytes": 192512,
+      "hubBytesBefore": 198654,
+      "hubBytesAfter": 200099,
+      "hubWrites": 35,
+      "hubBytes": 6996727,
+      "incrementalHubBytes": 6737920,
+      "expectedIncrementalHubBytes": 6737920
     }
   ],
   "stack": "7.0.14-linuxkit v22.23.4 /dev/vda /state ext4 rw,noatime,data=ordered 0 0 write back",
@@ -78,17 +123,17 @@
     "samples": [
       {
         "workload": "control",
-        "sectorsBefore": 139064,
-        "sectorsAfter": 139064,
+        "sectorsBefore": 138976,
+        "sectorsAfter": 138976,
         "writesBefore": 514,
         "writesAfter": 515,
         "flushesBefore": 343,
         "flushesAfter": 344,
-        "elapsedMs": 0.014083000000027823,
+        "elapsedMs": 0.014375000000200089,
         "awakeBefore": 0,
         "awakeAfter": 0,
-        "inspections": 0,
         "answers": [],
+        "inspections": 0,
         "wakes": 0,
         "deliveries": 0,
         "snapshots": 0,
@@ -115,17 +160,17 @@
       },
       {
         "workload": "asleep",
-        "sectorsBefore": 139064,
-        "sectorsAfter": 139752,
+        "sectorsBefore": 138976,
+        "sectorsAfter": 139472,
         "writesBefore": 516,
-        "writesAfter": 547,
+        "writesAfter": 542,
         "flushesBefore": 345,
-        "flushesAfter": 363,
-        "elapsedMs": 25027.287012,
+        "flushesAfter": 360,
+        "elapsedMs": 25027.066095,
         "awakeBefore": 0,
         "awakeAfter": 2,
-        "inspections": 0,
         "answers": [],
+        "inspections": 0,
         "wakes": 2,
         "deliveries": 2,
         "snapshots": 0,
@@ -152,17 +197,17 @@
       },
       {
         "workload": "inspect",
-        "sectorsBefore": 143856,
-        "sectorsAfter": 143856,
-        "writesBefore": 669,
-        "writesAfter": 670,
-        "flushesBefore": 403,
-        "flushesAfter": 404,
-        "elapsedMs": 0.772584000002098,
+        "sectorsBefore": 143560,
+        "sectorsAfter": 143560,
+        "writesBefore": 664,
+        "writesAfter": 665,
+        "flushesBefore": 400,
+        "flushesAfter": 401,
+        "elapsedMs": 0.7617080000018177,
         "awakeBefore": 0,
         "awakeAfter": 0,
-        "inspections": 5,
         "answers": [],
+        "inspections": 5,
         "wakes": 0,
         "deliveries": 0,
         "snapshots": 0,
@@ -189,19 +234,19 @@
       },
       {
         "workload": "firstRead",
-        "sectorsBefore": 143856,
-        "sectorsAfter": 145800,
-        "writesBefore": 671,
-        "writesAfter": 751,
-        "flushesBefore": 405,
-        "flushesAfter": 459,
-        "elapsedMs": 263.8993750000009,
+        "sectorsBefore": 143560,
+        "sectorsAfter": 145312,
+        "writesBefore": 666,
+        "writesAfter": 741,
+        "flushesBefore": 402,
+        "flushesAfter": 453,
+        "elapsedMs": 242.08854200000133,
         "awakeBefore": 0,
         "awakeAfter": 2,
-        "inspections": 0,
         "answers": [
           1
         ],
+        "inspections": 0,
         "wakes": 2,
         "deliveries": 5,
         "snapshots": 0,
@@ -228,17 +273,17 @@
       },
       {
         "workload": "resident",
-        "sectorsBefore": 145800,
-        "sectorsAfter": 145800,
-        "writesBefore": 752,
-        "writesAfter": 753,
-        "flushesBefore": 460,
-        "flushesAfter": 461,
-        "elapsedMs": 25027.614511999996,
+        "sectorsBefore": 145312,
+        "sectorsAfter": 145312,
+        "writesBefore": 742,
+        "writesAfter": 743,
+        "flushesBefore": 454,
+        "flushesAfter": 455,
+        "elapsedMs": 25025.536054000004,
         "awakeBefore": 2,
         "awakeAfter": 2,
-        "inspections": 0,
         "answers": [],
+        "inspections": 0,
         "wakes": 0,
         "deliveries": 0,
         "snapshots": 0,
@@ -265,16 +310,15 @@
       },
       {
         "workload": "reads",
-        "sectorsBefore": 145800,
-        "sectorsAfter": 154320,
-        "writesBefore": 754,
-        "writesAfter": 1088,
-        "flushesBefore": 462,
-        "flushesAfter": 713,
-        "elapsedMs": 1268.637917,
+        "sectorsBefore": 145312,
+        "sectorsAfter": 153832,
+        "writesBefore": 744,
+        "writesAfter": 1078,
+        "flushesBefore": 456,
+        "flushesAfter": 707,
+        "elapsedMs": 882.8917509999956,
         "awakeBefore": 2,
         "awakeAfter": 2,
-        "inspections": 0,
         "answers": [
           1,
           1,
@@ -282,6 +326,7 @@
           1,
           1
         ],
+        "inspections": 0,
         "wakes": 0,
         "deliveries": 25,
         "snapshots": 0,
@@ -308,17 +353,17 @@
       },
       {
         "workload": "sleep",
-        "sectorsBefore": 154320,
-        "sectorsAfter": 159520,
-        "writesBefore": 1089,
-        "writesAfter": 1202,
-        "flushesBefore": 714,
-        "flushesAfter": 754,
-        "elapsedMs": 74.53133300000627,
+        "sectorsBefore": 153832,
+        "sectorsAfter": 159016,
+        "writesBefore": 1079,
+        "writesAfter": 1192,
+        "flushesBefore": 708,
+        "flushesAfter": 748,
+        "elapsedMs": 36.44329199999629,
         "awakeBefore": 2,
         "awakeAfter": 0,
-        "inspections": 0,
         "answers": [],
+        "inspections": 0,
         "wakes": 0,
         "deliveries": 0,
         "snapshots": 2,
@@ -344,6 +389,155 @@
         }
       }
     ],
-    "verifiedCounter": 1
+    "verifiedCounter": 1,
+    "hubTrials": [
+      {
+        "workload": "reads",
+        "sectorsBefore": 306352,
+        "sectorsAfter": 314912,
+        "writesBefore": 1546,
+        "writesAfter": 1881,
+        "flushesBefore": 947,
+        "flushesAfter": 1198,
+        "elapsedMs": 849.5960419999974,
+        "awakeBefore": 2,
+        "awakeAfter": 2,
+        "answers": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "inspections": 0,
+        "wakes": 0,
+        "deliveries": 25,
+        "snapshots": 0,
+        "store": {
+          "hub": {
+            "writes": 35,
+            "bytes": 258807
+          },
+          "journal": {
+            "writes": 25,
+            "bytes": 2390,
+            "appends": 25,
+            "gcAnswers": 5
+          },
+          "metadata": {
+            "writes": 0,
+            "bytes": 0
+          },
+          "other": {
+            "writes": 15,
+            "bytes": 7875
+          }
+        },
+        "extraPublications": 0,
+        "extraBytes": 0,
+        "hubBytesBefore": 6142,
+        "hubBytesAfter": 7587,
+        "verifiedPublications": 0,
+        "verifiedCounter": 1
+      },
+      {
+        "workload": "reads",
+        "sectorsBefore": 466488,
+        "sectorsAfter": 475880,
+        "writesBefore": 2358,
+        "writesAfter": 2694,
+        "flushesBefore": 1439,
+        "flushesAfter": 1691,
+        "elapsedMs": 817.1920010000031,
+        "awakeBefore": 2,
+        "awakeAfter": 2,
+        "answers": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "inspections": 0,
+        "wakes": 0,
+        "deliveries": 25,
+        "snapshots": 0,
+        "store": {
+          "hub": {
+            "writes": 35,
+            "bytes": 679927
+          },
+          "journal": {
+            "writes": 25,
+            "bytes": 2390,
+            "appends": 25,
+            "gcAnswers": 5
+          },
+          "metadata": {
+            "writes": 0,
+            "bytes": 0
+          },
+          "other": {
+            "writes": 15,
+            "bytes": 7875
+          }
+        },
+        "extraPublications": 128,
+        "extraBytes": 12032,
+        "hubBytesBefore": 18174,
+        "hubBytesAfter": 19619,
+        "verifiedPublications": 128,
+        "verifiedCounter": 1
+      },
+      {
+        "workload": "reads",
+        "sectorsBefore": 632232,
+        "sectorsAfter": 654056,
+        "writesBefore": 3171,
+        "writesAfter": 3506,
+        "flushesBefore": 1932,
+        "flushesAfter": 2183,
+        "elapsedMs": 915.2932499999952,
+        "awakeBefore": 2,
+        "awakeAfter": 2,
+        "answers": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "inspections": 0,
+        "wakes": 0,
+        "deliveries": 25,
+        "snapshots": 0,
+        "store": {
+          "hub": {
+            "writes": 35,
+            "bytes": 6996727
+          },
+          "journal": {
+            "writes": 25,
+            "bytes": 2390,
+            "appends": 25,
+            "gcAnswers": 5
+          },
+          "metadata": {
+            "writes": 0,
+            "bytes": 0
+          },
+          "other": {
+            "writes": 15,
+            "bytes": 7875
+          }
+        },
+        "extraPublications": 2048,
+        "extraBytes": 192512,
+        "hubBytesBefore": 198654,
+        "hubBytesAfter": 200099,
+        "verifiedPublications": 2048,
+        "verifiedCounter": 1
+      }
+    ]
   }
 }

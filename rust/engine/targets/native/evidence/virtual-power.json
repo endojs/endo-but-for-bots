@@ -6,8 +6,8 @@
   "accel": "hvf",
   "sha256": {
     "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
-    "system": "1060b2977d1e57bd2175a54dd5a979f63418cc5c9d0e16a2dfc38851fae0dcf1",
-    "worker": "5be328b73b11e259c378c4a925459a6801e1b836a42b5470949fe989117591d3",
+    "system": "abd439480508f6013071d25a94a187c4471d6d72a0e1a9e5ead975d1a0307a79",
+    "worker": "fc1ae3ddf9d02cb10ee67c90208e3d9432e68bef2dbafc67f7d3a75ec3f3b884",
     "controller": "0a6c42a1c7ac1d9b1ce358cf9d17fe81c109ae7a740407dabb6dfea0bd2033bb",
     "init": "50c2632b720be833ef5ef11022f12be4c235164065834c3670a71878a12f3b93",
     "oracle": "c93d2722ce8e4cdcd0401460288df50279cfeaffd2bb574ca7d83eda093e8db1",
@@ -122,15 +122,15 @@
     "first-rename": {
       "phase": "first-rename",
       "checkpoint": {
-        "token": "60c69213588d3bae9a771cbec658afb6",
-        "ref": "45a6bb9f53c54e9fadad8fe56608fce84f15f66ff1708b1993700f2b5db7376d",
+        "token": "d95c4196aa973a35e2e912abcc7840c9",
+        "ref": "0104864d6ab01d62fab38cbfd6b7dc42fd286fcb2564b344d7a9c0474d582255",
         "cut": 8,
         "outbound_base": 10,
         "hub_delivery": 8
       },
       "checkpoint_request": {
-        "heap": "/state/daemon/heaps/incarnations/vat-owner-482678ad-0jaGam/heap.sqlite",
-        "token": "348fce81a69faf689ccd9b5fcb1eb84b",
+        "heap": "/state/daemon/heaps/incarnations/vat-owner-4ff19d1e-APTlGf/heap.sqlite",
+        "token": "a68bf2a2714e32dbcaf8cc32a53e7ea0",
         "close": true
       },
       "hub_watermark": 8,
@@ -138,11 +138,11 @@
       "increment_index": 4,
       "recovery_start": {
         "ref": null,
-        "token": "903f15dd3572db09684821a1caa9df6f"
+        "token": "a1569c8328d42b9021b9f16c3ac976f8"
       },
       "restart_start": {
-        "ref": "45a6bb9f53c54e9fadad8fe56608fce84f15f66ff1708b1993700f2b5db7376d",
-        "token": "60c69213588d3bae9a771cbec658afb6"
+        "ref": "0104864d6ab01d62fab38cbfd6b7dc42fd286fcb2564b344d7a9c0474d582255",
+        "token": "d95c4196aa973a35e2e912abcc7840c9"
       },
       "recovered_counts": [
         1,
@@ -153,18 +153,18 @@
         0
       ],
       "rename": {
-        "source": "/state/daemon/heaps/incarnations/vat-owner-482678ad-0jaGam/heap.sqlite",
-        "destination": "/state/daemon/heaps/snapshots/dd502c55af1ebdc4571a20c0d587f9d53d6bfe3275b4d83ec20deaade1fee5b3.sqlite"
+        "source": "/state/daemon/heaps/incarnations/vat-owner-4ff19d1e-APTlGf/heap.sqlite",
+        "destination": "/state/daemon/heaps/snapshots/ffcae9d77ea9aae79dcc6dc91e4753a498274b48d6d5c38acc23e7a34a7359c3.sqlite"
       },
-      "orphan_ref": "dd502c55af1ebdc4571a20c0d587f9d53d6bfe3275b4d83ec20deaade1fee5b3",
+      "orphan_ref": "ffcae9d77ea9aae79dcc6dc91e4753a498274b48d6d5c38acc23e7a34a7359c3",
       "orphan_survived": false
     },
     "checkpoint-intent": {
       "phase": "checkpoint-intent",
       "selected": "predecessor",
       "checkpoint": {
-        "token": "5c2b87fb97dec2429aef26c03b4f2301",
-        "ref": "d4a9f3d7f4b9a10571384a5fc1042b00f300cfafa5c033f488ccb302fd859b6c",
+        "token": "d68b18357a955203ad9537b4332259fc",
+        "ref": "c9a1ec6dfad81835878903024a13864316ffa84f3feefea115e0745be07df456",
         "cut": 2,
         "outbound_base": 4,
         "hub_delivery": 2
@@ -184,8 +184,8 @@
       "phase": "checkpoint-commit",
       "selected": "successor",
       "checkpoint": {
-        "token": "8e8193b06daefc21162e3735179700cc",
-        "ref": "d4a9f3d7f4b9a10571384a5fc1042b00f300cfafa5c033f488ccb302fd859b6c",
+        "token": "cdbc7f99962d3b09d8a9791f812f5e89",
+        "ref": "c9a1ec6dfad81835878903024a13864316ffa84f3feefea115e0745be07df456",
         "cut": 4,
         "outbound_base": 6,
         "hub_delivery": 4
@@ -205,8 +205,8 @@
       "phase": "promotion-rename",
       "selected": "successor",
       "checkpoint": {
-        "token": "98f7b8839ec6715a80c26ed619c18936",
-        "ref": "d4a9f3d7f4b9a10571384a5fc1042b00f300cfafa5c033f488ccb302fd859b6c",
+        "token": "011f707fc35d5d5ec246667a69bfa7a4",
+        "ref": "c9a1ec6dfad81835878903024a13864316ffa84f3feefea115e0745be07df456",
         "cut": 4,
         "outbound_base": 6,
         "hub_delivery": 4
@@ -227,8 +227,8 @@
       "phase": "snapshot",
       "selected": "successor",
       "checkpoint": {
-        "token": "e65673b24726b64d5ebcf910b950b4c9",
-        "ref": "d4a9f3d7f4b9a10571384a5fc1042b00f300cfafa5c033f488ccb302fd859b6c",
+        "token": "b21489a95c3415bf5d4a1933019ff851",
+        "ref": "c9a1ec6dfad81835878903024a13864316ffa84f3feefea115e0745be07df456",
         "cut": 4,
         "outbound_base": 6,
         "hub_delivery": 4
