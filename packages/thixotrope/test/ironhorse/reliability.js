@@ -26,16 +26,18 @@ import { makeNodePowers } from '../../src/platform/node/powers.js';
 const nodePowers = makeNodePowers();
 
 /** @import {ExecutionContext} from 'ava' */
+/** @import { WorkerMeta } from '../../src/store/store.js' */
 
 /**
  * @param {ExecutionContext} t
  * @param {string} statePath
  * @param {Record<string, string>} [env]
+ * @param {string} [startupPhase]
  */
-const launch = async (t, statePath, env = {}) => {
+const launch = async (t, statePath, env, startupPhase) => {
   const child = fork(
     fileURLToPath(new URL('./process-daemon.mjs', import.meta.url)),
-    [statePath],
+    startupPhase === undefined ? [statePath] : [statePath, startupPhase],
     {
       env: { ...process.env, ...env },
       execArgv: [],
@@ -76,8 +78,36 @@ const launch = async (t, statePath, env = {}) => {
     if (message.event === 'error') throw Error(message.message);
     return message;
   };
-  t.is((await receive()).event, 'ready');
-  return { child, exited, receive };
+  const announcement = await receive();
+  t.deepEqual(
+    announcement,
+    startupPhase === undefined
+      ? { event: 'ready' }
+      : { event: 'boundary', phase: startupPhase },
+  );
+  const kill = async () => {
+    child.kill('SIGKILL');
+    const [, signal] = await exited;
+    t.is(signal, 'SIGKILL');
+  };
+  return { child, exited, kill, receive };
+};
+
+/** @param {string} path */
+const readCheckpointState = async path => {
+  const config = await readFile(join(path, 'process.json'), 'utf8');
+  const { ownerId } = /** @type {{ownerId: string}} */ (JSON.parse(config));
+  const workerPath = join(path, 'workers', ownerId);
+  const [metaText, journal, hubText] = await Promise.all([
+    readFile(join(workerPath, 'meta.json'), 'utf8'),
+    readFile(join(workerPath, 'journal.jsonl'), 'utf8'),
+    readFile(join(path, 'hub.json'), 'utf8'),
+  ]);
+  return {
+    meta: /** @type {WorkerMeta} */ (JSON.parse(metaText)),
+    journal,
+    watermark: JSON.parse(hubText).sessions[ownerId].processedUpTo,
+  };
 };
 
 for (const phase of ['journal', 'heap', 'output', 'snapshot']) {
@@ -88,15 +118,24 @@ for (const phase of ['journal', 'heap', 'output', 'snapshot']) {
       const path = await mkdtemp(join(tmpdir(), 'thixotrope-kill-'));
       t.teardown(() => rm(path, { recursive: true, force: true }));
       const first = await launch(t, path);
+      const before =
+        phase === 'snapshot' ? await readCheckpointState(path) : undefined;
       first.child.send({ command: 'kill-at', phase });
       t.deepEqual(await first.receive(), { event: 'boundary', phase });
+      if (before) {
+        const { meta, journal } = await readCheckpointState(path);
+        t.is(meta.pendingSnapshot, undefined);
+        t.not(meta.snapshot?.token, before.meta.snapshot?.token);
+        const { base } = /** @type {{base: number}} */ (
+          JSON.parse(journal.split('\n', 1)[0])
+        );
+        t.true(base < (meta.snapshot?.cut ?? 0));
+      }
       const abandoned = await readdir(join(path, 'heaps', 'incarnations'));
-      first.child.kill('SIGKILL');
-      const [, signal] = await first.exited;
-      t.is(signal, 'SIGKILL');
+      await first.kill();
       const second = await launch(t, path);
-      // Recovery reclaims old writable copies before resuming journal suffixes
-      // in fresh incarnations. No abandoned database becomes a recovery image.
+      // The ownership helper reclaims any abandoned bootstrap directories
+      // before recovery opens the published databases.
       const recovered = await readdir(join(path, 'heaps', 'incarnations'));
       t.deepEqual(
         recovered.filter(name => abandoned.includes(name)),
@@ -109,6 +148,91 @@ for (const phase of ['journal', 'heap', 'output', 'snapshot']) {
     },
   );
 }
+
+for (const phase of ['checkpoint-intent', 'checkpoint-commit']) {
+  test.serial(
+    `repeated SIGKILL recovery at ${phase} selects the matching heap token`,
+    async t => {
+      t.timeout(120_000);
+      const path = await mkdtemp(join(tmpdir(), 'thixotrope-checkpoint-kill-'));
+      t.teardown(() => rm(path, { recursive: true, force: true }));
+      const first = await launch(t, path);
+      const before = await readCheckpointState(path);
+      first.child.send({ command: 'kill-at', phase });
+      t.deepEqual(await first.receive(), { event: 'boundary', phase });
+      const interrupted = await readCheckpointState(path);
+      const { pendingSnapshot: intent } = interrupted.meta;
+      const baseline = before.meta.snapshot;
+      if (typeof baseline?.ref !== 'string' || !baseline.token || !intent) {
+        throw Error('Expected both a committed heap token and an intent');
+      }
+      t.deepEqual(interrupted.meta.snapshot, baseline);
+      t.is(intent.ref, baseline.ref);
+      t.not(intent.token, baseline.token);
+      t.true(intent.cut > (baseline.cut ?? 0));
+      t.true(interrupted.journal.startsWith(before.journal));
+      t.not(interrupted.journal, before.journal);
+      t.is(interrupted.watermark, String(intent.outboundBase));
+      await first.kill();
+
+      // Interrupt the restart immediately after it records the resolved
+      // intent. The journal still contains the entries from the first crash.
+      const second = await launch(t, path, undefined, 'checkpoint-recovery');
+      const recovered = await readCheckpointState(path);
+      t.is(recovered.meta.pendingSnapshot, undefined);
+      t.is(recovered.journal, interrupted.journal);
+      t.is(recovered.watermark, interrupted.watermark);
+      const selected =
+        phase === 'checkpoint-commit'
+          ? intent
+          : {
+              ...baseline,
+              outboundBase: before.meta.outboundBase,
+              hubDelivery: before.meta.hubDelivery,
+            };
+      const { outboundBase, hubDelivery, ...snapshot } = selected;
+      t.deepEqual(recovered.meta.snapshot, snapshot);
+      t.is(recovered.meta.outboundBase, outboundBase);
+      t.is(recovered.meta.hubDelivery, hubDelivery);
+      await second.kill();
+
+      const third = await launch(t, path);
+      const resumed = await readCheckpointState(path);
+      t.deepEqual(resumed.meta.snapshot, snapshot);
+      t.is(resumed.meta.pendingSnapshot, undefined);
+      t.is(resumed.watermark, interrupted.watermark);
+      third.child.send({ command: 'read' });
+      t.deepEqual(await third.receive(), { event: 'result', count: '1' });
+      third.child.send({ command: 'stop' });
+      await third.exited;
+    },
+  );
+}
+
+test.serial('a failed intent write leaves the journal recoverable', async t => {
+  t.timeout(120_000);
+  const path = await mkdtemp(join(tmpdir(), 'thixotrope-checkpoint-write-'));
+  t.teardown(() => rm(path, { recursive: true, force: true }));
+  const first = await launch(t, path);
+  const before = await readCheckpointState(path);
+  first.child.send({ command: 'kill-at', phase: 'fail-intent-write' });
+  await t.throwsAsync(first.receive, {
+    message: /injected checkpoint intent write failure/,
+  });
+  const interrupted = await readCheckpointState(path);
+  t.deepEqual(interrupted.meta.snapshot, before.meta.snapshot);
+  t.is(interrupted.meta.pendingSnapshot, undefined);
+  t.true(interrupted.journal.startsWith(before.journal));
+  t.not(interrupted.journal, before.journal);
+  await first.kill();
+
+  const recovered = await launch(t, path);
+  t.is((await readCheckpointState(path)).watermark, interrupted.watermark);
+  recovered.child.send({ command: 'read' });
+  t.deepEqual(await recovered.receive(), { event: 'result', count: '1' });
+  recovered.child.send({ command: 'stop' });
+  await recovered.exited;
+});
 
 test.serial(
   'quarantined workers can be inspected without waking or modifying state',
