@@ -226,6 +226,20 @@ test('journal operations and worker checks trace to distinct lines in a shared f
         'syncFiles.writeTextAtomic(journalPath, text);', 'writeJournalFile(journal);'],
     },
     {
+      id: 'IH-RECOVERY-CUT-1',
+      file: 'packages/thixotrope/src/core/durable-worker-transport.js',
+      group: 'code',
+      names: ['const checkpointInternal =',
+        'store.setMeta({ ...store.getMeta(), pendingSnapshot: prepared });',
+        'running.snapshot(prepare, sleeping)'],
+    },
+    {
+      id: 'IH-RECOVERY-CUT-1',
+      file: supervisor,
+      group: 'code',
+      names: ['prepare?.(ref, nextToken)', "op: 'checkpoint',", 'token: nextToken,'],
+    },
+    {
       id: heap,
       file: workerTest,
       group: 'tests',
@@ -496,7 +510,8 @@ test('recovery impact connects each failure mode to the code and its witnesses',
       'IH-RECOVERY-INPUT-1',
       [host + 'core/durable-worker-transport.js', host + 'store/store-fs.js',
         host + 'net/hub.js', host + 'platform/node/sync-files.js'],
-      ['packages/thixotrope/test/worker-journal-append.test.js',
+      ['packages/thixotrope/test/daemon-journal-recovery.test.js',
+        'packages/thixotrope/test/worker-journal-append.test.js',
         'packages/thixotrope/test/worker-store-journal.test.js'],
     ],
     [
@@ -658,6 +673,141 @@ test('impact preserves usage errors and unknown IDs with or without a recognized
   const trace = run('trace', unknown, '--json');
   equal(trace.status, 1);
   equal(JSON.parse(trace.stdout).known, false);
+});
+
+test('a worker status registry path traces its declared requirement and source line', () => {
+  const path = 'spec/registries/worker-status-write-vectors.md';
+  const id = 'IH-RECOVERY-IDLE-1';
+  const text = run('trace', 'rust/engine/' + path);
+  equal(text.status, 0, text.stderr);
+  ok(text.stdout.includes(id));
+
+  const result = run('trace', path, '--json');
+  equal(result.status, 0, result.stderr);
+  const trace = JSON.parse(result.stdout);
+  const definition = run('trace', id, '--json');
+  equal(definition.status, 0, definition.stderr);
+  const req = JSON.parse(definition.stdout).requirement;
+  const lines = readFileSync(join(engine, path), 'utf8').split('\n');
+  deepEqual(trace, {
+    file: path,
+    line: null,
+    ids: [{
+      id,
+      known: true,
+      text: req.text,
+      owner: req.owner,
+      where: `${req.file}:${req.line}`,
+      lines: [lines.indexOf('  - ' + id) + 1],
+    }],
+  });
+});
+
+test('a registry declaration traces only the requirement on that line', () => {
+  const registry = 'spec/registries/worker-recovery-vectors.md';
+  const id = 'IH-RECOVERY-INTENT-1';
+  const lines = readFileSync(join(engine, registry), 'utf8').split('\n');
+  const line = lines.indexOf('  - ' + id) + 1;
+  ok(line);
+  const arg = `${registry}:${line}`;
+  const result = run('trace', arg, '--json');
+  equal(result.status, 0, result.stderr);
+  const trace = JSON.parse(result.stdout);
+  equal(trace.line, line);
+  equal(trace.ids.length, 1);
+  equal(trace.ids[0].id, id);
+  const text = run('trace', arg);
+  equal(text.status, 0, text.stderr);
+  ok(text.stdout.includes(id));
+  ok(!text.stdout.includes('IH-RECOVERY-REPLAY-1'));
+});
+
+test('document impact preserves paths and matches ID impact in a mixed query', () => {
+  const registry = 'spec/registries/worker-recovery-vectors.md';
+  const decision = 'rust/engine/spec/decisions/worker-publication.md';
+  const policy = join(engine, 'spec/nodes/checkpoint-policy.md');
+  const replay = 'IH-RECOVERY-REPLAY-1';
+  const intent = 'IH-RECOVERY-INTENT-1';
+  const baseline = run(
+    'impact', replay, intent, 'worker-publication', 'checkpoint-policy', heap, '--json',
+  );
+  equal(baseline.status, 0, baseline.stderr);
+  const result = run('impact', registry, decision, policy, heap, '--json');
+  equal(result.status, 0, result.stderr);
+  const impact = JSON.parse(result.stdout);
+  const expected = JSON.parse(baseline.stdout);
+  deepEqual(impact.inputs, [
+    { arg: registry, kind: 'registry', requirements: [intent, replay] },
+    { ...expected.inputs[2], arg: decision },
+    { ...expected.inputs[3], arg: policy },
+    expected.inputs[4],
+  ]);
+  deepEqual(impact.units, expected.units);
+  deepEqual(impact.dependents, expected.dependents);
+  deepEqual(impact.totals, expected.totals);
+  deepEqual(impact.unknown, []);
+
+  const unknown = 'spec/worker-recovery-vectors.md';
+  const mixed = run('impact', registry, unknown, '--json');
+  equal(mixed.status, 1, mixed.stderr);
+  const partial = JSON.parse(mixed.stdout);
+  deepEqual(partial.unknown, [unknown]);
+  deepEqual(partial.inputs, [impact.inputs[0]]);
+  equal(partial.totals.requirements, 2);
+});
+
+test('doctor reports invalid registry mappings in text and JSON', t => {
+  const temp = mkdtempSync(join(tmpdir(), 'ironhorse-registry-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const root = join(temp, 'rust/engine');
+  mkdirSync(join(root, 'targets'), { recursive: true });
+  cpSync(spec, join(root, 'spec'), { recursive: true });
+  symlinkSync(join(engine, 'targets/rust'), join(root, 'targets/rust'), 'dir');
+  symlinkSync(join(engine, '.specgraph'), join(root, '.specgraph'), 'dir');
+
+  const name = 'invalid-worker-vectors.md';
+  const id = 'IH-RECOVERY-IDLE-1';
+  const path = join(root, 'spec/registries', name);
+  writeFileSync(path, `---\naffects:\n  - ${id}\ntags:\n  - vector\n---\n`);
+  const valid = run('trace', path, '--root', root, '--json');
+  equal(valid.status, 0, valid.stderr);
+  equal(JSON.parse(valid.stdout).ids[0].id, id);
+  const cases = [
+    ['inline with unrelated list', `---\naffects: [${id}]\ntags:\n  - ${id}\n---\n`],
+    ['missing', '# Missing frontmatter\n'],
+    ['malformed', `---\naffects: [${id}]\n---\n`],
+    ['empty', '---\naffects:\n---\n'],
+    ['duplicate', `---\naffects:\n  - ${id}\n  - ${id}\n---\n`],
+    ['unknown', '---\naffects:\n  - IH-RECOVERY-UNKNOWN-1\n---\n'],
+    ['omitted', `---\naffects:\n  - ${id}\n---\n\nSee ${heap}.\n`],
+  ];
+  for (const [label, content] of cases) {
+    writeFileSync(path, content);
+    const result = run('doctor', '--json', '--root', root);
+    ok(result.status, label);
+    const report = JSON.parse(result.stdout);
+    equal(report.ok, false, label);
+    ok(report.checks.some(/** @param {{ message: string }} check */ check =>
+      check.message.includes(name)), label);
+  }
+
+  const text = run('doctor', '--root', root);
+  ok(text.status);
+  ok((text.stdout + text.stderr).includes(name));
+  const failed = text.stdout.match(/^FAIL  /gm)?.length ?? 0;
+  const notes = text.stdout.match(/^note  /gm)?.length ?? 0;
+  ok(text.stdout.includes(`doctor: ${failed} failed`));
+  if (notes) ok(text.stdout.includes(`, ${notes} note`));
+
+  const linked = join(root, 'spec/registries/worker-status-write-vectors.md');
+  writeFileSync(linked, `---\naffects:\n  - ${heap}\n---\n`);
+  const incomplete = run('doctor', '--root', root);
+  equal(incomplete.status, 1);
+  match(incomplete.stdout, /worker-status-write-vectors.md.*IH-RECOVERY-IDLE-1/);
+  rmSync(linked);
+  const missing = run('doctor', '--root', root);
+  equal(missing.status, 1);
+  match(missing.stdout, /missing registry spec\/registries\/worker-status-write-vectors.md/);
 });
 
 test('impact keeps missing bundles visible and resolves them when present', t => {
