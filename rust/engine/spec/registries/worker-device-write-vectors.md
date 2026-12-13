@@ -545,6 +545,40 @@ the same [publication rule](../decisions/worker-publication.md) as the control.
   A reduction in SQLite write calls or bytes alone is insufficient to select
   a production strategy.
 
+Use a disposable build to try a rollback journal for the private closing
+transaction, restoring WAL before close.
+Keep the normal executable as an independent reader and a timing control.
+Run the byte and sync counters on separately linked copies of each executable.
+Split their logs at ready and at close, and reject failed or missing operations.
+A first checkpoint that stays open followed by a closing checkpoint must keep
+the same WAL behavior in both builds.
+
+For the worker comparison, retain a 16 MiB byte array and change its last
+byte in a delivery before closing.
+Check ordered effects before publication and after resuming the main file
+alone, including an independent reopen by the control.
+Check the stored token against each worker's own reservation.
+Random reservations from different runs need not match.
+Time uninstrumented trials in alternating order.
+Separate boot, closing publication through directory sync, restart to ready
+and the first delivery after restart.
+Keep these observations separate from the five-worker service volume test,
+which includes the consumer's publication work.
+
+For a guest comparison, retain the regular file test's requirement for
+writeback from every WAL in the control.
+A rollback journal can leave the original WAL with only the seed and no new
+pages to write back during sleep.
+Keep the original verdict visible and assess that experiment separately.
+Verify the same five main files, seed lengths, removal of all original WALs,
+positive writeback for every main file and no more than the original seed
+page count written back for each WAL.
+Attribute journal traffic only via the VFS or count it within volume totals.
+Reject mixed activity in the sleep window, check the preceding windows and
+gaps for deliveries, and report different input counts across boots.
+Use separate guest boots with only worker and resulting system image hashes
+changed among the pinned inputs.
+
 ### Interpreting array shifts in application traffic
 
 For IH-RECOVERY-ARRAYS-1 and IH-RECOVERY-RESERVE-1, compare consecutive closed
