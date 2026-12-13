@@ -85,6 +85,31 @@ test('retained recovery impact ties the requirement to production sources and ch
   deepEqual(trace.tests, unit.tests);
 });
 
+test('recovery impact connects each failure mode to the code and its witnesses', () => {
+  const fixture = 'packages/thixotrope/test/ironhorse/';
+  const host = 'packages/thixotrope/src/';
+  /** @type {[string, string[], string[]][]} */
+  const cases = [
+    [
+      'IH-RECOVERY-EFFECT-1',
+      [worker, host + 'core/daemon.js', host + 'net/hub.js', host + 'core/durable-worker-transport.js'],
+      [fixture + 'observed-hub.mjs', fixture + 'reliability.js'],
+    ],
+    [
+      'IH-RECOVERY-STORAGE-1',
+      [worker, sqlite, host + 'platform/node/sync-files.js', host + 'store/store-fs.js'],
+      [workerTest, 'rust/engine/targets/native/test_worker_io.py', fixture + 'storage-faults.js'],
+    ],
+  ];
+  for (const [id, sources, checks] of cases) {
+    const result = run('impact', id, '--json');
+    equal(result.status, 0, result.stderr);
+    const [unit] = JSON.parse(result.stdout).units;
+    for (const file of sources) anchored(unit.code, file);
+    for (const file of checks) anchored(unit.tests, file);
+  }
+});
+
 test('native checkpoint impact resolves owned implementation and test annotations', () => {
   const result = run('impact', nativeCheckpoint, '--json');
   equal(result.status, 0, result.stderr);

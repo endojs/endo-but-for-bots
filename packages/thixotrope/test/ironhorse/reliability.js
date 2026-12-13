@@ -1,11 +1,14 @@
 // @ts-check
+import { decodeBase64 } from '@endo/base64';
 import { E } from '@endo/eventual-send';
+import { decodeHex } from '@endo/hex';
 import test from '@endo/ses-ava/test.js';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import {
   appendFile,
   copyFile,
+  cp,
   mkdir,
   mkdtemp,
   readFile,
@@ -22,6 +25,7 @@ import { inspectIronhorseStore } from '../../src/ironhorse/inspect-ironhorse.js'
 import { makeFixture } from './_fixture.js';
 
 import { makeNodePowers } from '../../src/platform/node/powers.js';
+import { readDelivery, readMarker } from './effect-replay.js';
 
 const nodePowers = makeNodePowers();
 
@@ -41,6 +45,7 @@ const launch = async (t, statePath, env, startupPhase) => {
     {
       env: { ...process.env, ...env },
       execArgv: [],
+      serialization: 'advanced',
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     },
   );
@@ -93,21 +98,112 @@ const launch = async (t, statePath, env, startupPhase) => {
   return { child, exited, kill, receive };
 };
 
-/** @param {string} path */
-const readCheckpointState = async path => {
-  const config = await readFile(join(path, 'process.json'), 'utf8');
-  const { ownerId } = /** @type {{ownerId: string}} */ (JSON.parse(config));
-  const workerPath = join(path, 'workers', ownerId);
-  const [metaText, journal, hubText] = await Promise.all([
+/**
+ * @param {string} path
+ * @param {string} workerId
+ */
+const readWorker = async (path, workerId) => {
+  const workerPath = join(path, 'workers', workerId);
+  const [metaText, journal] = await Promise.all([
     readFile(join(workerPath, 'meta.json'), 'utf8'),
     readFile(join(workerPath, 'journal.jsonl'), 'utf8'),
-    readFile(join(path, 'hub.json'), 'utf8'),
   ]);
   return {
     meta: /** @type {WorkerMeta} */ (JSON.parse(metaText)),
     journal,
-    watermark: JSON.parse(hubText).sessions[ownerId].processedUpTo,
   };
+};
+
+/**
+ * @typedef {object} HubSession
+ * @property {string} processedUpTo
+ * @property {string} nextDelivery
+ * @property {string[]} queue
+ * @property {string[]} queueSequences
+ */
+
+/** @param {string} path */
+const readCheckpointState = async path => {
+  const config = await readFile(join(path, 'process.json'), 'utf8');
+  const { ownerId, recorderId } =
+    /** @type {{ ownerId: string, recorderId?: string }} */ (
+      JSON.parse(config)
+    );
+  const [owner, hubText, recorder] = await Promise.all([
+    readWorker(path, ownerId),
+    readFile(join(path, 'hub.json'), 'utf8'),
+    recorderId === undefined ? undefined : readWorker(path, recorderId),
+  ]);
+  const { sessions } = /** @type {{ sessions: Record<string, HubSession> }} */ (
+    JSON.parse(hubText)
+  );
+  return {
+    ...owner,
+    ownerId,
+    watermark: sessions[ownerId].processedUpTo,
+    recorder:
+      recorder === undefined || recorderId === undefined
+        ? undefined
+        : { ...recorder, hub: sessions[recorderId] },
+  };
+};
+
+/**
+ * @typedef {object} InputRecord
+ * @property {string} b64
+ * @property {string} [hubSequence]
+ */
+
+/** @param {string} journal */
+const journalEntries = journal => {
+  const [header, ...lines] = journal.trimEnd().split('\n');
+  const { base } = /** @type {{ base: number }} */ (JSON.parse(header));
+  return {
+    base,
+    entries: lines.map((line, offset) => ({
+      index: base + offset,
+      .../** @type {InputRecord} */ (JSON.parse(line)),
+    })),
+  };
+};
+
+/** @param {string} path */
+const readEffectState = async path => {
+  const state = await readCheckpointState(path);
+  const { recorder } = state;
+  if (recorder === undefined) throw Error('missing recorder state');
+  const { base, entries } = journalEntries(recorder.journal);
+  const markers = entries
+    .map(({ b64, index, hubSequence }) => {
+      const bytes = decodeBase64(b64);
+      return { index, hubSequence, bytes, marker: readMarker(bytes) };
+    })
+    .filter(row => row.marker !== undefined);
+  const queue = recorder.hub.queue
+    .map((hex, index) => ({
+      bytes: decodeHex(hex),
+      hubSequence: recorder.hub.queueSequences[index],
+    }))
+    .filter(row => readMarker(row.bytes) !== undefined);
+  const ownerJournal = journalEntries(state.journal);
+  return {
+    ...state,
+    recorder,
+    markers,
+    queue,
+    ownerJournal,
+    recorderJournalLength: base + entries.length,
+  };
+};
+
+/** @param {string} path */
+const readEffectObservations = async path => {
+  const text = await readFile(path, 'utf8');
+  return text
+    .trimEnd()
+    .split('\n')
+    .filter(Boolean)
+    .map(line => JSON.parse(line));
 };
 
 for (const phase of ['journal', 'heap', 'output', 'snapshot']) {
@@ -148,6 +244,263 @@ for (const phase of ['journal', 'heap', 'output', 'snapshot']) {
     },
   );
 }
+
+test.serial(
+  'multi-frame worker effects replay across SIGKILL boundaries',
+  async t => {
+    t.timeout(120_000);
+    const root = await mkdtemp(join(tmpdir(), 'thixotrope-replay-'));
+    t.teardown(() => rm(root, { recursive: true, force: true }));
+    const seedPath = join(root, 'seed');
+
+    /**
+     * @param {string} path
+     * @param {string} name
+     * @param {string} [phase]
+     */
+    const start = async (path, name, phase) => {
+      const observations = join(root, `${name}.jsonl`);
+      await writeFile(observations, '');
+      const run = await launch(
+        t,
+        path,
+        { THIXOTROPE_EFFECT_OBSERVATIONS: observations },
+        phase,
+      );
+      return {
+        ...run,
+        observations: () => readEffectObservations(observations),
+        stop: async () => {
+          run.child.send({ command: 'stop' });
+          const exit = await run.exited;
+          t.deepEqual(exit, [0, null]);
+        },
+      };
+    };
+
+    const seed = await start(seedPath, 'seed');
+    await seed.stop();
+    const baseline = await readEffectState(seedPath);
+    const { outboundBase, snapshot: ownerSnapshot } = baseline.meta;
+    const { snapshot: recorderSnapshot } = baseline.recorder.meta;
+    if (
+      outboundBase === undefined ||
+      ownerSnapshot?.token === undefined ||
+      ownerSnapshot.cut === undefined ||
+      recorderSnapshot?.token === undefined ||
+      recorderSnapshot.cut === undefined
+    ) {
+      throw Error('missing seed checkpoints');
+    }
+    t.is(String(outboundBase), baseline.watermark);
+    t.is(
+      baseline.recorder.meta.hubDelivery,
+      baseline.recorder.hub.nextDelivery,
+    );
+    t.is(baseline.ownerJournal.base, ownerSnapshot.cut);
+    t.is(baseline.recorderJournalLength, recorderSnapshot.cut);
+    t.deepEqual(baseline.ownerJournal.entries, []);
+    t.deepEqual(journalEntries(baseline.recorder.journal).entries, []);
+    t.deepEqual(baseline.queue, []);
+
+    const expectedMarkers = ['sync', 'job', 'nested'].map(name => ({
+      name,
+      count: 1n,
+    }));
+    /** @param {Awaited<ReturnType<typeof start>>} run */
+    const assertGuestState = async run => {
+      run.child.send({ command: 'effect-read' });
+      const result = await run.receive();
+      t.deepEqual(result, {
+        event: 'result',
+        count: 1n,
+        markers: expectedMarkers.map(({ name, count }) => [name, count]),
+      });
+    };
+
+    const uninterruptedPath = join(root, 'uninterrupted');
+    await cp(seedPath, uninterruptedPath, { recursive: true });
+    const uninterrupted = await start(uninterruptedPath, 'uninterrupted');
+    uninterrupted.child.send({ command: 'effect-trigger' });
+    t.deepEqual(await uninterrupted.receive(), { event: 'effect-delivered' });
+    const expected = await readEffectState(uninterruptedPath);
+    const observed = await uninterrupted.observations();
+    const [expectedBatch] = observed.filter(event => event.event === 'batch');
+    const [expectedDispatch] = observed.filter(
+      event => event.event === 'dispatch',
+    );
+    t.is(observed.filter(event => event.event === 'batch').length, 1);
+    t.is(observed.filter(event => event.event === 'dispatch').length, 1);
+    t.deepEqual(
+      observed.find(event => event.event === 'marker-append'),
+      {
+        event: 'marker-append',
+        name: 'sync',
+        awake: false,
+      },
+    );
+    const frames = /** @type {{ b64: string, sequenceNumber: number }[]} */ (
+      expectedBatch.frames
+    );
+    t.is(expectedBatch.workerId, baseline.ownerId);
+    t.deepEqual(
+      frames.map(({ sequenceNumber }) => sequenceNumber),
+      frames.map((_, index) => outboundBase + index + 1),
+    );
+    t.deepEqual(
+      frames.map(({ b64 }) => readMarker(decodeBase64(b64))).filter(Boolean),
+      expectedMarkers,
+    );
+    const lastSequence = String(frames.at(-1)?.sequenceNumber);
+    t.is(expected.watermark, lastSequence);
+    t.deepEqual(
+      expected.markers.map(row => row.marker),
+      expectedMarkers,
+    );
+    t.deepEqual(
+      expected.markers.map(row => row.hubSequence),
+      expectedMarkers.map((_, index) =>
+        String(BigInt(baseline.recorder.hub.nextDelivery) + BigInt(index) + 1n),
+      ),
+    );
+    const input = expected.ownerJournal.entries.find(
+      ({ b64 }) => readDelivery(decodeBase64(b64))?.method === 'incrAndFanOut',
+    );
+    if (input === undefined) throw Error('missing qualifying counter input');
+    t.is(input.index, ownerSnapshot.cut);
+    t.is(input.b64, expectedDispatch.b64);
+    await assertGuestState(uninterrupted);
+    await uninterrupted.stop();
+
+    /**
+     * @param {Awaited<ReturnType<typeof readEffectState>>} state
+     * @param {string} label
+     */
+    const assertPredecessor = (state, label) => {
+      t.deepEqual(state.meta.snapshot, ownerSnapshot, label);
+      t.is(state.meta.pendingSnapshot, undefined, label);
+      t.is(state.meta.outboundBase, outboundBase, label);
+      t.deepEqual(state.ownerJournal.entries[0], input, label);
+    };
+    /**
+     * @param {Awaited<ReturnType<typeof start>>} run
+     * @param {string} label
+     */
+    const assertReplay = async (run, label) => {
+      const events = await run.observations();
+      t.deepEqual(
+        events.filter(
+          event => event.event === 'dispatch' || event.event === 'batch',
+        ),
+        [expectedDispatch, expectedBatch],
+        label,
+      );
+    };
+
+    /** @param {string} phase */
+    const verifyInterruption = async phase => {
+      const path = join(root, phase);
+      await cp(seedPath, path, { recursive: true });
+      const live = await start(path, `${phase}-live`);
+      live.child.send({ command: 'effect-trigger', phase });
+      t.deepEqual(await live.receive(), { event: 'boundary', phase });
+      await live.kill();
+      await assertReplay(live, phase);
+
+      const stopped = await readEffectState(path);
+      assertPredecessor(stopped, phase);
+      if (phase === 'before-hub-commit') {
+        t.is(stopped.watermark, baseline.watermark, phase);
+        t.deepEqual(stopped.queue, [], phase);
+        t.deepEqual(stopped.markers, [], phase);
+      } else {
+        t.is(stopped.watermark, lastSequence, phase);
+        t.deepEqual(
+          stopped.queue.map(row => row.bytes),
+          expected.markers.map(row => row.bytes),
+          phase,
+        );
+        if (phase === 'after-hub-commit') {
+          t.deepEqual(stopped.markers, [], phase);
+        } else {
+          t.deepEqual(stopped.markers, expected.markers.slice(0, 1), phase);
+          t.deepEqual(
+            stopped.queue[0],
+            {
+              bytes: expected.markers[0].bytes,
+              hubSequence: expected.markers[0].hubSequence,
+            },
+            phase,
+          );
+        }
+      }
+
+      /** @param {number} attempt */
+      const interruptStartup = async attempt => {
+        const label = `${phase}-startup-${attempt}`;
+        const replay = await start(path, label, 'before-replay-sink');
+        await replay.kill();
+        await assertReplay(replay, label);
+        const interrupted = await readEffectState(path);
+        assertPredecessor(interrupted, label);
+        t.is(interrupted.watermark, stopped.watermark, label);
+        t.deepEqual(
+          interrupted.markers,
+          expected.markers.slice(0, interrupted.markers.length),
+          label,
+        );
+      };
+      await interruptStartup(1);
+      await interruptStartup(2);
+
+      const resumed = await start(path, `${phase}-resumed`);
+      await assertReplay(resumed, phase);
+      const recovered = await readEffectState(path);
+      t.is(recovered.watermark, lastSequence, phase);
+      t.deepEqual(recovered.markers, expected.markers, phase);
+      await assertGuestState(resumed);
+
+      resumed.child.send({ command: 'effect-sleep' });
+      t.deepEqual(await resumed.receive(), {
+        event: 'slept',
+        awake: [false, false],
+      });
+      const checkpointed = await readEffectState(path);
+      if (
+        checkpointed.meta.snapshot?.token === undefined ||
+        checkpointed.meta.snapshot.cut === undefined ||
+        checkpointed.recorder.meta.snapshot?.token === undefined ||
+        checkpointed.recorder.meta.snapshot.cut === undefined
+      ) {
+        throw Error('missing checkpoints after sleep');
+      }
+      t.not(checkpointed.meta.snapshot.token, ownerSnapshot.token);
+      t.not(checkpointed.recorder.meta.snapshot.token, recorderSnapshot.token);
+      t.is(checkpointed.ownerJournal.base, checkpointed.meta.snapshot.cut);
+      t.deepEqual(checkpointed.ownerJournal.entries, []);
+      t.is(
+        checkpointed.recorderJournalLength,
+        checkpointed.recorder.meta.snapshot.cut,
+      );
+      t.deepEqual(journalEntries(checkpointed.recorder.journal).entries, []);
+      await resumed.stop();
+
+      const clean = await start(path, `${phase}-clean`);
+      t.deepEqual(await clean.observations(), [], phase);
+      const restarted = await readEffectState(path);
+      t.deepEqual(restarted.meta, checkpointed.meta, phase);
+      t.deepEqual(restarted.recorder.meta, checkpointed.recorder.meta, phase);
+      t.deepEqual(restarted.ownerJournal, checkpointed.ownerJournal, phase);
+      t.is(restarted.recorder.journal, checkpointed.recorder.journal, phase);
+      await assertGuestState(clean);
+      await clean.stop();
+    };
+
+    await verifyInterruption('before-hub-commit');
+    await verifyInterruption('after-hub-commit');
+    await verifyInterruption('after-first-destination-append');
+  },
+);
 
 for (const phase of ['checkpoint-intent', 'checkpoint-commit']) {
   test.serial(
