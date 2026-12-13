@@ -434,6 +434,51 @@ Status still reads worker metadata.
 Record filesystem access-time settings and control traffic when interpreting
 activity around the sample boundaries.
 
+### Control socket writes
+
+Reading [cached worker status](../../../../packages/thixotrope/src/core/daemon.js)
+directly left the filesystem alone in the daemon trial.
+A local client also connects to a [native adapter](../../../../packages/thixotrope/resources/control/ephemeral.js).
+The adapter obtains an administration facet through the hub and releases it on
+disconnect.
+The [hub](../../../../packages/thixotrope/src/net/hub.js) persists routing changes
+even when it routes through a disposable adapter session.
+The daemon also records endpoint tables under its reserved worker ID.
+On the [filesystem store](../../../../packages/thixotrope/src/store/store-fs.js),
+each atomic replacement writes and syncs a scratch file, renames it and syncs
+the parent directory.
+
+Run the [status comparison](../../spec/registries/worker-status-write-vectors.md)
+with the [Linux guest setup](#observing-automatic-sleep-on-linux) and
+`--suite status-writes --timeout 180`.
+The [driver](../../../../packages/thixotrope/test/ironhorse/status-writes.mjs)
+used the normal supervisor and local control client with a counter around
+successful store submissions.
+The guest drained device writes at the boundaries and allowed a second for
+connection cleanup inside each trial.
+It compared every response with a settled baseline without exporting those
+responses.
+All five workers stayed asleep and their counters and journal positions stayed fixed.
+
+| Four requests per active trial | Hub saves | Endpoint table saves | Volume bytes |
+| --- | ---: | ---: | ---: |
+| No requests | 0 | 0 | 0 |
+| Four connections | 36 | 28 | 5,677,056 |
+| One connection | 18 | 13 | 2,883,584 |
+| One connection | 18 | 13 | 2,981,888 |
+| Four connections | 36 | 28 | 6,184,960 |
+| No requests | 0 | 0 | 0 |
+
+The [two orders](evidence/status-writes.json) both favored sharing the connection.
+Across eight requests the guest wrote 5,996,544 fewer bytes, a 50.6% reduction.
+Hub submissions fell from 2,125,284 bytes to 1,093,904 bytes and endpoint table
+submissions fell from 212,982 bytes to 98,726 bytes.
+No other host store category recorded writes.
+The [checker](status_writes.py) keeps these submissions separate from device
+counters, which include filesystem metadata and journaling.
+This local comparison does not establish the effect on a different hub store
+or the source of all writes on the tower.
+
 ### Heap size and elapsed time
 
 Use the [same guest setup](#observing-automatic-sleep-on-linux) with

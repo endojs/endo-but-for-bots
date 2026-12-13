@@ -25,7 +25,7 @@ elif command -v busybox >/dev/null; then
 fi
 options=data=ordered
 case "$1" in
-  writes-*|daemon-writes|arrays-baseline|arrays-reserved|service|service-files|service-size|workspace-arrays) options=data=ordered,noatime ;;
+  writes-*|daemon-writes|status-writes|arrays-baseline|arrays-reserved|service|service-files|service-size|workspace-arrays) options=data=ordered,noatime ;;
 esac
 mount -t ext4 -o "$options" /dev/vda /state
 test "$(findmnt -nr -o MAJ:MIN --mountpoint /state)" = "$(cat /sys/block/vda/dev)"
@@ -151,6 +151,9 @@ case "$1" in
     test ! -S "$state/control.sock"
     rmdir "$service_cgroup"
     trap 'echo IH-ERROR' EXIT
+    ;;
+  status-writes)
+    node packages/thixotrope/test/ironhorse/status-writes.mjs
     ;;
   daemon-writes)
     node packages/thixotrope/scripts/measure-ironhorse-daemon.mjs

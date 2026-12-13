@@ -44,6 +44,9 @@ SERVICE_FILES = "service-files"
 SERVICE_SIZE = "service-size"
 WORKSPACE_ARRAYS = "workspace-arrays"
 SERVICE_SUITES = (SERVICE, SERVICE_FILES, SERVICE_SIZE, WORKSPACE_ARRAYS)
+STATUS_WRITES = "status-writes"
+SERVICE_RUNTIMES = (*SERVICE_SUITES, STATUS_WRITES)
+STATUS_DRIVER = TEST / "status-writes.mjs"
 SERVICE_WINDOWS = 4
 SERVICE_CLI = Path("packages/thixotrope/bin/thix.js")
 SERVICE_SAMPLER = BENCHMARK.with_name("sample-ironhorse-service.mjs")
@@ -119,7 +122,7 @@ def stage_runtime(app, suite):
         "far harden hex immutable-arraybuffer init is-well-formed-string lockdown marshal "
         "memoize nat ocapn pass-style promise-kit ses stream syrup-frame thixotrope utf8"
     ).split()
-    if suite in SERVICE_SUITES:
+    if suite in SERVICE_RUNTIMES:
         packages.extend(("cjs-module-analyzer compartment-mapper crc32 exo module-source "
                          "path-compare patterns trampoline zip").split())
     for name in packages:
@@ -147,7 +150,7 @@ def stage_runtime(app, suite):
             shutil.copyfile(ROOT / path, app / path)
         if suite == "writes":
             return
-    elif suite in SERVICE_SUITES:
+    elif suite in SERVICE_RUNTIMES:
         stage_service_dependencies(app)
         resources = SERVICE_CLI.parent.parent / "resources"
         resource_files = [file.relative_to(ROOT) for name in ("clock", "control")
@@ -157,6 +160,8 @@ def stage_runtime(app, suite):
             paths.append(SERVICE_FILE_TRACE)
         if suite == WORKSPACE_ARRAYS:
             paths.append(WORKSPACE_READER)
+        if suite == STATUS_WRITES:
+            paths.extend([STATUS_DRIVER, SAMPLER])
         for path in paths:
             out = app / path
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -227,7 +232,7 @@ def boot(args, system, disk, action, report):
                      "checkpoint-recovery", APPEND, "effect-recovery-sync",
                      *SHORT_APPENDS, "effect-repair-rename")
     array_measurement = action in ARRAY_TRIALS
-    measuring = array_measurement or action in (DAEMON, *SERVICE_SUITES) or action.startswith("writes-")
+    measuring = array_measurement or action in (DAEMON, *SERVICE_RUNTIMES) or action.startswith("writes-")
     params = f"console=ttyAMA0 loglevel=2 root=/dev/vdb rootfstype=ext4 ro init=/init panic=1 -- {action}"
     if action in WRITEBACK_ACTIONS.get(args.suite, ()):
         params += " writeback"
@@ -297,6 +302,13 @@ def boot(args, system, disk, action, report):
                     if action != DAEMON or "observation" in records:
                         raise ValueError(f"unexpected daemon measurement for {action}")
                     records["observation"] = json.loads(line.removeprefix("IH-DAEMON "))
+                elif line.startswith("IH-STATUS "):
+                    if action != STATUS_WRITES or "observation" in records:
+                        raise ValueError("unexpected status measurement")
+                    row = json.loads(line.removeprefix("IH-STATUS "))
+                    if not isinstance(row, dict):
+                        raise ValueError("status measurement must be an object")
+                    records["observation"] = row
                 elif line.startswith("IH-SERVICE "):
                     if action not in SERVICE_SUITES:
                         raise ValueError(f"unexpected service measurement for {action}")
@@ -408,7 +420,7 @@ def boot(args, system, disk, action, report):
             if action == WORKSPACE_ARRAYS:
                 expected.extend(["captures", "restored"])
         else:
-            expected = ["observation"] if array_measurement or action == DAEMON else ["samples"]
+            expected = ["observation"] if array_measurement or action in (DAEMON, STATUS_WRITES) else ["samples"]
     if list(records) != expected:
         raise ValueError(f"{action}: expected {expected}, got {list(records)}")
     report["boots"].append({"action": action, "termination": "SIGKILL" if cut else "unmounted"})
@@ -429,7 +441,7 @@ def run(args, scratch):
         oracle = "array_writes.py" if args.suite == "arrays" else "device_writes.py"
         fixtures.extend([("driver", app / driver), ("sampler", app / SAMPLER),
                          ("oracle", HERE / oracle)])
-    elif args.suite in SERVICE_SUITES:
+    elif args.suite in SERVICE_RUNTIMES:
         source = app / "packages/thixotrope/src"
         fixtures.extend([("cli", app / SERVICE_CLI), ("sampler", app / SERVICE_SAMPLER),
                          ("oracle", HERE / "service_window.py"),
@@ -439,6 +451,15 @@ def run(args, scratch):
                          ("transport", source / "core/durable-worker-transport.js"),
                          ("store", source / "store/store-fs.js"),
                          ("engine_timing", source / "control/measured-engine.js")])
+        if args.suite == STATUS_WRITES:
+            fixtures.extend([("status_driver", app / STATUS_DRIVER),
+                             ("counter", app / SAMPLER),
+                             ("status_checker", HERE / "status_writes.py"),
+                             ("control", source / "control/local-control.js"),
+                             ("adapter", app / "packages/thixotrope/resources/control/ephemeral.js"),
+                             ("sync_files", source / "platform/node/sync-files.js"),
+                             ("hub", source / "net/hub.js"),
+                             ("hub_state", source / "net/hub-state.js")])
         if args.suite in (SERVICE_FILES, SERVICE_SIZE, WORKSPACE_ARRAYS):
             fixtures.extend([("workspaces", source / "control/workspaces.js"),
                              ("evaluate_source", source / "core/evaluate-source.js")])
@@ -530,6 +551,18 @@ def run(args, scratch):
                 from service_window import compare_series
 
                 report["checks"] = compare_series(report["observations"])
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            report["invalid"] = str(error)
+        return report
+
+    if args.suite == STATUS_WRITES:
+        from status_writes import verify_status_writes
+
+        disk = scratch / "status-writes.raw"
+        image(disk, 512)
+        report["observation"] = boot(args, system, disk, STATUS_WRITES, report)["observation"]
+        try:
+            report["checks"] = verify_status_writes(report["observation"])
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             report["invalid"] = str(error)
         return report
@@ -712,7 +745,7 @@ def main():
                         help="original workspaces.js for the service-files control")
     parser.add_argument("--suite",
                         choices=(*FIRST_CUTS, "flush", "publication", *WRITEBACK_ACTIONS,
-                                 *MEASUREMENT_DRIVERS, *SERVICE_SUITES),
+                                 *MEASUREMENT_DRIVERS, *SERVICE_RUNTIMES),
                         default="ordinary",
                         help="sqlite, flush and publication require the corresponding VFS probe build")
     parser.add_argument("--accel", choices=("hvf", "kvm", "tcg"), required=True)
