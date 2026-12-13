@@ -1,0 +1,37 @@
+---
+id: worker-measurements
+kind: decision
+status: decided
+affects: [IH-RECOVERY-FRAME-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-OBJECTS-1]
+sources: [ironhorse-baseline]
+---
+
+# Measure the work done by the shipping worker at each boundary
+
+## Decision
+
+A change to the cost of processing inbound bytes must be checked against the
+hardener installed by the boot bundle.
+The peer decodes the bytes and the pipe hardens a frame containing the view.
+The [frame checks](../nodes/worker-checkpoint-recovery.md#inbound-frame-hardening)
+isolate that operation, including an exhausted name table.
+A measurement of the VM's native hardener alone would miss a regression in SES.
+
+For wake and sleep, count SQLite read requests from the worker on either side of
+readiness and through close.
+Keep a separate eager comparison on the same checkpoint.
+A large buffer exercises sparse access to byte extents.
+A chain of objects exercises tracing of live references.
+Adding an array that points at each object also exercises validation of restored
+array entries.
+The [wake checks](../registries/worker-wake-vectors.md) report these shapes separately.
+Keep full validation and collection enabled even when they dominate a measurement.
+A zero-byte read count in one phase may mean that a previous phase read everything.
+
+## Alternatives
+
+Timing only the ready reply rewards moving work to the first delivery.
+End-to-end timings capture that cost but cannot distinguish decoding, collection and
+storage requests or identify which change would improve them.
+Record elapsed time on an ordinary build and read counts in the instrumented build.
+Neither a logical read count nor a warm-cache timing establishes device traffic.

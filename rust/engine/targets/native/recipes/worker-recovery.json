@@ -188,6 +188,22 @@
         "rust/engine/targets/native/test_worker_resume.py": "def verify_delivery_parity("
       }
     },
+    "IH-RECOVERY-OBJECTS-1": {
+      "sources": {
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "heapMode: stableRef == null ? 'create' : 'resume'",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "pub fn resume_from_store_lazy<",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn read_slot_page(",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs": "pub(super) fn restore_bulk_side_tables(",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn sweep_and_notify(",
+        "rust/engine/ironhorse-vm/src/interp/gc.rs": "pub fn collect_garbage(",
+        "rust/engine/ironhorse-vm/src/gc.rs": "pub fn collect_full("
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int read_probe(",
+        "rust/engine/targets/native/test_worker_reads.py": "def measure_reads(",
+        "rust/engine/targets/native/test_worker_objects.py": "def verify_object_reads("
+      }
+    },
     "IH-RECOVERY-FAULT-1": {
       "sources": {
         "rust/thixotrope-ironhorse-worker/src/main.rs": "Err(payload) if payload.is::<StoreFault>()",
