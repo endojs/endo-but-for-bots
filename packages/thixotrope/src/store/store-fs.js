@@ -206,6 +206,14 @@ export const makeFsStore = ({ syncFiles, paths }, statePath) => {
         repairJournalIfNeeded();
         return journalBase + journalCount;
       },
+      inspectJournal: () => {
+        pendingJournalRepair !== reopenJournal ||
+          Fail`Journal at ${q(journalPath)} has not been initialized`;
+        return harden({
+          length: journalBase + journalCount,
+          pending: pendingJournalRepair !== undefined,
+        });
+      },
       truncateJournal: upTo => {
         const { base, lines } = readJournal();
         if (upTo <= base) {

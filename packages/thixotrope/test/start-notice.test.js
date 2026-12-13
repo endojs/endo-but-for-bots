@@ -214,15 +214,22 @@ test.serial(
     t.regex(survivor.workerId, /^[a-f0-9]{32}$/);
     t.not(retired.workerId, survivor.workerId);
     const idle = workerMeta(daemon, survivor.workerId);
+    t.false(idle.pending);
     t.true(
       Object.values(idle.timings).every(
         ({ count, milliseconds }) => count === 0 && milliseconds === 0,
       ),
     );
 
-    await retired.wake();
+    const starting = retired.wake();
+    t.like(workerMeta(daemon, retired.workerId), {
+      pending: true,
+      awake: false,
+    });
+    await starting;
     t.like(workerMeta(daemon, retired.workerId), {
       debugLabel,
+      pending: false,
       timings: { coldStart: { count: 1 } },
     });
     t.deepEqual(workerMeta(daemon, survivor.workerId), idle);
@@ -232,6 +239,7 @@ test.serial(
     const sleeping = workerMeta(daemon, survivor.workerId);
     t.like(sleeping, {
       awake: false,
+      pending: false,
       startNotice: false,
       timings: { coldStart: { count: 1 }, sleep: { count: 1 } },
     });

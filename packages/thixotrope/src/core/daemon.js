@@ -1107,12 +1107,14 @@ const buildDaemon = async (
           allocationKey: _allocationKey,
           ...meta
         } = workerStore.getMeta();
+        const journal = workerStore.inspectJournal?.();
         return harden({
           workerId,
           ...meta,
           startNotice: startNotify !== undefined,
-          journalLength: workerStore.journalLength(),
+          journalLength: journal?.length ?? workerStore.journalLength(),
           awake: entry.transport.isAwake(),
+          pending: entry.transport.isPending() || journal?.pending === true,
           timings: entry.transport.timings(),
         });
       }),

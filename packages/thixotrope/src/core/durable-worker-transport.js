@@ -224,6 +224,7 @@ export const makeDurableWorkerTransport = (
    * retirement all serialize here.
    */
   const serial = makeSerialQueue();
+  let pendingOperations = 0n;
 
   // --- idle-sleep policy ---
 
@@ -239,7 +240,8 @@ export const makeDurableWorkerTransport = (
     }
   };
 
-  const armIdleTimer = () => {
+  const operationSettled = () => {
+    pendingOperations -= 1n;
     if (
       idleSleepMs === undefined ||
       destroyed ||
@@ -285,8 +287,9 @@ export const makeDurableWorkerTransport = (
    */
   const enqueue = operation => {
     noteActivity();
+    pendingOperations += 1n;
     const result = serial(operation);
-    result.then(armIdleTimer, armIdleTimer);
+    result.then(operationSettled, operationSettled);
     return result;
   };
 
@@ -955,6 +958,10 @@ export const makeDurableWorkerTransport = (
     /** Stop accepting frames; deliveries in flight drain. */
     end: () => connection.end(),
     isAwake: () => incarnation !== undefined,
+    isPending: () =>
+      pendingOperations > 0n ||
+      retry !== undefined ||
+      terminating !== undefined,
     /** Completed attempts and elapsed milliseconds, since transport creation. */
     timings: () =>
       harden({

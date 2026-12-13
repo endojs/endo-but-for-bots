@@ -140,8 +140,16 @@ test('reopening an intact journal syncs the file and directory once', async t =>
     path,
   ).provideWorkerStore(workerId);
 
+  t.throws(() => worker.inspectJournal?.(), {
+    message: /not been initialized/,
+  });
+  t.deepEqual(syncedPaths, []);
+  t.is(counts.readText, 0);
   t.is(worker.journalLength(), 2);
   t.deepEqual(syncedPaths, [journalPath, workerPath]);
+  const acknowledged = worker.inspectJournal?.();
+  t.deepEqual(acknowledged, { length: 2, pending: false });
+  t.true(Object.isFrozen(acknowledged));
   const recoveryReads = counts.readText;
   t.is(worker.journalLength(), 2);
   t.is(counts.readText, recoveryReads, 'the recovered length stays cached');
@@ -321,8 +329,9 @@ test('a failed append blocks journal use until the acknowledged prefix is durabl
       successfulDirectorySyncs += 1;
     }
   });
+  const { counting, counts } = makeCountingSyncFiles(syncFiles);
   const worker = makeFsStore(
-    { syncFiles, paths: nodePowers.paths },
+    { syncFiles: counting, paths: nodePowers.paths },
     path,
   ).provideWorkerStore(workerId);
   worker.appendJournal({ i: 0 });
@@ -333,8 +342,14 @@ test('a failed append blocks journal use until the acknowledged prefix is durabl
 
   failAppend = true;
   t.throws(() => worker.appendJournal({ i: 3 }), { is: appendFailure });
-  t.is(await readFile(journalPath, 'utf8'), [prefix, '{"i":3}\n'].join(''));
   failAppend = false;
+  const uncertainBytes = `${prefix}{"i":3}\n`;
+  t.is(await readFile(journalPath, 'utf8'), uncertainBytes);
+  const previousCounts = { ...counts };
+  const uncertainAppend = worker.inspectJournal?.();
+  t.deepEqual(uncertainAppend, { length: 3, pending: true });
+  t.deepEqual(counts, previousCounts, 'inspection does no journal I/O');
+  t.is(await readFile(journalPath, 'utf8'), uncertainBytes);
   failRepair = true;
 
   t.throws(() => worker.readJournal(), { is: repairFailure });
@@ -347,6 +362,8 @@ test('a failed append blocks journal use until the acknowledged prefix is durabl
   failRepair = false;
   t.is(worker.journalLength(), 3);
   t.true(successfulDirectorySyncs > directorySyncsBeforeRepair);
+  t.deepEqual(worker.inspectJournal?.(), { length: 3, pending: false });
+  t.deepEqual(uncertainAppend, { length: 3, pending: true });
   t.deepEqual(worker.readJournal(), [{ i: 1 }, { i: 2 }]);
   worker.appendJournal({ i: 3 });
   t.is(worker.journalLength(), 4);
@@ -409,6 +426,9 @@ for (const phase of ['scratch', 'directory']) {
     t.is(visibleJournal.split('\n')[0], JSON.stringify({ base }));
 
     const syncStart = syncAttempts.length;
+    t.deepEqual(worker.inspectJournal?.(), { length: 4, pending: true });
+    t.is(syncAttempts.length, syncStart, 'inspection does not sync the trim');
+    t.is(await readFile(journalPath, 'utf8'), visibleJournal);
     failAppend = true;
     t.throws(() => worker.appendJournal(entries[4]), { is: appendFailure });
     t.deepEqual(syncAttempts.slice(syncStart), [
@@ -418,6 +438,7 @@ for (const phase of ['scratch', 'directory']) {
     ]);
     failAppend = false;
     worker.appendJournal(entries[4]);
+    t.deepEqual(worker.inspectJournal?.(), { length: 5, pending: false });
     t.is(worker.journalLength(), 5);
     worker.appendJournal(entries[5]);
     t.is(worker.journalLength(), 6);
