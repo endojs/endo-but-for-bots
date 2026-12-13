@@ -11,6 +11,8 @@ ACTIVE = ("clean", "scalar", "sparse")
 DIRTY = ("scalar", "sparse")
 SECTOR_BYTES = 512
 COUNTERS = ("sectors", "writes", "flushes")
+DAEMON_WORKLOADS = ("control", "asleep", "inspect", "firstRead", "resident", "reads", "sleep")
+STORE_CATEGORIES = ("hub", "journal", "metadata", "other")
 
 
 def _natural(record, field, label):
@@ -18,6 +20,128 @@ def _natural(record, field, label):
     if type(value) is not int or value < 0:
         raise ValueError(f"{label}: invalid {field}")
     return value
+
+
+def _sample_deltas(sample, last, label, *, quiet=False, dirty=False):
+    if not isinstance(sample, dict):
+        raise ValueError(f"{label}: expected a block counter sample object")
+    elapsed = sample.get("elapsedMs")
+    if (type(elapsed) not in (int, float) or elapsed < 0 or
+            (type(elapsed) is float and not math.isfinite(elapsed))):
+        raise ValueError(f"{label}: invalid elapsedMs")
+    if quiet and elapsed < 25_000:
+        raise ValueError(f"{label}: quiet observation lasted less than 25 seconds")
+    deltas = {}
+    for counter in COUNTERS:
+        before = _natural(sample, f"{counter}Before", label)
+        after = _natural(sample, f"{counter}After", label)
+        if not last[counter] <= before <= after:
+            raise ValueError(f"{label}: {counter} counter regressed")
+        last[counter] = after
+        deltas[counter] = after - before
+    # A virtio flush can advance both request counters with no sectors written.
+    if deltas["sectors"] and not deltas["writes"]:
+        raise ValueError(f"{label}: inconsistent write sectors and requests")
+    if dirty and not deltas["sectors"]:
+        raise ValueError(f"{label}: dirty checkpoint recorded no block writes")
+    return deltas, elapsed
+
+
+def _block_totals(deltas, elapsed):
+    return {
+        "bytesWritten": deltas["sectors"] * SECTOR_BYTES,
+        "writesCompleted": deltas["writes"],
+        "flushesCompleted": deltas["flushes"],
+        "elapsedMs": elapsed,
+    }
+
+
+def verify_daemon_writes(observation):
+    """Check one daemon boot's ordered workload windows and return block totals."""
+    if not isinstance(observation, dict):
+        raise ValueError("expected a daemon-write observation object")
+    if _natural(observation, "verifiedCounter", "daemon-write observation") != 1:
+        raise ValueError("daemon-write observation: expected verifiedCounter=1")
+    samples = observation.get("samples")
+    if not isinstance(samples, list) or len(samples) != len(DAEMON_WORKLOADS):
+        raise ValueError("expected seven daemon-write samples")
+
+    last = dict.fromkeys(COUNTERS, 0)
+    results = []
+    for workload, sample in zip(DAEMON_WORKLOADS, samples):
+        if not isinstance(sample, dict) or sample.get("workload") != workload:
+            raise ValueError(f"expected daemon-write sample for {workload}")
+        asleep = workload == "asleep"
+        no_requests = asleep or workload == "resident"
+        first_read = workload == "firstRead"
+        sleeping = workload == "sleep"
+        expected_answers = {"firstRead": 1, "reads": 5}.get(workload, 0)
+        for field, expected in (
+            ("awakeBefore", 2 if workload in ("resident", "reads", "sleep") else 0),
+            ("inspections", 5 if workload == "inspect" else 0),
+            ("snapshots", 2 if sleeping else 0),
+        ):
+            if _natural(sample, field, workload) != expected:
+                raise ValueError(f"{workload}: expected {field}={expected}")
+
+        awake_after = _natural(sample, "awakeAfter", workload)
+        wakes = _natural(sample, "wakes", workload)
+        if asleep:
+            if awake_after > 2 or wakes != awake_after:
+                raise ValueError(f"{workload}: wakes must match the number of awake workers (0–2)")
+        else:
+            expected_awake = 2 if workload in ("firstRead", "resident", "reads") else 0
+            if awake_after != expected_awake:
+                raise ValueError(f"{workload}: expected awakeAfter={expected_awake}")
+            expected_wakes = 2 if first_read else 0
+            if wakes != expected_wakes:
+                raise ValueError(f"{workload}: expected wakes={expected_wakes}")
+
+        answers = sample.get("answers")
+        if (not isinstance(answers, list) or len(answers) != expected_answers or
+                any(type(answer) is not int or answer != 1 for answer in answers)):
+            raise ValueError(f"{workload}: expected {expected_answers} answers of one")
+        deliveries = _natural(sample, "deliveries", workload)
+        if no_requests:
+            if deliveries < wakes:
+                raise ValueError(f"{workload}: expected at least one delivery per wake")
+        elif (expected_answers and deliveries < expected_answers) or (
+                not expected_answers and deliveries != 0):
+            raise ValueError(f"{workload}: unexpected delivery count {deliveries}")
+
+        store = sample.get("store")
+        if not isinstance(store, dict):
+            raise ValueError(f"{workload}: expected a store observation object")
+        for category in STORE_CATEGORIES:
+            label = f"{workload} store {category}"
+            amounts = store.get(category)
+            if not isinstance(amounts, dict):
+                raise ValueError(f"{label}: expected write totals")
+            writes = _natural(amounts, "writes", label)
+            byte_count = _natural(amounts, "bytes", label)
+            if byte_count and not writes:
+                raise ValueError(f"{label}: submitted bytes with no completed writes")
+            if expected_answers and category == "hub" and (not writes or not byte_count):
+                raise ValueError(f"{label}: expected positive writes and bytes")
+            if category == "journal":
+                appends = _natural(amounts, "appends", label)
+                if appends > writes:
+                    raise ValueError(f"{label}: completed appends exceed writes")
+                gc_answers = _natural(amounts, "gcAnswers", label)
+                if gc_answers > appends:
+                    raise ValueError(f"{label}: gcAnswers exceeds completed appends")
+                if no_requests and appends != deliveries:
+                    raise ValueError(f"{label}: completed appends must match deliveries")
+                if expected_answers and (not appends or not byte_count):
+                    raise ValueError(f"{label}: expected positive appends and bytes")
+
+        deltas, elapsed = _sample_deltas(
+            sample, last, workload, quiet=no_requests, dirty=sleeping
+        )
+        if expected_answers and not deltas["sectors"]:
+            raise ValueError(f"{workload}: guest reads recorded no block writes")
+        results.append({"workload": workload, **_block_totals(deltas, elapsed)})
+    return results
 
 
 def verify_device_writes(rows):
@@ -72,36 +196,16 @@ def verify_device_writes(rows):
         last = previous.setdefault(boot, dict.fromkeys(COUNTERS, 0))
         for index, sample in enumerate(samples, 1):
             window = f"{label} sample {index}"
-            if not isinstance(sample, dict):
-                raise ValueError(f"{window}: expected a block counter sample object")
-            elapsed = sample.get("elapsedMs")
-            if type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0:
-                raise ValueError(f"{window}: invalid elapsedMs")
-            if workload in QUIET and elapsed < 25_000:
-                raise ValueError(f"{window}: quiet observation lasted less than 25 seconds")
+            deltas, elapsed = _sample_deltas(
+                sample, last, window, quiet=workload in QUIET, dirty=dirty
+            )
             elapsed_ms += elapsed
-            deltas = {}
-            for counter in COUNTERS:
-                before = _natural(sample, f"{counter}Before", window)
-                after = _natural(sample, f"{counter}After", window)
-                if not last[counter] <= before <= after:
-                    raise ValueError(f"{window}: {counter} counter regressed")
-                last[counter] = after
-                deltas[counter] = after - before
-                totals[counter] += deltas[counter]
-            # On virtio a flush can finish as both a write request and a
-            # flush request without transferring any sectors.
-            if deltas["sectors"] and not deltas["writes"]:
-                raise ValueError(f"{window}: inconsistent write sectors and requests")
-            if dirty and deltas["sectors"] == 0:
-                raise ValueError(f"{window}: dirty checkpoint recorded no block writes")
+            for counter, delta in deltas.items():
+                totals[counter] += delta
 
         results[key] = {
             "payloadMiB": size, "mode": mode, "workload": workload,
-            "bytesWritten": totals["sectors"] * SECTOR_BYTES,
-            "writesCompleted": totals["writes"],
-            "flushesCompleted": totals["flushes"],
-            "elapsedMs": elapsed_ms,
+            **_block_totals(totals, elapsed_ms),
         }
 
     missing = [key for key in expected if key not in results]

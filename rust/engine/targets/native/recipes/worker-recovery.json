@@ -74,6 +74,33 @@
         "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut ="
       }
     },
+    "IH-RECOVERY-IDLE-1": {
+      "sources": {
+        "packages/thixotrope/src/control/supervisor.js": "workers: daemon.inspectWorkers(),",
+        "packages/thixotrope/src/control/measured-engine.js": "const worker = await timed('wake',",
+        "packages/thixotrope/src/core/daemon.js": "inspectWorkers: () =>",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "await running.deliver(harden({ t: 'f', b64 }));",
+        "packages/thixotrope/src/net/hub.js": "const persist = () =>",
+        "packages/thixotrope/src/store/store-fs.js": "setHubState: state =>",
+        "packages/thixotrope/src/platform/node/sync-files.js": "writeTextAtomic:",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const source = `thixotropeDispatch(",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn deliver("
+      },
+      "bundles": {
+        "packages/thixotrope/dist-ironhorse/boot.js": "globalThis.thixotropeTakeOutbound =",
+        "packages/thixotrope/dist-ironhorse/worker-peer.js": ".thixotropeDispatch = dispatch"
+      },
+      "checks": {
+        "packages/thixotrope/src/ironhorse/demo-counter-vats.js": "read: () => E(counter).read()",
+        "packages/thixotrope/scripts/measure-ironhorse-daemon.mjs": "const checkpointStates = () =>",
+        "packages/thixotrope/scripts/device-sample.mjs": "export const measureDeviceSample =",
+        "rust/engine/targets/native/virtual_power.py": "if args.suite == \"daemon\":",
+        "rust/engine/targets/native/virtual-power-init.sh": "node packages/thixotrope/scripts/measure-ironhorse-daemon.mjs",
+        "rust/engine/targets/native/test_virtual_power.py": "def test_daemon_measurement_is_one_report_on_the_quiet_volume(",
+        "rust/engine/targets/native/device_writes.py": "def verify_daemon_writes(",
+        "rust/engine/targets/native/test_device_writes.py": "class DaemonWritesTest("
+      }
+    },
     "IH-RECOVERY-HEAP-1": {
       "sources": {
         "rust/thixotrope-ironhorse-worker/src/main.rs": "fn serve_heap(",
@@ -95,7 +122,8 @@
         "packages/thixotrope/test/ironhorse/delivery.js": "native first sleep publishes without relaunch and restores the published heap directly",
         "rust/engine/ironhorse-vm/src/interp/tests/buffer_checkpoint.rs": "fn restored_buffer_native_writes_dirty_only_destination_extents(",
         "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "incremental sleep preserves a clean cut-zero snapshot and checkpoints deliveries",
-        "packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs": "const measureDeviceSample =",
+        "packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs": "const deviceBoot =",
+        "packages/thixotrope/scripts/device-sample.mjs": "export const measureDeviceSample =",
         "rust/engine/targets/native/virtual_power.py": "interrupted = start(initial)",
         "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
         "rust/engine/targets/native/power_oracle.py": "def verify_initial_checkpoint(",

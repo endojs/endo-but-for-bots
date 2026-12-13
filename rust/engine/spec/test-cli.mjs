@@ -97,6 +97,13 @@ test('retained recovery impact ties the requirement to production sources and ch
   deepEqual(trace.tests, unit.tests);
 });
 
+test('daemon inspection has a separate measurement from VM interruptions', () => {
+  const result = run('trace', 'IH-RECOVERY-IDLE-1');
+  equal(result.status, 0, result.stderr);
+  match(result.stdout, /separate VM write measurement: .*device-writes\.md#daemon-and-hub/);
+  ok(!result.stdout.includes('separate VM interruption test'));
+});
+
 test('interruption evidence is separate from the ordinary worker check', () => {
   const id = 'IH-RECOVERY-REPLAY-1';
   const result = run('trace', id);
@@ -113,6 +120,15 @@ test('recovery impact connects each failure mode to the code and its witnesses',
   const host = 'packages/thixotrope/src/';
   /** @type {[string, string[], string[]][]} */
   const cases = [
+    [
+      'IH-RECOVERY-IDLE-1',
+      [worker, supervisor, host + 'control/supervisor.js', host + 'control/measured-engine.js',
+        host + 'core/daemon.js', host + 'core/durable-worker-transport.js',
+        host + 'store/store-fs.js', host + 'net/hub.js'],
+      ['packages/thixotrope/scripts/measure-ironhorse-daemon.mjs',
+        'packages/thixotrope/scripts/device-sample.mjs',
+        'rust/engine/targets/native/device_writes.py', 'rust/engine/targets/native/test_device_writes.py'],
+    ],
     [
       'IH-RECOVERY-INPUT-1',
       [host + 'core/durable-worker-transport.js', host + 'store/store-fs.js',

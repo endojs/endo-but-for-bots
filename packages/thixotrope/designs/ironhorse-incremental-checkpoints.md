@@ -145,6 +145,14 @@ The [guest disk measurements](../../../rust/engine/targets/native/device-writes.
 include SQLite and filesystem traffic for both protocols with the current reader.
 A clean incremental cycle still wrote 49,152 bytes on ext4 at both payload sizes.
 
+The [daemon comparison](../../../rust/engine/targets/native/device-writes.md#daemon-and-hub)
+found that inspecting sleeping workers left them asleep.
+Releasing answers from earlier calls woke both workers during an interval without
+new application requests.
+Conversely, five guest reads on resident workers caused 25 deliveries without a wake.
+Track starts, deliveries and checkpoints independently when investigating a service's
+write rate.
+
 ## Measuring a final-byte edit
 
 The [sparse checkpoint benchmark](../../../rust/engine/targets/native/measure_sparse_checkpoint.py)

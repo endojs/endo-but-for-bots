@@ -2,7 +2,7 @@
 
 import unittest
 
-from device_writes import verify_device_writes, write_regressions
+from device_writes import verify_daemon_writes, verify_device_writes, write_regressions
 
 
 def observations(*, legacy_sectors=64, incremental_sectors=8):
@@ -191,6 +191,196 @@ class DeviceWritesTest(unittest.TestCase):
                 totals = verify_device_writes(rows)
                 self.assertEqual(len(totals), 24)
                 self.assertEqual(len(write_regressions(totals)), 6)
+
+
+def daemon_observation():
+    samples = []
+    for index, workload in enumerate(
+        ("control", "asleep", "inspect", "firstRead", "resident", "reads", "sleep")
+    ):
+        answer_count = {"firstRead": 1, "reads": 5}.get(workload, 0)
+        # Each sample has real storage traffic, including quiet windows.
+        store = {category: {"writes": 1, "bytes": 99}
+                 for category in ("hub", "journal", "metadata", "other")}
+        store["journal"].update(appends=int(answer_count > 0), gcAnswers=0)
+        samples.append({
+            "workload": workload,
+            "sectorsBefore": 8 * index, "sectorsAfter": 8 * index + 4,
+            "writesBefore": 2 * index, "writesAfter": 2 * index + 1,
+            "flushesBefore": index, "flushesAfter": index + 1,
+            "elapsedMs": 25_000 if workload in ("asleep", "resident") else 1.5,
+            "awakeBefore": 2 if index >= 4 else 0,
+            "awakeAfter": 2 if 3 <= index <= 5 else 0,
+            "inspections": 5 if workload == "inspect" else 0,
+            "answers": [1] * answer_count,
+            "wakes": 2 if workload == "firstRead" else 0,
+            "deliveries": 2 * answer_count,
+            "snapshots": 2 if workload == "sleep" else 0,
+            "store": store,
+        })
+    return {"samples": samples, "verifiedCounter": 1}
+
+
+class DaemonWritesTest(unittest.TestCase):
+    def test_reports_windows_and_keeps_quiet_writes(self):
+        result = verify_daemon_writes(daemon_observation())
+        self.assertEqual([row["workload"] for row in result],
+                         ["control", "asleep", "inspect", "firstRead",
+                          "resident", "reads", "sleep"])
+        self.assertEqual(result[4], {
+            "workload": "resident", "bytesWritten": 4 * 512,
+            "writesCompleted": 1, "flushesCompleted": 1, "elapsedMs": 25_000,
+        })
+
+    def test_rejects_unverified_state_or_changed_window_inventory(self):
+        for field, invalid in (("verifiedCounter", True), ("verifiedCounter", 2),
+                               ("samples", [])):
+            with self.subTest(field=field, invalid=invalid):
+                observation = daemon_observation()
+                observation[field] = invalid
+                with self.assertRaises(ValueError):
+                    verify_daemon_writes(observation)
+        observation = daemon_observation()
+        samples = observation["samples"]
+        samples[1], samples[2] = samples[2], samples[1]
+        with self.assertRaisesRegex(ValueError, "sample for asleep"):
+            verify_daemon_writes(observation)
+
+    def test_rejects_invalid_sample_work(self):
+        for index, field, invalid in (
+            (0, "wakes", 1),
+            (0, "deliveries", 1),
+            (0, "snapshots", 1),
+            (1, "awakeBefore", 1),
+            (1, "wakes", 1),
+            (1, "snapshots", 1),
+            (1, "elapsedMs", 24_999.5),
+            (2, "awakeAfter", 1),
+            (2, "wakes", 1),
+            (2, "deliveries", 1),
+            (2, "snapshots", 1),
+            (2, "inspections", 4),
+            (3, "answers", [True]),
+            (3, "awakeAfter", 1),
+            (3, "wakes", 1),
+            (4, "awakeBefore", 0),
+            (4, "awakeAfter", 1),
+            (4, "wakes", 1),
+            (4, "snapshots", 1),
+            (4, "elapsedMs", 24_999.5),
+            (5, "answers", [1] * 4),
+            (5, "deliveries", 4),
+            (5, "sectorsAfter", 40),
+            (5, "wakes", 1),
+            (6, "snapshots", 1),
+            (6, "sectorsAfter", 48),
+        ):
+            with self.subTest(index=index, field=field):
+                observation = daemon_observation()
+                observation["samples"][index][field] = invalid
+                with self.assertRaises(ValueError):
+                    verify_daemon_writes(observation)
+
+    def test_background_deliveries_during_no_request_windows(self):
+        for awake_after, deliveries, gc_answers in ((0, 0, 0), (1, 1, 1), (2, 3, 1), (1, 2, 0)):
+            with self.subTest(awake_after=awake_after, deliveries=deliveries, gc_answers=gc_answers):
+                observation = daemon_observation()
+                asleep = observation["samples"][1]
+                asleep.update(awakeAfter=awake_after, wakes=awake_after, deliveries=deliveries)
+                asleep["store"]["journal"].update(
+                    writes=deliveries + 1, appends=deliveries, gcAnswers=gc_answers
+                )
+                resident = observation["samples"][4]
+                resident["deliveries"] = 2
+                resident["store"]["journal"].update(writes=2, appends=2, gcAnswers=1)
+                self.assertEqual(len(verify_daemon_writes(observation)), 7)
+
+    def test_rejects_asleep_wakes_without_workers_or_deliveries(self):
+        for awake_after, wakes, deliveries, message in (
+            (3, 3, 3, "wakes must match"),
+            (2, 1, 2, "wakes must match"),
+            (2, 2, 1, "at least one delivery per wake"),
+        ):
+            with self.subTest(awake_after=awake_after, wakes=wakes, deliveries=deliveries):
+                observation = daemon_observation()
+                asleep = observation["samples"][1]
+                asleep.update(awakeAfter=awake_after, wakes=wakes, deliveries=deliveries)
+                asleep["store"]["journal"].update(writes=deliveries, appends=deliveries)
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_daemon_writes(observation)
+
+    def test_requires_journal_append_for_each_no_request_delivery(self):
+        for index in (1, 4):
+            for appends in (0, 2):
+                with self.subTest(index=index, appends=appends):
+                    observation = daemon_observation()
+                    sample = observation["samples"][index]
+                    sample["deliveries"] = 1
+                    sample["store"]["journal"].update(writes=2, appends=appends)
+                    with self.assertRaisesRegex(ValueError, "completed appends must match deliveries"):
+                        verify_daemon_writes(observation)
+
+    def test_rejects_invalid_device_and_store_counters(self):
+        for field, invalid, reason in (
+            ("sectorsBefore", 3, "sectors counter regressed"),
+            ("sectorsAfter", 7, "sectors counter regressed"),
+            ("writesAfter", 2, "inconsistent write sectors"),
+            ("flushesAfter", True, "invalid flushesAfter"),
+            ("elapsedMs", float("nan"), "invalid elapsedMs"),
+        ):
+            with self.subTest(field=field):
+                observation = daemon_observation()
+                observation["samples"][1][field] = invalid
+                with self.assertRaisesRegex(ValueError, reason):
+                    verify_daemon_writes(observation)
+        for index, category, field, invalid in (
+            (0, "other", "bytes", -1),
+            (0, "other", "writes", 0),
+            (2, "metadata", "writes", False),
+            (3, "hub", "writes", 0),
+            (5, "journal", "bytes", 0),
+        ):
+            with self.subTest(index=index, category=category, field=field):
+                observation = daemon_observation()
+                observation["samples"][index]["store"][category][field] = invalid
+                with self.assertRaisesRegex(ValueError, f"store {category}: .*{field}"):
+                    verify_daemon_writes(observation)
+
+    def test_requires_real_journal_appends_for_guest_reads(self):
+        for index in (3, 5):
+            with self.subTest(index=index):
+                observation = daemon_observation()
+                observation["samples"][index]["store"]["journal"]["appends"] = 0
+                with self.assertRaisesRegex(ValueError, "expected positive appends"):
+                    verify_daemon_writes(observation)
+
+    def test_rejects_invalid_or_missing_journal_append_counts(self):
+        for invalid, message in ((True, "invalid appends"),
+                                 (-1, "invalid appends"),
+                                 (2, "completed appends exceed writes")):
+            with self.subTest(invalid=invalid):
+                observation = daemon_observation()
+                observation["samples"][0]["store"]["journal"]["appends"] = invalid
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_daemon_writes(observation)
+        observation = daemon_observation()
+        del observation["samples"][0]["store"]["journal"]["appends"]
+        with self.assertRaisesRegex(ValueError, "invalid appends"):
+            verify_daemon_writes(observation)
+
+    def test_rejects_invalid_or_missing_journal_gc_answer_counts(self):
+        for invalid, message in ((True, "invalid gcAnswers"),
+                                 (-1, "invalid gcAnswers"),
+                                 (1, "gcAnswers exceeds completed appends")):
+            with self.subTest(invalid=invalid):
+                observation = daemon_observation()
+                observation["samples"][0]["store"]["journal"]["gcAnswers"] = invalid
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_daemon_writes(observation)
+        observation = daemon_observation()
+        del observation["samples"][0]["store"]["journal"]["gcAnswers"]
+        with self.assertRaisesRegex(ValueError, "invalid gcAnswers"):
+            verify_daemon_writes(observation)
 
 
 if __name__ == "__main__":

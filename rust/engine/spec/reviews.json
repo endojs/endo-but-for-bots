@@ -50,13 +50,14 @@
       "links": {
         "IH-RECOVERY-FRAME-1": "45c0b58aa1e7b1f7d082826b7a93ed19afe2f7e144e48381f6d5b80c528e7d4e",
         "IH-RECOVERY-HEAP-1": "3af43e81faa993a1d7dbfb93e162397d1441029d4c00b6e99ff0e69d97ac2335",
+        "IH-RECOVERY-IDLE-1": "7b08ba7eee392c81f552cf784ac4e8f58f1d7a281f1c46b974f4a0c05318c422",
         "IH-RECOVERY-OBJECTS-1": "c0cc3afb56c2c996210f773c62afbfee5fcdde04d90aa113514552ec754c195e",
         "IH-RECOVERY-WAKE-1": "9b56dcfb0f2d480be5dd97df6cd348c9fae0c82a537cc22a122649313bd54071"
       },
       "review": {
         "by": "coordinator",
-        "reason": "Reviewed the boot hardener, lazy wake, object collection and complete wake-sleep workload boundaries. The paired device measurements include restore and filesystem writes, with two quiet controls and no subtraction.",
-        "at": "2026-12-13T06:31:32.556Z"
+        "reason": "Reviewed the boot hardener, lazy wake, object collection and complete wake and sleep measurements. Checked inspection and guest calls through the daemon, hub, bundles and worker against the seven guest windows. Protocol releases can cause starts without new calls, and resident calls can write without starts.",
+        "at": "2026-12-13T07:01:32.370Z"
       }
     },
     "worker-publication": {
