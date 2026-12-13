@@ -96,7 +96,9 @@ Interrupt two independent attempts.
 Require no published or proposed record at either interruption.
 Record whether the renamed file survived and require fresh bootstrap either way.
 Check that the full journal, metadata and hub watermark survive remount unchanged.
-Verify replay from the beginning and exactly one increment.
+Compare every owner frame delivered during startup with the journal in order,
+from position zero for a fresh heap and from the selected cut on resume.
+Require an empty replay on the final ordinary restart and exactly one increment.
 After shutdown require a fresh published checkpoint covering the original suffix
 and a trimmed journal.
 Require direct resume of that checkpoint and the same count on the next boot.
