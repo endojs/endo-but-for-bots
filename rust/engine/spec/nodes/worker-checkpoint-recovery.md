@@ -3,7 +3,7 @@ id: worker-checkpoint-recovery
 kind: behaviour
 target: rust
 prefix: IH-RECOVERY
-depends: [native-checkpoint-primitives]
+depends: [native-checkpoint-primitives, checkpoint-policy]
 ---
 
 # Recover a worker and its journal position together
@@ -38,7 +38,12 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
 - **IH-RECOVERY-HEAP-1** — On initial publication, close the SQLite database, sync the file,
   rename it into its stable directory and sync the directory before publishing the reference.
   Thereafter explicitly commit dirty heap rows and the reserved token in one transaction.
+  A disposable bootstrap defers writing the booted state to the first explicit checkpoint.
+  A first publication for sleep must not restart a process just to terminate it.
   Later cadence checkpoints keep the worker alive.
+  Waking an unchanged published heap and sleeping again without delivery leaves its token,
+  journal and metadata untouched after any necessary recovery.
+  A one-byte write to an existing large buffer must not dirty untouched prefix extents.
   Neither wake nor checkpoint copies or hashes the whole database on this path.
   Disconnect and ordinary shutdown discard speculative changes.
 - **IH-RECOVERY-CUT-1** — Before an in-place commit, durably retain both the last published
