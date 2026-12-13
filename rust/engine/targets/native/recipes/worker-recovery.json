@@ -373,8 +373,8 @@
         "packages/ocapn/src/syrup/decode.js": "type: 'string', value: textDecoder.decode(valueBytes)",
         "packages/thixotrope/scripts/bundle-ironhorse-worker.mjs": "const polyfills = readCodecPolyfill();",
         "packages/ironhorse-prelude/codec-polyfill.js": "export const readCodecPolyfill =",
-        "rust/endo/xsnap/src/polyfills.js": "out += String.fromCharCode(code);",
-        "rust/engine/ironhorse-vm/src/interp/strings.rs": "fn concat_add(",
+        "rust/endo/xsnap/src/polyfills.js": "globalThis.TextDecoder = class TextDecoder",
+        "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs": "NativeMethod::ArrayJoin => {",
         "rust/engine/ironhorse-vm/src/value.rs": "fn alloc_with_address_ceiling(",
         "rust/engine/ironhorse-snapshot/src/machine.rs": ".map(|e| (e, interp.chunks().extent_bytes(e)))",
         "rust/endo/ironhorse-store-sqlite/src/lib.rs": "INSERT INTO chunk_exts (ext, bytes) VALUES"
@@ -888,6 +888,33 @@
       "bundles": {
         "packages/thixotrope/dist-ironhorse/boot.js": "const descs = purelyIndexed",
         "packages/thixotrope/dist-ironhorse/worker-peer.js": "inbound.put(harden({ done: false, value: bytes }));"
+      }
+    },
+    "IH-RECOVERY-TEXT-1": {
+      "sources": {
+        "packages/thixotrope/src/net/hub.js": "deliverBatch: frames =>",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const source = `thixotropeDispatch(",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn deliver(",
+        "packages/thixotrope/src/core/worker-peer-xs.js": "const frame = decodeBase64(message.b64);",
+        "packages/thixotrope/src/core/worker-peer.js": "deliver: pipe.deliver,",
+        "packages/ocapn/src/syrup/decode.js": "type: 'string', value: textDecoder.decode(valueBytes)",
+        "packages/thixotrope/scripts/bundle-ironhorse-worker.mjs": "const polyfills = readCodecPolyfill();",
+        "packages/ironhorse-prelude/codec-polyfill.js": "export const readCodecPolyfill =",
+        "rust/endo/xsnap/src/polyfills.js": "return out.join('');",
+        "rust/engine/ironhorse-vm/src/interp/natives/string.rs": "NativeMethod::StringFromCharCode => {",
+        "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs": [
+          "NativeMethod::ArrayPush => {",
+          "NativeMethod::ArrayJoin => {"
+        ]
+      },
+      "bundles": {
+        "packages/thixotrope/dist-ironhorse/boot.js": "return out.join('');",
+        "packages/thixotrope/dist-ironhorse/worker-peer.js": "type: 'string', value: textDecoder.decode(valueBytes)"
+      },
+      "checks": {
+        "packages/thixotrope/test/ironhorse/_fixture.js": "export const makeFixture = async (",
+        "packages/thixotrope/test/ironhorse/scenarios.js": "native worker decodes repeated 23000-byte text arguments at default limits",
+        "rust/engine/targets/native/recovery.py": "\"native worker decodes repeated 23000-byte text arguments at default limits\","
       }
     },
     "IH-RECOVERY-STORAGE-1": {

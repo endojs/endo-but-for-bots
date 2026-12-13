@@ -50,8 +50,8 @@ def audit(recipe, built=False):
         if not groups.get("sources") or not groups.get("checks"):
             raise ValueError(f"{req} needs source and witness mappings")
         if req in ("IH-RECOVERY-BOOT-1", "IH-RECOVERY-EFFECT-1",
-                   "IH-RECOVERY-FRAME-1", "IH-RECOVERY-IDLE-1", "IH-RECOVERY-INVENTORY-1",
-                   "IH-RECOVERY-ARRAYS-1"):
+                   "IH-RECOVERY-FRAME-1", "IH-RECOVERY-TEXT-1", "IH-RECOVERY-IDLE-1",
+                   "IH-RECOVERY-INVENTORY-1", "IH-RECOVERY-ARRAYS-1"):
             if set(groups.get("bundles", {})) != BUNDLES:
                 raise ValueError(f"{req}: incorrect boot bundles")
         if req in ids:
@@ -203,6 +203,7 @@ def check():
         "native deferred heap read failure preserves the input for replay",
         "native legacy snapshot preserves recovery state when WAL stat fails",
         "native first sleep publishes without relaunch and restores the published heap directly",
+        "native worker decodes repeated 23000-byte text arguments at default limits",
         *[f"native host {phase} recovers after {step} fails"
           for phase, steps in (
               ("intent", ("scratch-write", "scratch-sync", "directory-sync")),
