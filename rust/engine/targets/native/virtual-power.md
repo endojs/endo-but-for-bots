@@ -85,7 +85,9 @@ PATH="$(brew --prefix e2fsprogs)/sbin:$PATH" \
   --worker target/aarch64-unknown-linux-musl/release/thixotrope-ironhorse-worker
 ```
 
-The controller writes progress to stderr and prints JSON only after every check passes.
+The controller writes progress to stderr.
+A completed journal trial prints JSON even when the checker rejects the observations.
+Check the exit status and the report's `invalid` field before using the results.
 The report includes SHA-256 digests for the staged worker, bundles and test fixtures.
 A fresh run creates new filesystem identifiers, heap tokens and references.
 Compare the decisions, sequences and counts across runs.
@@ -183,9 +185,65 @@ In both trials the complete recovered journal matched the uninterrupted control.
 The destination accepted sequences 3 through 5 in order.
 Both the recovery read and the following restart returned one increment and exactly
 `sync`, `job`, `nested`.
-The checker also accepts a surviving repair rename and tests that outcome using
-constructed records.
-These runs do not establish how a physical disk tears a write.
+The immediate suite accepts either the old image or the exact replacement.
+
+## Survival of a repaired journal
+
+Repeat the ordinary release command with `--suite repair-writeback`.
+The [additional trial](../../spec/registries/worker-virtual-power-vectors.md#survival-of-a-repaired-journal)
+keeps the immediate suite independent.
+It makes ten boots from its own closed seed, including a control and four
+abrupt stops.
+The [guest](../../../../packages/thixotrope/test/ironhorse/virtual-power.mjs)
+waits for background writeback at both the short append and the repair rename.
+At the latter boundary the [daemon fixture](../../../../packages/thixotrope/test/ironhorse/process-daemon.mjs)
+checks that the replacement has been synced and closed.
+It stops after the rename succeeds and before control returns to the production
+[atomic write](../../../../packages/thixotrope/src/platform/node/sync-files.js)
+for the directory sync.
+The observer checks the stopped process and unchanged state at both ends of each
+wait without requesting a flush.
+
+The [recorded guest](evidence/virtual-power-repair-writeback.json) used an ext4
+state volume with ordered data and guest flushes enabled.
+The dirty expiry and writeback intervals were 30 and 5 seconds.
+Each remount observation preceded daemon startup.
+The saved immediate and delayed runs have matching worker, bundle, kernel,
+controller, guest driver, daemon fixture and checker hashes.
+Their root images and test state were created independently.
+The offline comparison requires both rename outcomes in this recorded pair.
+A fresh immediate run can still legitimately find either image.
+
+| Omitted ending | First wait | First remount bytes | Repair wait | Second remount bytes | Recovered bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Newline | 45,017 ms | 119 | 45,041 ms | 120 | 342 |
+| Closing brace and newline | 45,034 ms | 118 | 45,038 ms | 11 | 342 |
+
+Both replacements survived.
+In the first case the complete marker was already present with its delimiter.
+In the second only the header at position 2 remained.
+The checker matched each digest to the independently reconstructed bytes,
+including the terminal newline.
+The durable queue still included the first marker.
+Both recovered journals matched their control with sequences 3 through 5 in
+order, and both reads returned a count of one and the same three markers.
+The ordinary restart made no further source dispatch.
+
+Use `rust/engine/spec/specgraph trace IH-RECOVERY-INPUT-1` for the production
+operations and `IH-RECOVERY-EFFECT-1` for the matching replay and queue checks.
+Recheck the recorded trials without starting a VM.
+
+```sh
+python3 -B -m unittest discover -s rust/engine/targets/native -p 'test_writeback_evidence.py'
+```
+
+The delayed trial requires the replacement on both remounts after repair.
+Finding the old image would leave this particular test unmet even if recovery
+worked correctly.
+Neither the observed waits nor the two outcomes guarantee persistence of an
+unsynced rename on another machine.
+The fixture injects short appends and interrupts the guest while the host
+remains powered.
 
 ## Run the SQLite probe separately
 
