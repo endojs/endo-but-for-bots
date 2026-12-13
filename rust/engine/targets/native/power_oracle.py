@@ -153,7 +153,8 @@ def sqlite_trace(record, phase):
                     and type(row.get("rc")) is int and row["rc"] == 0 for row in rows),
             "missing successful armed SQLite trace")
     *operations, cut = rows
-    fold = phase in ("first-fold", "published-fold")
+    partial = phase == "published-partial-fold"
+    fold = partial or phase in ("first-fold", "published-fold")
     require(cut.get("op") == "cut" and cut.get("boundary") == phase
             and cut.get("role") == ("main" if fold else "wal")
             and cut.get("commit") is (not fold)
@@ -171,7 +172,8 @@ def sqlite_trace(record, phase):
             "invalid commit frame geometry")
     require(flags > 0, "invalid SQLite cut sync flags")
     if fold:
-        require(length == size and offset % size == 0 and offset // size < database_pages,
+        require((0 < length < size if partial else length == size)
+                and offset % size == 0 and offset // size < database_pages,
                 "invalid main page write geometry")
     else:
         require(offset == frame and length == 24 + size, "WAL cut does not span its commit frame")
@@ -225,16 +227,47 @@ def sqlite_trace(record, phase):
             require(len(fold_syncs) == 1 and fold_syncs[0][1].get("commit") is False
                     and fold_syncs[0][1]["flags"] == flags,
                     "missing successful fold WAL sync")
-            require(len(main) == 2 and fold_syncs[0][0] < main[0][0]
-                    and [row["op"] for _, row in main] == ["fold-start", "write"]
-                    and main[-1][0] == len(operations) - 1
-                    and main[-1][1].get("offset") == offset and main[-1][1].get("length") == size,
-                    "cut did not follow the first main page write before sync")
+            if partial:
+                verify_prefix_trace(operations, fold_syncs[0][0], cut)
+            else:
+                require(len(main) == 2 and fold_syncs[0][0] < main[0][0]
+                        and [row["op"] for _, row in main] == ["fold-start", "write"]
+                        and main[-1][0] == len(operations) - 1
+                        and main[-1][1].get("offset") == offset and main[-1][1].get("length") == size,
+                        "cut did not follow the first main page write before sync")
         else:
             require(commit_syncs[0][0] == len(operations) - 1
                     and commit_syncs[0][1]["flags"] == flags and not main,
                     "cut did not immediately follow the native commit sync")
     return rows
+
+
+def verify_prefix_trace(operations, fold_sync, cut):
+    require(all(type(cut.get(k)) is int for k in
+                ("pageSize", "databasePages", "offset", "length", "frameOffset"))
+            and cut["offset"] > 0 and cut["length"] % 512 == 0,
+            "expected a whole-sector prefix beyond the database header page")
+    start = fold_sync + 1
+    require(all(row.get("role") == "wal" for row in operations[:start])
+            and len(operations) >= start + 3
+            and all(row.get("role") == "main" and row.get("commit") is False
+                    for row in operations[start:])
+            and operations[start].get("op") == "fold-start",
+            "missing fold start after WAL sync")
+    offsets = {cut["offset"]}
+    size = cut["pageSize"]
+    for row in operations[start + 1:-2]:
+        offset = natural(row.get("offset"), "earlier main write offset")
+        require(row.get("op") == "write" and row.get("length") == size
+                and offset % size == 0 and offset // size < cut["databasePages"]
+                and offset not in offsets, "invalid earlier whole page write")
+        offsets.add(offset)
+    write, sync = operations[-2:]
+    require(write.get("op") == "write" and write.get("offset") == cut["offset"]
+            and write.get("length") == cut["length"], "wrong injected prefix write")
+    require(sync.get("op") == "prefix-sync" and sync.get("offset") == 0
+            and sync.get("length") == 0 and sync.get("flags") == 3,
+            "missing successful test-only full prefix sync")
 
 
 def native_flush_result(cut, phase, trace):
@@ -413,7 +446,53 @@ def verify_reads(recovered, repeated, minimum_cut, expected_replay):
 
 
 def verify_published_fold(seed, interrupted, recovered, repeated):
-    phase = "published-fold"
+    return verify_fold(seed, interrupted, recovered, repeated, "published-fold")
+
+
+def verify_partial_fold(seed, interrupted, recovered, repeated):
+    result = verify_fold(seed, interrupted, recovered, repeated, "published-partial-fold")
+    witness = interrupted["cut"].get("partialPage")
+    remount = recovered["before"].get("partialPage")
+    require(isinstance(witness, dict) and isinstance(remount, dict),
+            "missing cut or remount partial page evidence")
+    cut = result["sqlite_trace"][-1]
+    size, offset, split = cut["pageSize"], cut["offset"], cut["length"]
+    identity = {"heap": result["checkpoint_request"]["heap"], "pageSize": size, "offset": offset}
+    for key, value in identity.items():
+        require(witness.get(key) == value and remount.get(key) == value,
+                f"wrong partial page {key}")
+    frames = witness.get("frames")
+    page = offset // size + 1
+    require(isinstance(frames, list) and all(type(n) is int and 0 < n <= 0xfffffffe
+                                             for n in frames)
+            and len(frames) == 1 + (cut["frameOffset"] - 32) // (size + 24)
+            and page in frames, "wrong committed WAL frame list")
+    last = len(frames) - 1 - frames[::-1].index(page)
+    frame = 32 + last * (size + 24)
+    require(witness.get("frameOffset") == frame, "wrong WAL frame for selected page")
+
+    def page_bytes(field):
+        value = witness.get(field)
+        require(isinstance(value, str) and len(value) == size * 2
+                and re.fullmatch(r"[0-9a-fA-F]+", value), f"invalid {field}")
+        return bytes.fromhex(value)
+
+    old = page_bytes("oldHex")
+    target = page_bytes("targetHex")
+    mixed = target[:split] + old[split:]
+    require(mixed != old and mixed != target, "mixed page equals a complete page")
+    digest = hashlib.sha256(mixed).hexdigest()
+    require(witness.get("mainSha256") == remount.get("mainSha256") == digest,
+            "mixed page did not survive at the selected offset")
+    wal = witness.get("walSha256")
+    require(isinstance(wal, str) and re.fullmatch(r"[a-f0-9]{64}", wal)
+            and remount.get("walSha256") == wal, "WAL changed on remount")
+    result["partial_page"] = {**identity, "split": split, "frameOffset": frame,
+                              "mainSha256": digest, "walSha256": wal}
+    return result
+
+
+def verify_fold(seed, interrupted, recovered, repeated, phase):
     baseline = event(seed, "done")
     predecessor = closed_owner(baseline)
     require(natural(baseline.get("count"), "seed count") == 0,

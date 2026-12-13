@@ -190,6 +190,36 @@ no replay and the same count.
 A successful main file write before interruption does not establish which bytes
 reached the device or demonstrate a torn page.
 
+### Incomplete main page after trimming
+
+Exercise the same published fold with a separate test VFS mode.
+Start with a closed predecessor and retain the raw owner database in the test
+driver before launching the daemon.
+After the fold WAL sync and checkpoint start, select an existing page beyond
+the database header page with changes on both sides of a 512-byte boundary.
+This models an incomplete page in units of one logical sector in the test.
+A change confined to the database header cannot establish this case.
+Allow earlier whole page writes, each to a distinct other page.
+Issue only the prefix of the selected page to the underlying file.
+Force that injected prefix to storage in the test shim, stop the worker before
+SQLite receives the write result and interrupt the guest.
+Identify the test-only flush separately from any main file sync by SQLite.
+
+Require the selected offset to belong to the published owner database.
+Use the predecessor bytes and the last frame for that page through the synced
+WAL commit to reconstruct the expected page independently of the injected write.
+Reject a page identical to either complete version.
+Check the mixed page and the WAL at the cut and again on a fresh mount before
+starting the daemon or opening SQLite.
+Require the same published successor and trimmed journal, both restarts without
+replay and a count of one as in the whole-page case.
+Include negative checks for either intact page, a different offset, wrong frame,
+changed WAL, failed prefix flush and missing remount evidence.
+Retain the observations for independent verification.
+
+This test constructs a particular partial write on a virtual disk.
+It does not characterize which bytes a physical device retains on power loss.
+
 ## First publication
 
 Start with an unpublished counter at zero and a durable fixture lookup record.

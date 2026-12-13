@@ -27,7 +27,7 @@ PENDING = 'IH-PENDING {"tag":"' + FLUSH_TAG + '"}'
 
 class ControllerTest(unittest.TestCase):
     def simulate(self, lines, *, exit_code=-signal.SIGKILL, previous=None,
-                 action="wal-after-sync", suite="ordinary", guest_args=None):
+                 action="wal-after-sync", suite="ordinary", guest_args=None, inspect_page=None):
         args = Namespace(accel="tcg", kernel="kernel", timeout=1, suite=suite)
         report = {"boots": []}
         if previous:
@@ -37,7 +37,7 @@ class ControllerTest(unittest.TestCase):
             guest = popen.return_value.__enter__.return_value
             guest.wait.return_value = exit_code
             guest.poll.return_value = exit_code
-            boot(args, Path("system"), Path("state"), action, report)
+            boot(args, Path("system"), Path("state"), action, report, inspect_page=inspect_page)
             guest.kill.assert_called_once()
             command = popen.call_args.args[0]
             params = command[command.index("-append") + 1]
@@ -254,6 +254,21 @@ class ControllerTest(unittest.TestCase):
                 self.assertEqual(trial["interrupted"], {"disk": phase, "action": phase})
                 for key in ("recovered", "repeated"):
                     self.assertEqual(trial[key], {"disk": phase, "action": "read"})
+
+    def test_partial_fold_passes_only_page_geometry_to_remount(self):
+        phase = "published-partial-fold"
+        cut = WAL.replace("wal-after-sync", phase)
+        self.simulate([STACK, BEFORE, cut], action=phase, suite="partial-fold")
+        with self.assertRaisesRegex(ValueError, "unexpected cut"):
+            self.simulate([STACK, BEFORE, cut.replace(phase, "published-fold")],
+                          action=phase, suite="partial-fold")
+        lines = [STACK, BEFORE, READY, DONE, "IH-CLOSED"]
+        self.simulate(lines, action="read", suite="partial-fold",
+                      guest_args="read partial-page 8192 4096", inspect_page=(8192, 4096))
+        for page in ((1, 4096), (-512, 512), (0, 0), (0, 1536), (False, 4096),
+                     (0, "4096"), (512 << 20, 4096)):
+            with self.subTest(page=page), self.assertRaisesRegex(ValueError, "remount page"):
+                self.simulate(lines, action="read", suite="partial-fold", inspect_page=page)
 
     def test_published_fold_requires_its_own_cut(self):
         action = "published-fold"
