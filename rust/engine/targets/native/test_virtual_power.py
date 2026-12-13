@@ -4,6 +4,7 @@ from argparse import Namespace
 from io import StringIO
 import json
 from pathlib import Path
+from shutil import copyfile
 import signal
 from tempfile import TemporaryDirectory
 import unittest
@@ -14,13 +15,15 @@ from virtual_power import boot, main, run
 
 STACK = "IH-STACK linux node /dev/vda /state ext4 rw,relatime,data=ordered 0 0 write back"
 BEFORE = 'IH-POWER {"event":"before"}'
+READY = 'IH-POWER {"event":"ready"}'
+DONE = 'IH-POWER {"event":"done"}'
 WAL = 'IH-POWER {"event":"cut","phase":"wal-after-sync"}'
 
 
 class ControllerTest(unittest.TestCase):
     def simulate(self, lines, *, exit_code=-signal.SIGKILL, previous=None,
-                 action="wal-after-sync"):
-        args = Namespace(accel="tcg", kernel="kernel", timeout=1)
+                 action="wal-after-sync", suite="ordinary", guest_args=None):
+        args = Namespace(accel="tcg", kernel="kernel", timeout=1, suite=suite)
         report = {"boots": []}
         if previous:
             report["stack"] = previous
@@ -31,11 +34,34 @@ class ControllerTest(unittest.TestCase):
             guest.poll.return_value = exit_code
             boot(args, Path("system"), Path("state"), action, report)
             guest.kill.assert_called_once()
+            command = popen.call_args.args[0]
+            params = command[command.index("-append") + 1]
+            self.assertEqual(params.split(" -- ", 1)[1], guest_args or action)
         return report["boots"]
 
     def test_exact_guest_cut(self):
         self.assertEqual(self.simulate([STACK, BEFORE, WAL]),
                          [{"action": "wal-after-sync", "termination": "SIGKILL"}])
+
+    def test_writeback_flag_only_reaches_delayed_cuts_and_heap_reads(self):
+        append = "failed-destination-append"
+        sync = "effect-recovery-sync"
+        for action, events in (
+            ("first-seed", [DONE, "IH-CLOSED"]),
+            ("first-rename", [BEFORE, WAL.replace("wal-after-sync", "first-rename")]),
+            ("read", [BEFORE, READY, DONE, "IH-CLOSED"]),
+            ("effect-seed", [DONE, "IH-CLOSED"]),
+            ("effect-control", [BEFORE, READY, DONE, "IH-CLOSED"]),
+            (append, [BEFORE, WAL.replace("wal-after-sync", append)]),
+            (sync, [BEFORE, WAL.replace("wal-after-sync", sync)]),
+            ("effect-read", [BEFORE, READY, DONE, "IH-CLOSED"]),
+        ):
+            with self.subTest(action=action):
+                self.simulate([STACK, *events], action=action)
+                guest_args = (f"{action} writeback"
+                              if action in ("first-rename", append, "read") else action)
+                self.simulate([STACK, *events], action=action, suite="writeback",
+                              guest_args=guest_args)
 
     def test_published_fold_requires_its_own_cut(self):
         action = "published-fold"
@@ -157,6 +183,64 @@ class ControllerTest(unittest.TestCase):
             self.assertEqual(report["invalid"], "bad comparison")
             verify.assert_called_once_with(report["observations"], report["sha256"])
 
+    def test_writeback_uses_fresh_volumes_and_keeps_unverified_observations(self):
+        for failure in (None, ValueError("survivor missing")):
+            with self.subTest(failure=failure), TemporaryDirectory() as directory:
+                scratch = Path(directory)
+                input_kernel = scratch / "input-kernel"
+                input_kernel.touch()
+                args = Namespace(suite="writeback", accel="tcg", kernel=input_kernel)
+                system = scratch / "system.raw"
+                first_disk = scratch / "first-rename.raw"
+                effects_disk = scratch / "effects.raw"
+                control_disk = scratch / "control.raw"
+                schedule = [
+                    (first_disk, "first-seed"),
+                    (first_disk, "first-rename"),
+                    (first_disk, "read"),
+                    (first_disk, "read"),
+                    (effects_disk, "effect-seed"),
+                    (control_disk, "effect-control"),
+                    (effects_disk, "failed-destination-append"),
+                    (effects_disk, "effect-recovery-sync"),
+                    (effects_disk, "effect-read"),
+                    (effects_disk, "effect-read"),
+                ]
+                records = [{"record": index} for index in range(len(schedule))]
+                checks = {"first-rename": {"expected": "verified"}}
+                with (
+                    patch("virtual_power.system_image", return_value=system),
+                    patch("virtual_power.platform.platform", return_value="host"),
+                    patch("virtual_power.subprocess.check_output", return_value="QEMU\n"),
+                    patch("virtual_power.digest", side_effect=lambda path: path.name),
+                    patch("virtual_power.image", side_effect=lambda disk, _: disk.touch()) as format_disk,
+                    patch("virtual_power.shutil.copyfile", wraps=copyfile) as copy,
+                    patch("virtual_power.boot", side_effect=records) as boot_guest,
+                    patch("power_oracle.verify_writeback", return_value=checks, side_effect=failure) as verify,
+                ):
+                    report = run(args, scratch)
+                self.assertEqual(format_disk.call_args_list, [call(first_disk, 512), call(effects_disk, 512)])
+                self.assertEqual(copy.call_args_list, [call(input_kernel, scratch / "kernel"),
+                                                       call(effects_disk, control_disk)])
+                self.assertEqual(
+                    [request.args[1:4] for request in boot_guest.call_args_list],
+                    [(system, disk, action) for disk, action in schedule],
+                )
+                observations = {
+                    "first-rename": dict(zip(("seed", "interrupted", "recovered", "repeated"), records[:4])),
+                    "failed-destination-append": dict(zip(
+                        ("seed", "control", "interrupted", "sync", "recovered", "repeated"), records[4:]
+                    )),
+                }
+                self.assertEqual(report["observations"], observations)
+                verify.assert_called_once_with(observations)
+                if failure is None:
+                    self.assertEqual(report["checks"], checks)
+                    self.assertNotIn("invalid", report)
+                else:
+                    self.assertEqual(report["checks"], {})
+                    self.assertEqual(report["invalid"], str(failure))
+
     def test_baseline_worker_is_an_arrays_only_argument(self):
         argv = ["virtual_power.py", "--kernel", "unused", "--rootfs", "unused",
                 "--worker", "unused", "--accel", "tcg"]
@@ -171,12 +255,16 @@ class ControllerTest(unittest.TestCase):
                 self.assertEqual(error.exception.code, 2)
                 self.assertIn(diagnostic, output.getvalue())
 
-    def test_failed_write_comparison_preserves_observations(self):
+    def test_failed_comparison_preserves_observations(self):
         argv = ["virtual_power.py", "--kernel", "unused", "--rootfs", "unused",
-                "--worker", "unused", "--accel", "tcg", "--suite", "writes"]
-        for failure in ({"invalid": "bad sample"}, {"regressions": ["more writes"]}):
-            report = {"samples": [{"payloadMiB": 16}], **failure}
-            with self.subTest(failure=failure), patch("sys.argv", argv), \
+                "--worker", "unused", "--accel", "tcg", "--suite"]
+        for suite, report in (
+            ("writes", {"samples": [{"payloadMiB": 16}], "invalid": "bad sample"}),
+            ("writes", {"samples": [{"payloadMiB": 16}], "regressions": ["more writes"]}),
+            ("writeback", {"observations": {"first-rename": {"seed": {}}},
+                           "invalid": "survivor missing"}),
+        ):
+            with self.subTest(report=report), patch("sys.argv", [*argv, suite]), \
                     patch("virtual_power.run", return_value=report), \
                     patch("sys.stdout", new_callable=StringIO) as output:
                 with self.assertRaises(SystemExit) as error:

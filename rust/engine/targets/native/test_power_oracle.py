@@ -9,6 +9,7 @@ from power_oracle import (
     verify_effects,
     verify_initial_checkpoint,
     verify_published_fold,
+    verify_writeback,
 )
 
 
@@ -657,6 +658,99 @@ class EffectOracleTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "wrong guest marker order or count"):
             check_effects(*records)
 
+
+
+def writeback_records(orphan_survives=True, line_survives=True):
+    rename_phase, *rename_boots = initial_records("first-rename", survived=orphan_survives)
+    rename = dict(zip(("seed", "interrupted", "recovered", "repeated"), rename_boots, strict=True))
+    ref = digest(SUCCESSOR)
+    digests = {ref: digest("unpublished heap bytes")}
+    rename["interrupted"]["cut"]["heapDigests"] = dict(digests)
+    rename["recovered"]["before"]["heapDigests"] = dict(digests) if orphan_survives else {}
+
+    append_phase = "failed-destination-append"
+    append = dict(zip(("seed", "control", "interrupted", "recovered", "repeated", "sync"),
+                      effects_records(line_survives), strict=True))
+    for boot in append.values():
+        for record in boot.values():
+            record["recorderTerminated"] = True
+
+    witness = {"elapsedMs": 45_000, "dirtyExpireCentisecs": 3000,
+               "dirtyWritebackCentisecs": 500, "stoppedBefore": True, "stoppedAfter": True}
+    for run in (rename, append):
+        run["interrupted"]["cut"]["writeback"] = dict(witness)
+
+    return {rename_phase: rename, append_phase: append}
+
+
+class WritebackOracleTest(unittest.TestCase):
+    def test_writeback_verifies_both_survivors(self):
+        records = writeback_records()
+        result = verify_writeback(records)
+        rename, append = result["first-rename"], result["failed-destination-append"]
+        self.assertTrue(rename["orphan_survived"])
+        self.assertEqual(rename["orphan_sha256"], digest("unpublished heap bytes"))
+        self.assertEqual(rename["replayed_inputs"], [5, 0])
+        self.assertTrue(append["first_line_survived"])
+        self.assertEqual(append["recorder_journal_sha256"], digest("recorder-append"))
+        self.assertEqual(append["destination_sequences"], [15, 16, 17])
+        for phase in result:
+            self.assertEqual(result[phase]["writeback"],
+                             records[phase]["interrupted"]["cut"]["writeback"])
+
+    def test_writeback_requires_both_survivors(self):
+        for records, message in (
+            (writeback_records(orphan_survives=False), "unpublished heap did not survive"),
+            (writeback_records(line_survives=False), "first recorder line did not survive"),
+        ):
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_writeback(records)
+
+    def test_writeback_requires_same_orphan_bytes(self):
+        ref = digest(SUCCESSOR)
+        for digests, message in (
+            ({}, "missing or invalid orphan heap digest"),
+            ({ref: "bogus"}, "missing or invalid orphan heap digest"),
+            ({ref: digest("different heap bytes")}, "unpublished heap bytes changed"),
+        ):
+            with self.subTest(digests=digests):
+                records = writeback_records()
+                records["first-rename"]["recovered"]["before"]["heapDigests"] = digests
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_writeback(records)
+
+    def test_writeback_requires_a_dwell_with_the_daemon_stopped(self):
+        for phase in ("first-rename", "failed-destination-append"):
+            for field, value, message in (
+                ("elapsedMs", 44_999, "shorter than 45 seconds"),
+                ("elapsedMs", "45000", "invalid writeback elapsedMs"),
+                ("dirtyExpireCentisecs", True, "invalid writeback dirtyExpireCentisecs"),
+                ("dirtyWritebackCentisecs", -1, "invalid writeback dirtyWritebackCentisecs"),
+                ("stoppedBefore", False, "not observed stopped"),
+                ("stoppedAfter", 1, "not observed stopped"),
+            ):
+                with self.subTest(phase=phase, field=field, value=value):
+                    records = writeback_records()
+                    records[phase]["interrupted"]["cut"]["writeback"][field] = value
+                    with self.assertRaisesRegex(ValueError, message):
+                        verify_writeback(records)
+
+    def test_writeback_requires_a_complete_recorder_line_at_each_cut_and_remount(self):
+        for boot, stage in (("interrupted", "cut"), ("sync", "before"), ("sync", "cut"),
+                            ("recovered", "before")):
+            with self.subTest(boot=boot, stage=stage):
+                records = writeback_records()
+                records["failed-destination-append"][boot][stage]["recorderTerminated"] = False
+                with self.assertRaisesRegex(ValueError, "recorder journal is missing its final newline"):
+                    verify_writeback(records)
+
+    def test_writeback_dwell_is_only_at_the_first_cut(self):
+        records = writeback_records()
+        append = records["failed-destination-append"]
+        append["sync"]["cut"]["writeback"] = dict(append["interrupted"]["cut"]["writeback"])
+        with self.assertRaisesRegex(ValueError, "recovery sync interruption had a writeback dwell"):
+            verify_writeback(records)
 
 if __name__ == "__main__":
     unittest.main()
