@@ -107,6 +107,9 @@ function formatTrace(root: string, trace: TraceReport, req: Requirement): string
   }
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/array_writes.py')) {
     out.push('  paired VM write measurement: see rust/engine/targets/native/device-writes.md#array-writes-on-the-guest-disk');
+  } else if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/device_writes.py'
+      && hit.name === 'def verify_heap_copies(')) {
+    out.push('  separate VM write measurement: see rust/engine/targets/native/device-writes.md#logical-heap-copy-bytes');
   } else if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/device_writes.py')) {
     const section = trace.tests.some(hit => hit.file.endsWith('/measure-ironhorse-daemon.mjs'))
       ? '#daemon-and-hub' : '';

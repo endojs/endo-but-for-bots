@@ -142,6 +142,10 @@ For a fresh guest without the old kernel's page cache, run the
 [virtual interruption test](../targets/native/virtual-power.md) separately.
 To measure [guest disk writes](../targets/native/device-writes.md) with a counting
 program and the same release worker, use the separate `writes` suite.
+Both `worker-check` and `writes` verify the [logical copy lengths](registries/worker-device-write-vectors.md#active-cases)
+for the legacy control and reject an incremental whole-file copy.
+Use `trace IH-RECOVERY-HEAP-1` for the normal path and `trace IH-RECOVERY-COPY-1`
+for the legacy control.
 Use the [daemon suite](../targets/native/device-writes.md#daemon-and-hub) to
 include the hub and distinguish worker starts from deliveries.
 Trace `IH-RECOVERY-IDLE-1` for the [timing fields](registries/worker-device-write-vectors.md#per-worker-timings),

@@ -75,6 +75,9 @@ test('retained recovery impact ties the requirement to production sources and ch
   ]) anchored(unit.code, file);
   for (const file of [
     workerTest, deliveryTest,
+    'packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs',
+    'rust/engine/targets/native/recovery.py',
+    'rust/engine/targets/native/test_workflow.py',
     'rust/engine/targets/native/virtual_power.py',
     'rust/engine/targets/native/power_oracle.py',
     'rust/engine/targets/native/device_writes.py',
@@ -89,7 +92,10 @@ test('retained recovery impact ties the requirement to production sources and ch
   match(traceText.stdout, new RegExp(`tests \\(${unit.tests.length}\\):`, 'm'));
   match(traceText.stdout, /integration check: rust\/engine\/spec\/specgraph worker-check/);
 
-  match(traceText.stdout, /separate VM write measurement: .*device-writes\.md/);
+  match(traceText.stdout, /separate VM write measurement: .*device-writes\.md#logical-heap-copy-bytes/);
+  const legacy = run('trace', 'IH-RECOVERY-COPY-1');
+  equal(legacy.status, 0, legacy.stderr);
+  match(legacy.stdout, /separate VM write measurement: .*device-writes\.md#logical-heap-copy-bytes/);
   const traced = run('--json', 'trace', heap);
   equal(traced.status, 0, traced.stderr);
   const trace = JSON.parse(traced.stdout);
@@ -223,8 +229,10 @@ test('recovery impact connects each failure mode to the code and its witnesses',
     [
       'IH-RECOVERY-COPY-1',
       [worker, supervisor, host + 'platform/node/files.js', host + 'ironhorse/ironhorse-runtime.js',
-        host + 'core/durable-worker-transport.js'],
+        host + 'core/durable-worker-transport.js', host + 'platform/node/hashes.js'],
       [fixture + 'storage-faults.js', 'rust/engine/targets/native/recovery.py',
+        'packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs',
+        'rust/engine/targets/native/device_writes.py', 'rust/engine/targets/native/test_workflow.py',
         'rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c'],
     ],
     [

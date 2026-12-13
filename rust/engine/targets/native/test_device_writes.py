@@ -23,6 +23,15 @@ def observations(*, legacy_sectors=64, incremental_sectors=8):
                 else:
                     counts = (0, 0, 5, 5 if dirty else 0, 20 if dirty else 0)
                 copies, hashes, starts, requests, state_writes = counts
+                image_bytes = size * 1024**2 + 4096
+                copy_samples = []
+                if copies:
+                    published = [image_bytes + delta for delta in (0, 4096, 8192, 4096, 0, 16384)]
+                    for wake, snapshot in zip(published, published[1:]):
+                        copy_samples.extend([
+                            {"phase": "wake", "bytes": str(wake)},
+                            {"phase": "snapshot", "bytes": str(snapshot)},
+                        ])
                 samples = []
                 for _ in range(5 if active else 1):
                     # Quiet controls may still observe filesystem traffic.
@@ -45,9 +54,10 @@ def observations(*, legacy_sectors=64, incremental_sectors=8):
                     "payloadMiB": size,
                     "mode": mode,
                     "workload": workload,
-                    "imageBytes": size * 1024**2 + 4096,
+                    "imageBytes": image_bytes,
                     "heapCopies": copies,
                     "heapHashes": hashes,
+                    "heapCopySamples": copy_samples,
                     "workerStarts": starts,
                     "snapshotRequests": requests,
                     "metadataAndJournalWrites": state_writes,
@@ -109,6 +119,53 @@ class DeviceWritesTest(unittest.TestCase):
         rows = observations()
         case(rows, "clean", mode="legacy")["heapCopies"] = 0
         with self.assertRaisesRegex(ValueError, "expected heapCopies=10"):
+            verify_device_writes(rows)
+
+    def test_rejects_missing_or_unexpected_heap_copy_samples(self):
+        rows = observations()
+        del case(rows, "clean", mode="legacy")["heapCopySamples"]
+        with self.assertRaisesRegex(ValueError, "expected 10 heap copy samples"):
+            verify_device_writes(rows)
+        rows = observations()
+        case(rows, "scalar", mode="legacy")["heapCopySamples"].pop()
+        with self.assertRaisesRegex(ValueError, "expected 10 heap copy samples"):
+            verify_device_writes(rows)
+        for mode, workload in (("legacy", "control"), ("legacy", "idle"),
+                               ("legacy", "resident"), ("incremental", "scalar")):
+            with self.subTest(mode=mode, workload=workload):
+                rows = observations()
+                row = case(rows, workload, mode=mode)
+                row["heapCopySamples"].append({"phase": "wake", "bytes": str(row["imageBytes"])})
+                with self.assertRaisesRegex(ValueError, "expected 0 heap copy samples"):
+                    verify_device_writes(rows)
+
+    def test_device_wake_lengths_follow_the_published_heap(self):
+        for index, update, message in (
+            (0, {"phase": "snapshot"}, "expected phase wake"),
+            (1, {"phase": "wake"}, "expected phase snapshot"),
+            (0, {"bytes": str(100 * 1024**2)}, "wake must copy the published heap length"),
+            (2, {"bytes": str(100 * 1024**2 + 4096)}, "wake must copy the published heap length"),
+            (9, {"bytes": str(100 * 1024**2 - 1)}, "copy is smaller than its retained payload"),
+        ):
+            with self.subTest(index=index, update=update):
+                rows = observations()
+                sample = case(rows, "scalar", mode="legacy")["heapCopySamples"][index]
+                sample.update(update)
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_device_writes(rows)
+
+    def test_heap_copy_samples_require_decimal_byte_strings(self):
+        for length in (None, 104_865_792, True, "", "104865792.0", "104865792e0",
+                       "104_865_792", "+104865792", "-104865792", "0104865792",
+                       "104865792\n", " 104865792", "１０４８６５７９２"):
+            with self.subTest(length=length):
+                rows = observations()
+                case(rows, "scalar", mode="legacy")["heapCopySamples"][1]["bytes"] = length
+                with self.assertRaisesRegex(ValueError, "expected bytes as a decimal string"):
+                    verify_device_writes(rows)
+        rows = observations()
+        case(rows, "scalar", mode="legacy")["heapCopySamples"][1] = {"phase": "snapshot"}
+        with self.assertRaisesRegex(ValueError, "expected a record with phase and bytes"):
             verify_device_writes(rows)
 
     def test_rejects_missing_samples_and_invalid_sample_fields(self):
