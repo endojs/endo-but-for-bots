@@ -1,0 +1,37 @@
+# Recover a worker input after an uncertain journal append
+
+[IH-RECOVERY-INPUT-1 and IH-RECOVERY-EFFECT-1](../nodes/worker-checkpoint-recovery.md)
+place ownership of each numbered frame with the hub until its destination accepts it.
+The destination's journal and its received sequence must agree before dispatch or
+duplicate suppression.
+A complete line in the filesystem cache may have survived a writer that failed before
+syncing the append.
+
+## Retry under the same lease
+
+Start with a trimmed journal at a nonzero absolute base and a retained input.
+Have the next append throw before writing, after writing a partial object, immediately
+after the closing brace, or after a complete line.
+In every case, the connection must withhold acceptance and leave delivery unscheduled.
+Before any further use under that lease, restore the last acknowledged journal prefix.
+If repair fails, continue to refuse the uncertain suffix.
+Retry the numbered input, repeat it once more and send a distinct following input.
+Require one copy of each accepted input in order, with the expected absolute length.
+The successful append path must keep its cached length without rereading the journal.
+
+## Reopen after writer exit
+
+Start independently with each of the same surviving tails.
+A complete object may be recovered even if only its newline was lost.
+Separate it from the next append, and discard an incomplete object.
+Make the recovered journal file and its directory durable before any recovered entry
+can cause dispatch, advance the received sequence or release a duplicate from the hub.
+A failed recovery sync must prevent acceptance and allow another attempt.
+Retry the original numbered frame and a distinct following frame.
+Check journal entries and guest deliveries independently.
+Reopen once more to verify the result.
+Do not rewrite an intact journal on every wake or sync it on every length query.
+
+These cases concern the single writer and the hub's stable destination sequence.
+They confer no duplicate detection on unnumbered calls.
+Physical power interruption remains a [separate check](../holes/worker-recovery-power-loss.md).

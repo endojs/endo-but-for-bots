@@ -81,10 +81,11 @@ Three [sync cases](registries/worker-storage-fault-vectors.md#returning-a-sync-e
 use this separate executable, built with the same bundled SQLite and Rust sources.
 Its digest stays pinned across the fault and recovery, with injection armed only on
 the target worker's checkpoint.
-The same test build measures SQLite read requests for 16 and 100 MiB retained buffers.
+The same test build measures SQLite read requests for 16 and 100 MiB retained buffers
+and [two shapes of a linked object graph](registries/worker-wake-vectors.md#cost-of-opening-a-linked-object-graph).
 The unmodified release executable runs the other integration cases and timing benchmarks.
 The [wake vectors](registries/worker-wake-vectors.md) check the first delivery and
-checkpoint separately so moving a full read out of startup cannot pass.
+checkpoint separately so moving a full buffer read out of startup cannot pass.
 The sleep and wake benchmark checks operation counts for scalar edits and idle wakes.
 Elapsed times are observations and have no CI threshold.
 The frame checks require the freshly built SES bundle and run with assertions enabled.
