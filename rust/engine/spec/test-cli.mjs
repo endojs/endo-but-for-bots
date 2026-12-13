@@ -81,6 +81,9 @@ test('missing recovery check retains its failure and shows three ways to check e
   ok(text.stdout.includes(
     "python3 -B -m unittest discover -s rust/engine/targets/native -p 'test_writeback_evidence.py'",
   ));
+  ok(text.stdout.includes(
+    "python3 -B -m unittest discover -s rust/engine/targets/native -p 'test_flush_witness.py'",
+  ));
   match(text.stdout, /For a fresh VM run see rust\/engine\/targets\/native\/virtual-power\.md/);
 
   const json = run('check', id, '--json');
@@ -518,5 +521,77 @@ test('recorded VM results trace back to journal acceptance and replay', () => {
     for (const suite of ['short-append', 'writeback']) {
       anchored(tests, `rust/engine/targets/native/evidence/virtual-power-${suite}.json`);
     }
+  }
+});
+
+
+
+const flushRequirements = [
+  'IH-RECOVERY-STORAGE-1',
+  'IH-RECOVERY-RESYNC-1',
+  'IH-RECOVERY-REPLAY-1',
+];
+
+test('WAL flush trials trace the held request, release and recovery witnesses', () => {
+  const native = 'rust/engine/targets/native/';
+  const fixture = 'packages/thixotrope/test/ironhorse/';
+  const cases = [
+    [fixture + 'virtual-power.mjs', 'nativeSync = await observeWalFlush({'],
+    [fixture + 'flush-witness.mjs', 'export const observeWalFlush ='],
+    [fixture + 'flush-witness.mjs', 'const syscallRaw = readFileSync('],
+    ['rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c',
+      'if (commit && (cut == BEFORE_SYNC || cut == PENDING_SYNC))'],
+    ['rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c',
+      'if (commit && cut == PENDING_SYNC) {'],
+    [native + 'virtual_power.py', 'gate.wait_held()'],
+    [native + 'virtual_power.py', 'gate.release()'],
+    [native + 'virtual_power.py', 'report["checks"] = verify_flushes(observations)'],
+    [native + 'flush_gate.py', 'self._monitor("break flush_to_os", deadline)'],
+    [native + 'flush_witness.py', 'def verify_pending('],
+    [native + 'power_oracle.py', 'def native_flush_result('],
+    [native + 'power_oracle.py', 'def verify_flushes('],
+    [native + 'test_flush_gate.py', 'class FlushGateTest('],
+    [native + 'test_power_oracle.py', 'class FlushOracleTest('],
+  ];
+  for (const id of flushRequirements) {
+    const impact = run('impact', id, '--json');
+    equal(impact.status, 0, impact.stderr);
+    /** @type {TraceHit[]} */
+    const hits = JSON.parse(impact.stdout).units[0].tests;
+    for (const [file, name] of cases) {
+      anchored(hits.filter(hit => hit.name === name), file);
+    }
+
+    const trace = run('trace', id);
+    equal(trace.status, 0, trace.stderr);
+    ok(trace.stdout.includes('rust/engine/targets/native/virtual-power.md#pending-wal-flush'));
+    ok(trace.stdout.includes(
+      "python3 -B -m unittest discover -s rust/engine/targets/native -p 'test_flush_witness.py'",
+    ));
+  }
+  const unrelated = run('trace', heap);
+  equal(unrelated.status, 0, unrelated.stderr);
+  ok(!unrelated.stdout.includes('#pending-wal-flush'));
+});
+
+test('recorded WAL flush results trace back to storage, resync and replay', () => {
+  const native = 'rust/engine/targets/native/';
+  const file = native + 'evidence/virtual-power-flush.json';
+  const reverse = run('--json', 'trace', file);
+  equal(reverse.status, 0, reverse.stderr);
+  /** @type {{ id: string; lines: number[] }[]} */
+  const ids = JSON.parse(reverse.stdout).ids;
+  deepEqual(ids.map(entry => entry.id).sort(), [...flushRequirements].sort());
+
+  for (const id of flushRequirements) {
+    const trace = run('--json', 'trace', id);
+    equal(trace.status, 0, trace.stderr);
+    /** @type {TraceHit[]} */
+    const tests = JSON.parse(trace.stdout).tests;
+    anchored(tests, file);
+    anchored(tests.filter(hit => hit.name === 'class FlushEvidenceTest('),
+      native + 'test_flush_witness.py');
+    deepEqual(ids.find(entry => entry.id === id)?.lines,
+      [tests.find(hit => hit.file === file)?.line]);
   }
 });

@@ -299,5 +299,57 @@ Both sync cases interrupted recovery again immediately after recording the selec
   Both guest reads returned one increment and exactly `sync`, `job`, `nested` in order.
 
 The host and its caches remained powered.
-The [open checks](../../spec/holes/worker-recovery-power-loss.md) include interruption
-while the kernel is servicing a flush, and physical device behavior.
+The [open checks](../../spec/holes/worker-recovery-power-loss.md) include
+physical power loss.
+
+## Pending WAL flush
+
+Run the [pending flush vectors](../../spec/registries/worker-virtual-power-vectors.md#wal-sync-with-a-pending-virtual-device-flush)
+using the probe built above.
+This suite depends on the LinuxKit ARM64 syscall ABI, ext4 journal and block
+tracepoints, tracefs, the `jbd2_log_wait_commit` kprobe and QEMU's blkdebug driver.
+
+```sh
+PATH="$(brew --prefix e2fsprogs)/sbin:$PATH" \
+  python3 -B rust/engine/targets/native/virtual_power.py --accel hvf --suite flush \
+  --kernel /Applications/Docker.app/Contents/Resources/linuxkit/kernel \
+  --rootfs "$HOME/ironhorse-guest/rootfs" --worker target/worker-sqlite-probe
+```
+
+The controller makes two copies of the same closed seed.
+On each copy the probe stops the writer after the full commit frame has been written.
+The daemon remains stopped before promotion.
+The [controller](virtual_power.py) arms a tagged `flush_to_os` breakpoint on the
+state volume through [QEMU's monitor](flush_gate.py).
+The [guest](../../../../packages/thixotrope/test/ironhorse/flush-witness.mjs)
+starts tracing and resumes the writer into SQLite's native sync.
+It waits for guest submission before the controller waits for QEMU to confirm
+the breakpoint.
+Only then does the guest capture the blocked thread's syscall, WAL descriptor,
+kernel stack and trace while the device request remains suspended.
+
+The [offline check](flush_witness.py) follows the sync from the writer's thread and
+WAL inode through its ext4 journal wait.
+The transaction ID must match the commit on that device.
+The committing thread must queue the only write requesting a preflush.
+A kernel worker can issue the resulting device flush.
+The trace must show the request with no completion, journal end or sync return.
+A different kernel or filesystem can change this path and requires its own evidence.
+
+The [December 13 run](evidence/virtual-power-flush.json) used nine boots and four abrupt stops.
+For each trial the second stop came after recording the recovery decision and before
+trimming the journal.
+
+| First stop | Selected position | Replayed inputs on two reads | Counter on two reads |
+| --- | --- | --- | --- |
+| Release the request and observe successful native sync before returning to SQLite | 4 (successor) | 0, 0 | 1, 1 |
+| Kill the VM with the request held | 2 (predecessor) | 2, 0 | 1, 1 |
+
+Either intact checkpoint is admissible during an interrupted sync.
+The observed rollback does not imply every device loses the same bytes.
+The host, its cache and its disk remained powered.
+Recheck both traces and the selected journal suffixes without starting QEMU.
+
+```sh
+python3 -B -m unittest discover -s rust/engine/targets/native -p 'test_flush_witness.py'
+```

@@ -99,9 +99,13 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   to the production checks for destination acceptance and duplicate suppression.
   `check worker-checkpoint-recovery` reports the missing generated unit and points
   to the integration, offline evidence and VM checks for the existing code.
+- [x] Interrupt a [pending WAL flush](targets/native/virtual-power.md#pending-wal-flush)
+  while the guest kernel waits for the journal commit.
+  The interrupted guest replayed two inputs and the released control replayed none.
+  Both returned one on two subsequent boots.
+  Trace `IH-RECOVERY-RESYNC-1` for the worker and the saved kernel traces.
 - [ ] Qualify the [remaining storage cuts](spec/holes/worker-recovery-power-loss.md),
-  including an in-flight kernel flush.
-  Test physical power loss separately on the target storage stack.
+  including physical power loss on the target storage stack.
 - [x] Compare [guest disk writes](targets/native/device-writes.md) in idle intervals,
   unchanged wakes and dirty checkpoints on a dedicated volume.
   Five clean cycles with 100 MiB retained wrote 1,060,126,720 bytes under the legacy

@@ -2,11 +2,14 @@
 
 from copy import deepcopy
 import hashlib
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 from power_oracle import (
     verify_checkpoint,
     verify_effects,
+    verify_flushes,
     verify_initial_checkpoint,
     verify_published_fold,
     verify_short_appends,
@@ -92,7 +95,7 @@ def sqlite_records(phase):
 
     fold = phase in ("first-fold", "published-fold")
     rows = [op("wal", "write", 32, 24, True), op("wal", "write", 56, 4096)]
-    if phase != "wal-before-sync":
+    if phase not in ("wal-before-sync", "wal-released", "wal-inflight"):
         rows.append(op("wal", "sync", commit=True, flags=2))
     if fold:
         rows.extend([op("wal", "sync", flags=2), op("main", "fold-start"),
@@ -118,6 +121,33 @@ def wal_records(phase, selected="successor"):
         "token": PREDECESSOR if selected == "predecessor" else SUCCESSOR, "ref": STABLE_REF,
     }
     return records
+
+
+
+NATIVE_SYNC = {"role": "wal", "op": "sync", "offset": 0, "length": 0,
+               "commit": True, "armed": True, "rc": 0, "flags": 2}
+
+
+def flush_records(inflight_selected="predecessor"):
+    runs = {}
+    for phase, selected, tag in (
+        ("wal-released", "successor", "1234567890abcdef"),
+        ("wal-inflight", inflight_selected, "fedcba0987654321"),
+    ):
+        _, *boots = wal_records(phase, selected)
+        trial = dict(zip(("seed", "interrupted", "resolved", "recovered", "repeated"),
+                         boots, strict=True))
+        events = ["ready", "armed", "go", "held", "pending"]
+        if phase == "wal-released":
+            trial["interrupted"]["cut"]["nativeSync"] = dict(NATIVE_SYNC)
+            events.append("released")
+        events.extend(("cut", "killed"))
+        trial["interrupted"].update(
+            pending={"tag": tag, "sample": "raw kernel observation"},
+            gate={"tag": tag, "events": events},
+        )
+        runs[phase] = trial
+    return runs
 
 
 def initial_records(phase, survived=False):
@@ -473,6 +503,140 @@ class SqliteCutOracleTest(unittest.TestCase):
         records[2]["cut"]["increments"] = [5]
         with self.assertRaisesRegex(ValueError, "increment outside the checkpoint input range"):
             verify_checkpoint(*records)
+
+
+
+class FlushOracleTest(unittest.TestCase):
+    def setUp(self):
+        self.pending = Mock(side_effect=lambda record, _: {"tag": record["tag"], "matched": True})
+        self.enterContext(patch.dict("sys.modules", {
+            "flush_witness": SimpleNamespace(verify_pending=self.pending),
+        }))
+
+    def test_flush_trials_verify_released_and_both_inflight_choices(self):
+        for selected, replays in (("predecessor", [1, 0]), ("successor", [0, 0])):
+            with self.subTest(selected=selected):
+                records = flush_records(selected)
+                results = verify_flushes(records)
+                self.assertEqual(results["wal-released"]["selected"], "successor")
+                self.assertEqual(results["wal-released"]["native_sync"], NATIVE_SYNC)
+                self.assertEqual(results["wal-released"]["replayed_inputs"], [0, 0])
+                self.assertEqual(results["wal-inflight"]["selected"], selected)
+                self.assertEqual(results["wal-inflight"]["replayed_inputs"], replays)
+                self.assertNotIn("native_sync", results["wal-inflight"])
+                for phase, result in results.items():
+                    interrupted = records[phase]["interrupted"]
+                    self.assertEqual(result["gate"], interrupted["gate"])
+                    self.assertEqual(result["pending"], {"tag": interrupted["gate"]["tag"], "matched": True})
+                    self.pending.assert_any_call(interrupted["pending"], interrupted["cut"])
+        self.assertEqual(self.pending.call_count, 4)
+
+    def test_flush_trials_require_same_seed_and_distinct_tags(self):
+        records = flush_records()
+        records["wal-inflight"]["seed"]["done"]["watermark"] = "99"
+        with self.assertRaisesRegex(ValueError, "must share one closed seed"):
+            verify_flushes(records)
+
+        records = flush_records()
+        interrupted = records["wal-inflight"]["interrupted"]
+        tag = records["wal-released"]["interrupted"]["gate"]["tag"]
+        interrupted["gate"]["tag"] = tag
+        interrupted["pending"]["tag"] = tag
+        with self.assertRaisesRegex(ValueError, "must use distinct tags"):
+            verify_flushes(records)
+
+    def test_flush_gate_rejects_wrong_tag_or_order(self):
+        for phase, change, message in (
+            ("wal-released", {"tag": "1234567890ABCDEF"}, "invalid WAL flush trial tag"),
+            ("wal-inflight", {"tag": "1234"}, "invalid WAL flush trial tag"),
+            ("wal-released", {"events": ["ready", "armed", "held", "go", "pending", "released", "cut", "killed"]},
+             "wrong WAL flush gate event order"),
+            ("wal-released", {"events": ["ready", "armed", "go", "held", "pending", "cut", "killed"]},
+             "wrong WAL flush gate event order"),
+            ("wal-inflight", {"events": ["ready", "armed", "go", "held", "pending", "released", "cut", "killed"]},
+             "wrong WAL flush gate event order"),
+        ):
+            with self.subTest(phase=phase, change=change):
+                records = flush_records()
+                records[phase]["interrupted"]["gate"].update(change)
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_flushes(records)
+
+    def test_flush_pending_tag_and_kernel_verdict_are_required(self):
+        records = flush_records()
+        records["wal-inflight"]["interrupted"]["pending"]["tag"] = "0000000000000000"
+        with self.assertRaisesRegex(ValueError, "pending WAL flush witness does not match the gate tag"):
+            verify_flushes(records)
+        self.pending.side_effect = ValueError("kernel witness rejected")
+        with self.assertRaisesRegex(ValueError, "kernel witness rejected"):
+            verify_flushes(flush_records())
+
+    def test_flush_trials_keep_the_native_trace_before_sync(self):
+        for phase in ("wal-released", "wal-inflight"):
+            with self.subTest(phase=phase):
+                records = flush_records()
+                trace = records[phase]["interrupted"]["cut"]["sqliteTrace"]
+                trace.insert(-1, dict(NATIVE_SYNC))
+                with self.assertRaisesRegex(ValueError, "work advanced beyond the pre-sync cut"):
+                    verify_flushes(records)
+
+        records = flush_records()
+        records["wal-inflight"]["interrupted"]["cut"]["sqliteTrace"][-1]["boundary"] = "wal-before-sync"
+        with self.assertRaisesRegex(ValueError, "wrong SQLite cut witness"):
+            verify_flushes(records)
+
+    def test_flush_released_control_requires_a_matching_successful_native_sync(self):
+        for field, value, message in (
+            ("role", "main", "missing successful released native WAL sync"),
+            ("op", "write", "missing successful released native WAL sync"),
+            ("offset", 1, "missing successful released native WAL sync"),
+            ("length", 1, "missing successful released native WAL sync"),
+            ("commit", False, "missing successful released native WAL sync"),
+            ("armed", False, "missing successful released native WAL sync"),
+            ("rc", False, "missing successful released native WAL sync"),
+            ("rc", 1, "missing successful released native WAL sync"),
+            ("flags", 3, "flags do not match"),
+        ):
+            with self.subTest(field=field, value=value):
+                records = flush_records()
+                records["wal-released"]["interrupted"]["cut"]["nativeSync"][field] = value
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_flushes(records)
+
+        records = flush_records()
+        del records["wal-released"]["interrupted"]["cut"]["nativeSync"]
+        with self.assertRaisesRegex(ValueError, "missing successful released native WAL sync"):
+            verify_flushes(records)
+
+    def test_flush_inflight_trial_cannot_report_native_sync_completion(self):
+        records = flush_records()
+        records["wal-inflight"]["interrupted"]["cut"]["nativeSync"] = dict(NATIVE_SYNC)
+        with self.assertRaisesRegex(ValueError, "in-flight WAL sync reported completion"):
+            verify_flushes(records)
+
+    def test_flush_released_control_requires_the_successor_without_replay(self):
+        records = flush_records()
+        records["wal-released"]["resolved"]["cut"]["meta"] = meta(position())
+        with self.assertRaisesRegex(ValueError, "resolution boundary: wrong published checkpoint"):
+            verify_flushes(records)
+
+        records = flush_records()
+        released = records["wal-released"]
+        for record in (released["interrupted"]["cut"], *released["resolved"].values()):
+            record["journalEnd"] += 1
+        with self.assertRaisesRegex(ValueError, "released WAL checkpoint has a replay suffix"):
+            verify_flushes(records)
+
+    def test_flush_inflight_trial_requires_a_matching_recovery_record_and_replay(self):
+        records = flush_records()
+        records["wal-inflight"]["resolved"]["cut"]["ownerStart"]["token"] = SUCCESSOR
+        with self.assertRaisesRegex(ValueError, "checkpoint recovery: wrong owner startup token"):
+            verify_flushes(records)
+
+        records = flush_records()
+        records["wal-inflight"]["recovered"]["ready"]["replayedInputs"] = 0
+        with self.assertRaisesRegex(ValueError, "expected 1 replayed inputs"):
+            verify_flushes(records)
 
 
 class InitialCheckpointOracleTest(unittest.TestCase):

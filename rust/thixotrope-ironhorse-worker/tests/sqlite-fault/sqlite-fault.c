@@ -30,7 +30,7 @@ typedef struct {
 static int (*native_open)(sqlite3_vfs *, const char *, sqlite3_file *, int, int *);
 static size_t extra_offset;
 static const char *heap, *trace, *mode;
-static enum { NO_CUT, BEFORE_SYNC, AFTER_SYNC, FOLD } cut;
+static enum { NO_CUT, BEFORE_SYNC, PENDING_SYNC, AFTER_SYNC, FOLD } cut;
 static char *wal_name, *arm_name;
 static int observe_reads, commit_pending, commit_synced, fired;
 static unsigned page_size;
@@ -53,8 +53,8 @@ static void record(int wal, const char *op, sqlite3_int64 offset, int length,
         fputs("}\n", out) == EOF || fclose(out)) abort();
 }
 
-static _Noreturn void stop_for_vm(int wal, sqlite3_int64 offset, int length,
-                                 CommitFrame frame, int flags) {
+static void stop_for_vm(int wal, sqlite3_int64 offset, int length,
+                        CommitFrame frame, int flags) {
     FILE *out = fopen(trace, "a");
     if (!out || fprintf(out,
         "{\"role\":\"%s\",\"op\":\"cut\",\"boundary\":\"%s\",\"offset\":%lld,"
@@ -64,10 +64,12 @@ static _Noreturn void stop_for_vm(int wal, sqlite3_int64 offset, int length,
         wal ? "true" : "false", (long)getpid(), (long long)frame.offset,
         frame.page_size, frame.database_pages, flags) < 0 ||
         fclose(out)) abort();
-    /* The driver keeps the trace on tmpfs and observes SIGSTOP before
-     * killing the VM. Even a resumed process must never return to SQLite. */
+    /* Only the pending-flush experiment may enter the native sync after
+     * SIGCONT. No cut permits returning a result to SQLite. */
     if (raise(SIGSTOP)) abort();
-    for (;;) pause();
+    if (cut != PENDING_SYNC) {
+        for (;;) pause();
+    }
 }
 
 static unsigned be32(const unsigned char *b) {
@@ -170,10 +172,15 @@ static int sync_for_power_cut(sqlite3_file *file, int flags, int armed) {
     CommitFrame frame = p->complete;
     int commit = armed && p->wal && frame.database_pages && !synced_commit.database_pages;
     if (!armed) p->complete = p->writing = (CommitFrame){0};
-    if (commit && cut == BEFORE_SYNC)
+    if (commit && (cut == BEFORE_SYNC || cut == PENDING_SYNC))
         stop_for_vm(1, frame.offset, (int)frame.page_size + FRAME_HEADER, frame, flags);
     int rc = p->native->xSync(file, flags);
     record(p->wal, "sync", 0, 0, commit, armed, rc, flags);
+    if (commit && cut == PENDING_SYNC) {
+        /* The control observes this stop after releasing the device. */
+        if (raise(SIGSTOP)) abort();
+        for (;;) pause();
+    }
     if (commit && cut == AFTER_SYNC && rc == SQLITE_OK)
         stop_for_vm(1, frame.offset, (int)frame.page_size + FRAME_HEADER, frame, flags);
     if (armed && p->wal && cut == FOLD && rc == SQLITE_OK) {
@@ -251,6 +258,7 @@ __attribute__((constructor)) static void sqlite_fault_install(void) {
     if (!mode) mode = "";
     if (!strcmp(mode, "wal-before-sync")) cut = BEFORE_SYNC;
     else if (!strcmp(mode, "wal-after-sync")) cut = AFTER_SYNC;
+    else if (!strcmp(mode, "wal-inflight") || !strcmp(mode, "wal-released")) cut = PENDING_SYNC;
     else if (!strcmp(mode, "first-fold") || !strcmp(mode, "published-fold")) cut = FOLD;
     wal_name = sqlite3_mprintf("%s-wal", heap);
     arm_name = sqlite3_mprintf("%s.armed", trace);
