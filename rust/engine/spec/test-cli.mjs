@@ -159,6 +159,30 @@ test('retained recovery impact ties the requirement to production sources and ch
   deepEqual(trace.tests, unit.tests);
 });
 
+test('first publication traces connect both contracts to the experiment and its checks', () => {
+  const native = 'rust/engine/targets/native/';
+  const file = native + 'measure_first_publication.py';
+  const reverse = run('--json', 'trace', file);
+  equal(reverse.status, 0, reverse.stderr);
+  /** @type {{ id: string; lines: number[] }[]} */
+  const ids = JSON.parse(reverse.stdout).ids;
+  for (const id of [heap, 'IH-RECOVERY-STORAGE-1']) {
+    const result = run('trace', id);
+    equal(result.status, 0, result.stderr);
+    match(result.stdout, /first publication experiment: .*device-writes\.md#first-publication-with-the-release-worker/);
+    const impact = run('impact', id, '--json');
+    equal(impact.status, 0, impact.stderr);
+    /** @type {{ code: TraceHit[], tests: TraceHit[] }} */
+    const unit = JSON.parse(impact.stdout).units[0];
+    anchored(unit.code.filter(hit => hit.name.includes('PRAGMA journal_mode=WAL')), sqlite);
+    for (const path of [file, native + 'experiments/first-publication.patch',
+      native + 'experiments/publication-io.c', native + 'test_first_publication.py',
+      native + 'evidence/first-publication.json']) anchored(unit.tests, path);
+    const lines = unit.tests.filter(hit => hit.file === file).map(hit => hit.line);
+    deepEqual(ids.find(entry => entry.id === id)?.lines, lines.sort((a, b) => a - b));
+  }
+});
+
 test('journal operations and worker checks trace to distinct lines in a shared file', () => {
   for (const { id, file, group, names } of [
     {

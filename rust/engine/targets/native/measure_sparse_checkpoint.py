@@ -83,7 +83,18 @@ def publish(binary, directory):
         start = perf_counter()
         commit, _ = request(proc, "checkpoint", token=ready["nextToken"], close=True)
     expect(commit["token"], ready["nextToken"])
-    expect(private.with_name("private-wal").exists(), False)
+    publish_closed(private, heap)
+    return heap, commit["token"], boot, (perf_counter() - start) * 1000, staged
+
+
+def publish_closed(private, heap):
+    directory = private.parent
+    for suffix in ("-wal", "-journal", "-shm"):
+        try:
+            private.with_name(private.name + suffix).lstat()
+        except FileNotFoundError:
+            continue
+        raise ValueError(f"unexpected sidecar after close: {suffix}")
     with private.open("rb") as image:
         os.fsync(image.fileno())
     private.rename(heap)
@@ -92,7 +103,6 @@ def publish(binary, directory):
         os.fsync(fd)
     finally:
         os.close(fd)
-    return heap, commit["token"], boot, (perf_counter() - start) * 1000, staged
 
 
 def observe_writes(heap):

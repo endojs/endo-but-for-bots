@@ -129,6 +129,9 @@ function formatTrace(root: string, trace: TraceReport, req: Requirement): string
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/service_window.py')) {
     out.push('  passive service windows: see rust/engine/targets/native/device-writes.md#passive-comparison-on-the-target-service');
   }
+  if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/measure_first_publication.py')) {
+    out.push('  first publication experiment: see rust/engine/targets/native/device-writes.md#first-publication-with-the-release-worker');
+  }
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/service_files.py')) {
     out.push('  file activity during first sleep: see rust/engine/targets/native/device-writes.md#file-activity-during-first-sleep');
   }
