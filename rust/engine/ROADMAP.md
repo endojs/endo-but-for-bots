@@ -48,6 +48,12 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   and replay after an unreadable extent.
   The VM still allocates the logical chunk arena and restores free lists and side tables.
   Object-heavy heaps and full collections can touch many more pages.
+- [x] Compare [two object graphs](../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md#waking-a-linked-object-graph)
+  at 100,000 objects through the first delivery.
+  Array validation and full collection still read the chain at different phases.
+  Trace `IH-RECOVERY-OBJECTS-1` for the checks and implementation.
+- [ ] Verify [destination journal recovery](spec/registries/worker-journal-append-vectors.md)
+  across ambiguous append errors and writer exit before duplicate suppression.
 - [ ] Qualify [power interruption](spec/holes/worker-recovery-power-loss.md) on a
   named storage stack separately from process death and returned I/O errors.
 
@@ -123,11 +129,9 @@ Power-loss injection and the separate M4 goal of reading only demanded objects r
 
 ## Next change
 
-On the checkpoint branch, measure a heap containing many linked objects separately from
-the retained-buffer fixture.
-Identify what the restore checks must read before readiness and what collection reads on
-the first delivery.
-Preserve the existing validation and recovery contract.
+On the checkpoint branch, check that a failed destination journal append can be retried
+under the same lease and across restart without duplicating or losing a numbered input.
+Keep the steady-state append and journal length checks independent of journal size.
 Keep primitive qualification and selective access to persisted Maps on the other
 roadmap branches.
 The [language baseline](targets/native/evidence/README.md#review-of-lost-passes) tracks the

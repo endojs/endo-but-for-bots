@@ -235,3 +235,29 @@ Neither these timings nor the read counts establish a bound on total resident me
 The VM still allocates the logical chunk arena and restores small state and free lists.
 Large object graphs, many independent buffers and collection can require additional
 page reads.
+
+## Waking a linked object graph
+
+The [object probes](../../../rust/engine/targets/native/test_worker_objects.py)
+retain 100,000 objects in a chain.
+One fixture retains only the head.
+The other also keeps all the objects in an array.
+Each fresh worker returns only the head marker, 99,999.
+The SQLite reads below use the same instrumentation as the byte fixture.
+
+| Bytes | Head only | Array |
+| --- | ---: | ---: |
+| Closed database | 6,606,848 | 9,007,104 |
+| Eager startup through ready | 6,488,132 | 8,888,356 |
+| Supervised startup through ready | 127,044 | 8,921,124 |
+| Supervised first delivery | 6,393,856 | 0 |
+| Supervised close | 0 | 0 |
+
+In the array fixture, [restoring array entries](../../../rust/engine/ironhorse-vm/src/interp/persist.rs)
+validates the instance referenced by every value.
+With only a head reference, nearly all the reads move to the first delivery.
+The worker [collects before taking outbound frames](../../../rust/thixotrope-ironhorse-worker/src/main.rs)
+and the [full collector](../../../rust/engine/ironhorse-vm/src/gc.rs) traces the entire chain.
+The first delivery has already touched the chain before the outbound hook reads its marker.
+Neither shape shows a reduction in total reads through that delivery.
+Use `rust/engine/spec/specgraph impact IH-RECOVERY-OBJECTS-1` for the affected code and checks.

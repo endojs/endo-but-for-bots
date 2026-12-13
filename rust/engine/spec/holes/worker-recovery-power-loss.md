@@ -1,7 +1,7 @@
 ---
 id: worker-recovery-power-loss
 kind: hole
-about: [IH-RECOVERY-HEAP-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-STORAGE-1, IH-RECOVERY-RESYNC-1]
+about: [IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-STORAGE-1, IH-RECOVERY-RESYNC-1]
 found-by: spec-author
 class: check-gap
 status: open
@@ -39,5 +39,11 @@ The VFS rejects the selected request before issuing the underlying sync.
 It cannot model a device that loses dirty data during asynchronous writeback.
 The reconstructed images use bytes captured from successful commits.
 They do not establish which writes had reached storage when a sync or close failed.
+The [journal append cases](../registries/worker-journal-append-vectors.md) inject
+returned errors and choose which tail bytes survive.
+A device-level test must also interrupt a destination append and recovery sync before
+the hub can remove its queued copy.
+Verify that either the hub retains the numbered frame or the destination has it
+durably, with exactly one guest delivery after replay.
 The full daemon and device-level interruption vectors remain open.
 Record the tested storage configuration with any power-loss result.
