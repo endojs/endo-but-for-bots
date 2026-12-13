@@ -39,9 +39,12 @@ MEASUREMENT_DRIVERS = {
 SAMPLER = BENCHMARK.with_name("device-sample.mjs")
 DAEMON = "daemon-writes"
 SERVICE = "service"
+SERVICE_FILES = "service-files"
+SERVICE_SUITES = (SERVICE, SERVICE_FILES)
 SERVICE_WINDOWS = 4
 SERVICE_CLI = Path("packages/thixotrope/bin/thix.js")
 SERVICE_SAMPLER = BENCHMARK.with_name("sample-ironhorse-service.mjs")
+SERVICE_FILE_TRACE = TEST / "service-files.mjs"
 ARRAY_TRIALS = {"arrays-baseline": "baseline", "arrays-reserved": "reserved"}
 QEMU = "qemu-system-aarch64"
 CUTS = ("checkpoint-intent", "checkpoint-commit", "promotion-rename", "snapshot")
@@ -111,7 +114,7 @@ def stage_runtime(app, suite):
         "far harden hex immutable-arraybuffer init is-well-formed-string lockdown marshal "
         "memoize nat ocapn pass-style promise-kit ses stream syrup-frame thixotrope utf8"
     ).split()
-    if suite == SERVICE:
+    if suite in SERVICE_SUITES:
         packages.extend(("cjs-module-analyzer compartment-mapper crc32 exo module-source "
                          "path-compare patterns trampoline zip").split())
     for name in packages:
@@ -139,12 +142,15 @@ def stage_runtime(app, suite):
             shutil.copyfile(ROOT / path, app / path)
         if suite == "writes":
             return
-    elif suite == SERVICE:
+    elif suite in SERVICE_SUITES:
         stage_service_dependencies(app)
         resources = SERVICE_CLI.parent.parent / "resources"
         resource_files = [file.relative_to(ROOT) for name in ("clock", "control")
                           for file in sorted((ROOT / resources / name).glob("*.js"))]
-        for path in (SERVICE_CLI, SERVICE_SAMPLER, *resource_files):
+        paths = [SERVICE_CLI, SERVICE_SAMPLER, *resource_files]
+        if suite == SERVICE_FILES:
+            paths.append(SERVICE_FILE_TRACE)
+        for path in paths:
             out = app / path
             out.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, out)
@@ -173,6 +179,8 @@ def system_image(args, scratch):
         app.rmdir()  # insist on an empty mount point
     app.mkdir()
     stage_runtime(app, args.suite)
+    if args.suite == SERVICE_FILES and args.baseline_workspaces:
+        shutil.copyfile(args.baseline_workspaces, app / "packages/thixotrope/src/control/workspaces.js")
     shutil.copyfile(args.worker, app / "worker")
     (app / "worker").chmod(0o755)
     if args.suite == "arrays":
@@ -211,7 +219,7 @@ def boot(args, system, disk, action, report):
                      "checkpoint-recovery", APPEND, "effect-recovery-sync",
                      *SHORT_APPENDS, "effect-repair-rename")
     array_measurement = action in ARRAY_TRIALS
-    measuring = array_measurement or action in (DAEMON, SERVICE) or action.startswith("writes-")
+    measuring = array_measurement or action in (DAEMON, *SERVICE_SUITES) or action.startswith("writes-")
     params = f"console=ttyAMA0 loglevel=2 root=/dev/vdb rootfstype=ext4 ro init=/init panic=1 -- {action}"
     if action in WRITEBACK_ACTIONS.get(args.suite, ()):
         params += " writeback"
@@ -282,7 +290,7 @@ def boot(args, system, disk, action, report):
                         raise ValueError(f"unexpected daemon measurement for {action}")
                     records["observation"] = json.loads(line.removeprefix("IH-DAEMON "))
                 elif line.startswith("IH-SERVICE "):
-                    if action != SERVICE:
+                    if action not in SERVICE_SUITES:
                         raise ValueError(f"unexpected service measurement for {action}")
                     observations = records.setdefault("observations", [])
                     if len(observations) == SERVICE_WINDOWS:
@@ -291,6 +299,14 @@ def boot(args, system, disk, action, report):
                     if not isinstance(observation, dict):
                         raise ValueError("service observation must be an object")
                     observations.append(observation)
+                elif line.startswith("IH-FILES "):
+                    if (action != SERVICE_FILES or "files" in records
+                            or len(records.get("observations", [])) != SERVICE_WINDOWS):
+                        raise ValueError(f"unexpected file trace for {action}")
+                    trace = json.loads(line.removeprefix("IH-FILES "))
+                    if not isinstance(trace, dict):
+                        raise ValueError("file trace must be an object")
+                    records["files"] = trace
                 elif line.startswith("IH-ARRAYS "):
                     if not array_measurement or "observation" in records:
                         raise ValueError(f"unexpected array measurement for {action}")
@@ -359,10 +375,12 @@ def boot(args, system, disk, action, report):
             raise ValueError(f"unexpected measurement mount: {stack}")
         if array_measurement and not stack.endswith(" write back"):
             raise ValueError(f"unexpected array measurement cache: {stack}")
-        if action == SERVICE:
+        if action in SERVICE_SUITES:
             expected = ["observations"]
             if len(records.get("observations", [])) != SERVICE_WINDOWS:
                 raise ValueError(f"expected {SERVICE_WINDOWS} service observations")
+            if action == SERVICE_FILES:
+                expected.append("files")
         else:
             expected = ["observation"] if array_measurement or action == DAEMON else ["samples"]
     if list(records) != expected:
@@ -385,7 +403,7 @@ def run(args, scratch):
         oracle = "array_writes.py" if args.suite == "arrays" else "device_writes.py"
         fixtures.extend([("driver", app / driver), ("sampler", app / SAMPLER),
                          ("oracle", HERE / oracle)])
-    elif args.suite == SERVICE:
+    elif args.suite in SERVICE_SUITES:
         source = app / "packages/thixotrope/src"
         fixtures.extend([("cli", app / SERVICE_CLI), ("sampler", app / SERVICE_SAMPLER),
                          ("oracle", HERE / "service_window.py"),
@@ -395,6 +413,12 @@ def run(args, scratch):
                          ("transport", source / "core/durable-worker-transport.js"),
                          ("store", source / "store/store-fs.js"),
                          ("engine_timing", source / "control/measured-engine.js")])
+        if args.suite == SERVICE_FILES:
+            fixtures.extend([("workspaces", source / "control/workspaces.js"),
+                             ("evaluate_source", source / "core/evaluate-source.js"),
+                             ("inventory", source / "observable-map.js"),
+                             ("file_trace", app / SERVICE_FILE_TRACE),
+                             ("file_checker", HERE / "service_files.py")])
     else:
         fixtures.extend([("oracle", HERE / "power_oracle.py"),
                          ("daemon_fixture", app / TEST / "process-daemon.mjs"),
@@ -442,14 +466,21 @@ def run(args, scratch):
             report["regressions"] = array_write_regressions(report["checks"])
         return report
 
-    if args.suite == SERVICE:
-        from service_window import compare_series
-
-        disk = scratch / f"{SERVICE}.raw"
+    if args.suite in SERVICE_SUITES:
+        disk = scratch / f"{args.suite}.raw"
         image(disk, 512)
-        report["observations"] = boot(args, system, disk, SERVICE, report)["observations"]
+        records = boot(args, system, disk, args.suite, report)
+        report["observations"] = records["observations"]
         try:
-            report["checks"] = compare_series(report["observations"])
+            if args.suite == SERVICE_FILES:
+                from service_files import verify_files
+
+                report["files"] = records["files"]
+                report["checks"] = verify_files(report["observations"], report["files"])
+            else:
+                from service_window import compare_series
+
+                report["checks"] = compare_series(report["observations"])
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             report["invalid"] = str(error)
         return report
@@ -607,7 +638,11 @@ def main():
     parser.add_argument("--worker", type=Path, required=True)
     parser.add_argument("--baseline-worker", type=Path,
                         help="worker built before the array-capacity change (arrays suite)")
-    parser.add_argument("--suite", choices=(*FIRST_CUTS, "flush", *WRITEBACK_ACTIONS, *MEASUREMENT_DRIVERS, SERVICE),
+    parser.add_argument("--baseline-workspaces", type=Path,
+                        help="original workspaces.js for the service-files control")
+    parser.add_argument("--suite",
+                        choices=(*FIRST_CUTS, "flush", *WRITEBACK_ACTIONS,
+                                 *MEASUREMENT_DRIVERS, *SERVICE_SUITES),
                         default="ordinary",
                         help="use sqlite and flush only with the separate VFS probe executable")
     parser.add_argument("--accel", choices=("hvf", "kvm", "tcg"), required=True)
@@ -617,6 +652,8 @@ def main():
         parser.error("--suite arrays requires --baseline-worker")
     if args.suite != "arrays" and args.baseline_worker is not None:
         parser.error("--baseline-worker requires --suite arrays")
+    if args.suite != SERVICE_FILES and args.baseline_workspaces is not None:
+        parser.error("--baseline-workspaces requires --suite service-files")
     with TemporaryDirectory(prefix="ih-power-") as directory:
         report = run(args, Path(directory))
         print(json.dumps(report, indent=2))

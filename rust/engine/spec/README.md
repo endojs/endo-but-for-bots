@@ -182,6 +182,13 @@ For a live supervisor, [sample worker activity](../targets/native/device-writes.
 without starting a guest query.
 Trace `IH-RECOVERY-IDLE-1` for the queue, supervisor status, Linux counter collection
 and verification of the saved windows.
+Use the [first sleep trace](../targets/native/device-writes.md#file-activity-during-first-sleep)
+to separate main file, WAL and other writeback in the disposable guest.
+Run `impact IH-RECOVERY-INVENTORY-1` to follow the
+[workspace comparison](../targets/native/device-writes.md#workspace-inventory)
+from the factory source through decoding and allocation to SQLite.
+The native Python suite rechecks both captures.
+The worker check also runs workspace initialization and restart tests.
 Use the [daemon suite](../targets/native/device-writes.md#daemon-and-hub) to
 include the hub and distinguish worker starts from deliveries.
 Trace `IH-RECOVERY-IDLE-1` for the [timing fields](registries/worker-device-write-vectors.md#per-worker-timings),

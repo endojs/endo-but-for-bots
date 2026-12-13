@@ -168,6 +168,18 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   state device and the next quiet window with 147,456.
   `IH-RECOVERY-IDLE-1` traces the sampler, pending work flag, cached journal
   inspection and saved windows.
+- [x] Trace [first sleep file activity](targets/native/device-writes.md#file-activity-during-first-sleep)
+  across the worker, SQLite and supervisor.
+  The control wrote back 33,113 main database pages and 33,286 WAL pages.
+  Of the workspace's 74,186,763 arena bytes, 73,891,583 were already reusable.
+- [x] Trace `IH-RECOVERY-INVENTORY-1` from the
+  [workspace startup change](targets/native/device-writes.md#workspace-inventory)
+  through guest string decoding and allocation to SQLite.
+  Sending bounded strings in one evaluation reduced the first workspace file
+  from 80,678,912 to 12,652,544 bytes.
+  Across five first sleeps the guest volume wrote 137,158,656 bytes, down from
+  273,477,632, with 18 workspace live deliveries in both runs.
+  Existing heaps retain their layout.
 - [ ] Compare target-service writes during confirmed quiet intervals and during
   sleep with a final snapshot, using the same devices and daemon generation.
   Identify which files account for the writes before changing storage policy.
