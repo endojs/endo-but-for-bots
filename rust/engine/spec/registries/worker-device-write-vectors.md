@@ -364,6 +364,16 @@ Keep the raw window on stdout and direct it off the measured volume.
   Include outstanding retry waits and a detached worker still terminating.
   Clear the queue count on rejection as well as success.
   Inspecting this state must leave execution ordering, retry and idle timers unchanged.
+- On the filesystem store, inspection uses the journal end already acknowledged
+  under this lease.
+  A failed append or trim can leave a repair outstanding before another transport
+  operation begins.
+  Report that worker as pending without performing recovery during inspection.
+  Keep [repair before use](worker-journal-append-vectors.md) mandatory for normal
+  journal reads, replay, length decisions and appends.
+  A trim leaves the absolute end unchanged.
+  A changed end with only snapshot or sleep attempts cannot establish a settled
+  comparison.
 - Separate windows with no observed worker activity, clean sleeps, sleeps with a
   final snapshot, resident deliveries, starts and mixed work.
   Do not report a settled window across an outstanding operation, an unexplained

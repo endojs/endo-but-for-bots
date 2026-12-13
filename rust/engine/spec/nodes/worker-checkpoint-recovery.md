@@ -78,7 +78,7 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   Keep a transport's measurements across sleep and restart of its worker process.
   Drop them on retirement and start fresh with a new daemon.
   Keep timing out of the heap, journal, replay decisions, metering and guest messages.
-  Report whether transport work is pending so a long operation cannot appear idle
+  Report outstanding journal repair and pending transport work so a worker cannot appear idle
   solely because none of the completed counts advanced.
   For [service observations](../registries/worker-device-write-vectors.md#passive-service-windows),
   keep worker activity separate from device accounting and reject comparisons
