@@ -47,6 +47,12 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   Each destination must accept each effect exactly once, including when recovery
   repeats after a journal append and before the hub removes its queued copy.
   A failed dispatch must not checkpoint its writes.
+- **IH-RECOVERY-IDLE-1** — In a settled daemon, inspecting cached worker status must
+  leave sleeping vats asleep and must not send guest messages or request checkpoints.
+  Measure delivery, wake, checkpoint and storage activity separately.
+  A guest query is a delivery even when it returns an unchanged value.
+  Distinguish queries on an already resident worker from queries that start a worker.
+  Keep journal repair and startup recovery outside the settled observation.
 - **IH-RECOVERY-HEAP-1** — On initial publication, close the SQLite database, sync the file,
   rename it into its stable directory and sync the directory before publishing the reference.
   Thereafter explicitly commit dirty heap rows and the reserved token in one transaction.

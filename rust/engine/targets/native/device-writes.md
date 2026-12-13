@@ -100,3 +100,28 @@ Include a no-operation control.
 Use a fresh transport to verify the retained value after these observations.
 A matching cost would locate the work below the transport.
 Observing transient files alone cannot identify which blocks reached the disk.
+
+### Exploratory results on December 13
+
+A temporary variant of the counting benchmark made five transport cycles followed
+by five direct worker cycles at each size.
+The [observations](evidence/clean-wake-study.json) include the worker and diagnostic
+script digests, raw counters, guest configuration and file observations.
+The script was a local probe and is outside the regular `writes` suite.
+For direct launches the probe reused the last clean launch's executable, arguments
+and options, including the lease, and sent EOF on the worker's standard input after
+checking its ready token.
+It checked the exit status and the absence of extra replies.
+
+| Retained payload | No-op bytes | Bytes per transport cycle | Bytes per direct cycle |
+| --- | ---: | ---: | ---: |
+| 16 MiB | 0 | 49,152 | 49,152 |
+| 100 MiB | 0 | 49,152 | 49,152 |
+
+All 20 cycles had the same sector delta.
+The main database kept the same inode, size, allocated block count and modification time.
+An empty WAL and a 32,768-byte shared memory file appeared at readiness and were
+absent before wake and after shutdown.
+Launching the worker alone reproduced the writes without a transport checkpoint.
+The experiment does not apportion the bytes between SQLite sidecars, other files
+and ext4 metadata or explain writes during periods without any wakes.

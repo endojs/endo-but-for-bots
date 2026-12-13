@@ -2,7 +2,7 @@
 id: worker-measurements
 kind: decision
 status: decided
-affects: [IH-RECOVERY-HEAP-1, IH-RECOVERY-FRAME-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-OBJECTS-1]
+affects: [IH-RECOVERY-IDLE-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-FRAME-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-OBJECTS-1]
 sources: [ironhorse-baseline]
 ---
 
@@ -34,6 +34,13 @@ Count a whole cycle so that both restore and publication enter the comparison.
 Repeat unchanged wakes independently of dirty sleeps and keep both quiet controls.
 An interval with the worker asleep and one with a resident worker can reveal writes
 that a count of checkpoints would miss.
+
+A resident worker can handle deliveries without a new wake.
+The [daemon comparison](../registries/worker-device-write-vectors.md#daemon-and-hub-activity)
+therefore records worker activity, store submissions and guest block counters together.
+Measure host inspection separately from querying the guest through the hub.
+Releasing answers can cause a protocol delivery after an application call has finished.
+Count these releases in the journal to distinguish background work from quiet intervals.
 
 ## Alternatives
 
