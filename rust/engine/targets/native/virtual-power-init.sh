@@ -9,6 +9,12 @@ trap 'echo IH-ERROR' EXIT
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /tmp
+case "$1" in
+  wal-inflight|wal-released)
+    mount -t tracefs tracefs /sys/kernel/tracing
+    stty -echo
+    ;;
+esac
 export HOME=/tmp
 if command -v ip >/dev/null; then
   ip link set lo up

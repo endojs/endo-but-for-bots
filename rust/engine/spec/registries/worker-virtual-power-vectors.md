@@ -81,7 +81,9 @@ Interrupt at the commit frame's VFS sync call in two independent runs.
 
 Require the durable intent on remount and interrupt again at the recovery decision.
 Check the selected record, unpruned journal, hub watermark and counts as above.
-These cuts bracket the native sync and leave interruption inside the kernel open.
+These cuts bracket the native sync.
+Use the [pending flush trials](#wal-sync-with-a-pending-virtual-device-flush) to
+exercise interruption inside the guest kernel.
 
 ## WAL sync with a pending virtual device flush
 

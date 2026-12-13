@@ -6,9 +6,10 @@ import json
 from pathlib import Path
 from shutil import copyfile
 import signal
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 
 from virtual_power import boot, main, run
 
@@ -18,6 +19,9 @@ BEFORE = 'IH-POWER {"event":"before"}'
 READY = 'IH-POWER {"event":"ready"}'
 DONE = 'IH-POWER {"event":"done"}'
 WAL = 'IH-POWER {"event":"cut","phase":"wal-after-sync"}'
+FLUSH_TAG = "0123456789abcdef"
+FLUSH_STAGES = ["IH-FLUSH ready", "IH-FLUSH entering"]
+PENDING = 'IH-PENDING {"tag":"' + FLUSH_TAG + '"}'
 
 
 class ControllerTest(unittest.TestCase):
@@ -42,6 +46,106 @@ class ControllerTest(unittest.TestCase):
     def test_exact_guest_cut(self):
         self.assertEqual(self.simulate([STACK, BEFORE, WAL]),
                          [{"action": "wal-after-sync", "termination": "SIGKILL"}])
+
+    def simulate_flush(self, lines, *, action="wal-inflight", failure=None,
+                       wait_error=None, release_error=None):
+        args = Namespace(accel="tcg", kernel="kernel", timeout=1, suite="flush")
+        report = {"boots": []}
+        records = None
+        with (
+            patch("virtual_power.sys.stderr"),
+            patch("virtual_power.subprocess.Popen") as popen,
+            patch("virtual_power.serial_lines", return_value=iter(lines)),
+            patch("virtual_power.secrets.token_hex", return_value=FLUSH_TAG),
+            patch("flush_gate.FlushGate") as make_gate,
+        ):
+            guest = popen.return_value.__enter__.return_value
+            guest.poll.return_value = None
+            guest.wait.return_value = -signal.SIGKILL
+            guest.kill.side_effect = lambda: setattr(guest.poll, "return_value", -signal.SIGKILL)
+            gate = make_gate.return_value
+            gate.wait_held.side_effect = wait_error
+            gate.release.side_effect = release_error
+            sequence = Mock()
+            sequence.attach_mock(gate.arm, "arm")
+            sequence.attach_mock(gate.wait_held, "wait_held")
+            sequence.attach_mock(gate.release, "release")
+            sequence.attach_mock(gate.close, "close")
+            sequence.attach_mock(guest.stdin.write, "send")
+            sequence.attach_mock(guest.stdin.flush, "flush")
+            sequence.attach_mock(guest.kill, "kill")
+            sequence.attach_mock(guest.wait, "wait")
+            if failure is None:
+                records = boot(args, Path("system"), Path("state.raw"), action, report)
+            else:
+                with self.assertRaisesRegex(*failure):
+                    boot(args, Path("system"), Path("state.raw"), action, report)
+                self.assertEqual(report["boots"], [])
+        make_gate.assert_called_once_with(Path("state.qmp"), FLUSH_TAG, 1)
+        self.assertEqual(popen.call_args.kwargs["stdin"], subprocess.PIPE)
+        command = popen.call_args.args[0]
+        self.assertIn("-qmp", command)
+        self.assertIn("virtio-blk-pci,drive=state,addr=0x1,id=state-device", command)
+        self.assertTrue(command[command.index("-append") + 1].endswith(f" -- {action}"))
+        self.assertEqual(sequence.mock_calls[-3:], [call.kill(), call.wait(timeout=10), call.close()])
+        return records, report, sequence.mock_calls
+
+    def test_wal_flush_held_and_released_boots_have_distinct_handshakes(self):
+        for action in ("wal-inflight", "wal-released"):
+            with self.subTest(action=action):
+                cut = WAL.replace("wal-after-sync", action)
+                records, report, sequence = self.simulate_flush(
+                    [STACK, BEFORE, *FLUSH_STAGES, PENDING, cut], action=action,
+                )
+                expected = [
+                    call.arm(), call.send(f"GO {FLUSH_TAG}\n".encode("ascii")), call.flush(),
+                    call.wait_held(), call.send(f"HELD {FLUSH_TAG}\n".encode("ascii")), call.flush(),
+                ]
+                events = ["ready", "armed", "go", "held", "pending"]
+                if action == "wal-released":
+                    expected.extend((call.release(), call.send(f"RESUME {FLUSH_TAG}\n".encode("ascii")),
+                                     call.flush()))
+                    events.append("released")
+                self.assertEqual(sequence[:-3], expected)
+                self.assertEqual(records, {
+                    "before": {"event": "before"},
+                    "pending": {"tag": FLUSH_TAG},
+                    "cut": {"event": "cut", "phase": action},
+                    "gate": {"tag": FLUSH_TAG, "events": [*events, "cut", "killed"]},
+                })
+                self.assertEqual(report["boots"], [{"action": action, "termination": "SIGKILL"}])
+
+    def test_malformed_flush_handshakes_do_not_release_or_record_a_boot(self):
+        cut = WAL.replace("wal-after-sync", "wal-inflight")
+        for lines, message in (
+            ([STACK, FLUSH_STAGES[0]], "unexpected flush handshake"),
+            ([STACK, BEFORE, FLUSH_STAGES[1]], "unexpected sync entry"),
+            ([STACK, BEFORE, FLUSH_STAGES[0], PENDING], "unexpected pending flush"),
+            ([STACK, BEFORE, *FLUSH_STAGES, PENDING.replace(FLUSH_TAG, "wrong")], "flush tag mismatch"),
+            ([STACK, BEFORE, *FLUSH_STAGES, PENDING, PENDING], "unexpected pending flush"),
+            ([STACK, BEFORE, *FLUSH_STAGES, cut], "missing pending flush witness"),
+            ([STACK, BEFORE, *FLUSH_STAGES, PENDING, WAL], "unexpected cut"),
+            ([STACK.replace("write back", "write through"), BEFORE, *FLUSH_STAGES, PENDING, cut],
+             "invalid state disk"),
+        ):
+            with self.subTest(message=message):
+                _, _, sequence = self.simulate_flush(lines, failure=(ValueError, message))
+                self.assertNotIn(call.release(), sequence)
+
+    def test_gate_timeout_and_release_failure_kill_before_closing(self):
+        lines = [STACK, BEFORE, *FLUSH_STAGES, PENDING]
+        _, _, sequence = self.simulate_flush(
+            lines, action="wal-released", wait_error=TimeoutError("gate timed out"),
+            failure=(TimeoutError, "gate timed out"),
+        )
+        self.assertNotIn(call.send(f"HELD {FLUSH_TAG}\n".encode("ascii")), sequence)
+        self.assertNotIn(call.release(), sequence)
+        _, _, sequence = self.simulate_flush(
+            lines, action="wal-released", release_error=RuntimeError("release failed"),
+            failure=(RuntimeError, "release failed"),
+        )
+        self.assertIn(call.release(), sequence)
+        self.assertNotIn(call.send(f"RESUME {FLUSH_TAG}\n".encode("ascii")), sequence)
 
     def test_writeback_flag_only_reaches_delayed_cuts_and_heap_reads(self):
         append = "failed-destination-append"
@@ -329,6 +433,58 @@ class ControllerTest(unittest.TestCase):
                     self.assertEqual(report["checks"], {})
                     self.assertEqual(report["invalid"], str(failure))
 
+    def test_flush_recovery_schedule_reuses_the_closed_seed_independently(self):
+        with TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            input_kernel = scratch / "input-kernel"
+            input_kernel.touch()
+            args = Namespace(suite="flush", accel="tcg", kernel=input_kernel)
+            system = scratch / "system.raw"
+            seed_disk = scratch / "flush-seed.raw"
+            phases = ("wal-released", "wal-inflight")
+            schedule = [(system, seed_disk, "seed")]
+            for phase in phases:
+                disk = scratch / f"{phase}.raw"
+                schedule.extend((system, disk, action) for action in (
+                    phase, "checkpoint-recovery", "read", "read",
+                ))
+            records = [{"boot": index} for index in range(len(schedule))]
+            remaining = iter(records)
+
+            def observe(_args, _system, disk, action, _report):
+                if action == "seed":
+                    disk.write_text("closed seed")
+                elif action in phases:
+                    self.assertEqual(disk.read_text(), "closed seed")
+                    disk.write_text(action)
+                return next(remaining)
+
+            with (
+                patch("virtual_power.system_image", return_value=system),
+                patch("virtual_power.platform.platform", return_value="host"),
+                patch("virtual_power.subprocess.check_output", return_value="QEMU\n"),
+                patch("virtual_power.digest", side_effect=lambda path: path.name),
+                patch("virtual_power.image") as format_disk,
+                patch("virtual_power.boot", side_effect=observe) as boot_guest,
+                patch("power_oracle.verify_flushes", side_effect=ValueError("wrong WAL")) as verify,
+            ):
+                report = run(args, scratch)
+            format_disk.assert_called_once_with(seed_disk, 512)
+            self.assertEqual(seed_disk.read_text(), "closed seed")
+            self.assertEqual([request.args[1:4] for request in boot_guest.call_args_list], schedule)
+            observations = report["observations"]
+            self.assertEqual(list(observations), list(phases))
+            for phase, start in zip(phases, (1, 5)):
+                self.assertIs(observations[phase]["seed"], records[0])
+                self.assertEqual(observations[phase], {
+                    "seed": records[0], "interrupted": records[start],
+                    "resolved": records[start + 1], "recovered": records[start + 2],
+                    "repeated": records[start + 3],
+                })
+            verify.assert_called_once_with(observations)
+            self.assertEqual(report["checks"], {})
+            self.assertEqual(report["invalid"], "wrong WAL")
+
     def test_baseline_worker_is_an_arrays_only_argument(self):
         argv = ["virtual_power.py", "--kernel", "unused", "--rootfs", "unused",
                 "--worker", "unused", "--accel", "tcg"]
@@ -353,6 +509,7 @@ class ControllerTest(unittest.TestCase):
                            "invalid": "survivor missing"}),
             ("short-append", {"observations": {"effect-partial": {"seed": {}}},
                               "invalid": "unexpected repaired journal"}),
+            ("flush", {"observations": {"wal-inflight": {"seed": {}}}, "invalid": "wrong WAL"}),
         ):
             with self.subTest(report=report), patch("sys.argv", [*argv, suite]), \
                     patch("virtual_power.run", return_value=report), \

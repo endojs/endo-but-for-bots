@@ -86,6 +86,9 @@ function formatImpact(root: string, impact: ImpactReport): string {
   return out.join('\n') + '\n';
 }
 
+const flushEvidenceCommand =
+  "python3 -B -m unittest discover -s rust/engine/targets/native -p 'test_flush_witness.py'";
+
 type TraceReport = {
   requirement?: Requirement | null;
   impl: Hit[];
@@ -111,6 +114,13 @@ function formatTrace(root: string, trace: TraceReport, req: Requirement): string
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/power_oracle.py'
       && hit.name === 'def verify_short_appends(')) {
     out.push('  interrupted journal repair: see rust/engine/targets/native/virtual-power.md#short-destination-appends');
+  }
+  if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/power_oracle.py'
+      && hit.name === 'def verify_flushes(')) {
+    out.push(
+      '  pending WAL flush trial: see rust/engine/targets/native/virtual-power.md#pending-wal-flush',
+      '  replay the saved WAL flush observations with ' + flushEvidenceCommand,
+    );
   }
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/array_writes.py')) {
     out.push('  paired VM write measurement: see rust/engine/targets/native/device-writes.md#array-writes-on-the-guest-disk');
@@ -167,6 +177,7 @@ function formatMissingChecks(root: string, stdout: string): string {
     if (id === 'worker-checkpoint-recovery') {
       guidance.push(
         "  Replay the saved journal observations with python3 -B -m unittest discover -s rust/engine/targets/native -p 'test_writeback_evidence.py'",
+        '  Replay the saved WAL flush observations with ' + flushEvidenceCommand,
         '  For a fresh VM run see rust/engine/targets/native/virtual-power.md',
       );
     }

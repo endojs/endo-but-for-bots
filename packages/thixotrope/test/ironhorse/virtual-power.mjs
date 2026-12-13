@@ -20,6 +20,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { readDelivery, readMarker } from './effect-replay.js';
+import { observeWalFlush } from './flush-witness.mjs';
 
 /** @import { WorkerMeta } from '../../src/store/store.js' */
 
@@ -43,6 +44,8 @@ const sqliteCuts = harden([
   'published-fold',
   'wal-before-sync',
   'wal-after-sync',
+  'wal-inflight',
+  'wal-released',
 ]);
 const checkpointCuts = harden([
   'checkpoint-intent',
@@ -379,6 +382,33 @@ const waitForPowerCut = async phase => {
     );
   }
   const observed = writebackTrial ? await observeWriteback(phase) : undefined;
+  let cutState = observed?.state;
+  let nativeSync;
+  if (phase === 'wal-inflight' || phase === 'wal-released') {
+    const cut = sqliteTrace?.at(-1);
+    const daemonPid = child.pid;
+    ok(
+      sqliteTracePath !== undefined &&
+        daemonPid !== undefined &&
+        cut?.op === 'cut' &&
+        cut.boundary === phase &&
+        typeof cut.pid === 'number' &&
+        Number.isInteger(cut.pid) &&
+        cut.pid > 0 &&
+        typeof checkpointRequest?.heap === 'string',
+      'Missing WAL synchronization boundary',
+    );
+    // Capture durable state before the device can become blocked.
+    cutState = inspectState();
+    nativeSync = await observeWalFlush({
+      pid: cut.pid,
+      daemonPid,
+      wal: `${checkpointRequest.heap}-wal`,
+      sqliteTracePath,
+      flags: cut.syncFlags,
+      release: phase === 'wal-released',
+    });
+  }
   emit(
     'cut',
     {
@@ -389,9 +419,10 @@ const waitForPowerCut = async phase => {
       ownerStart,
       beforeTrim,
       repair,
+      nativeSync,
       writeback: observed?.writeback,
     },
-    observed?.state,
+    cutState,
   );
   // Leave the stopped daemon and its workers in the guest until the external
   // controller terminates the guest without shutdown.
