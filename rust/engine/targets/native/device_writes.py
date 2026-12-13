@@ -199,8 +199,8 @@ def verify_hub_growth(trials, last):
 PHASES = ("coldStart", "restore", "init", "replay", "live", "checkpoint", "sleepSnapshot", "sleep")
 
 
-def _timing_delta(previous, current, label):
-    if not isinstance(current, dict) or current.keys() != set(PHASES):
+def timing_delta(previous, current, label, phases=PHASES):
+    if not isinstance(current, dict) or current.keys() != set(phases):
         raise ValueError(f"{label}: incomplete timing phases")
     counts = {}
     for phase, metric in current.items():
@@ -243,8 +243,8 @@ def verify_worker_timings(samples, trials):
         for worker_id, row in zip(pair, rows):
             window = f"{label} worker {worker_id}"
             before, after = row.get("before"), row.get("after")
-            _timing_delta(previous.get(worker_id), before, window)
-            counts = _timing_delta(before, after, window)
+            timing_delta(previous.get(worker_id), before, window)
+            counts = timing_delta(before, after, window)
             previous[worker_id] = after
             if counts["coldStart"] or counts["init"] or counts["checkpoint"]:
                 raise ValueError(f"{window}: unexpected boot, init or cadence checkpoint")

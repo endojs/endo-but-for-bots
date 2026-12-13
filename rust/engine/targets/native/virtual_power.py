@@ -38,6 +38,10 @@ MEASUREMENT_DRIVERS = {
 }
 SAMPLER = BENCHMARK.with_name("device-sample.mjs")
 DAEMON = "daemon-writes"
+SERVICE = "service"
+SERVICE_WINDOWS = 4
+SERVICE_CLI = Path("packages/thixotrope/bin/thix.js")
+SERVICE_SAMPLER = BENCHMARK.with_name("sample-ironhorse-service.mjs")
 ARRAY_TRIALS = {"arrays-baseline": "baseline", "arrays-reserved": "reserved"}
 QEMU = "qemu-system-aarch64"
 CUTS = ("checkpoint-intent", "checkpoint-commit", "promotion-rename", "snapshot")
@@ -67,6 +71,39 @@ def image(path, mib, *, root=None):
                     *options, str(path)], check=True)
 
 
+def stage_service_dependencies(app):
+    """Stage ModuleSource's pure-JavaScript dependencies with their installed versions."""
+    module_source = Path("packages/module-source")
+    manifest = json.loads((ROOT / module_source / "package.json").read_text())
+    pending = [(ROOT / module_source, app / module_source, dep)
+               for dep in manifest["dependencies"] if dep != "ses"]
+    staged = {}
+    while pending:
+        importer, importer_target, name = pending.pop()
+        for directory in (importer, *importer.parents):
+            source = directory / "node_modules" / name
+            if (source / "package.json").is_file():
+                break
+        else:
+            raise ValueError(f"service dependency {name} is not installed for {importer}")
+        source = source.resolve()
+        if source not in staged:
+            target = app / "node_modules/.service-dependencies" / str(len(staged))
+            staged[source] = target
+            manifest = json.loads((source / "package.json").read_text())
+            for file in sorted(source.rglob("*")):
+                relative = file.relative_to(source)
+                if ("node_modules" not in relative.parts and file.is_file()
+                        and file.suffix in {".cjs", ".js", ".json", ".mjs"}):
+                    out = target / relative
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(file, out)
+            pending.extend((source, target, dep) for dep in manifest.get("dependencies", {}))
+        link = importer_target / "node_modules" / name
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(os.path.relpath(staged[source], link.parent))
+
+
 def stage_runtime(app, suite):
     """Copy JS sources and package manifests, never a host node_modules tree."""
     packages = (
@@ -74,6 +111,9 @@ def stage_runtime(app, suite):
         "far harden hex immutable-arraybuffer init is-well-formed-string lockdown marshal "
         "memoize nat ocapn pass-style promise-kit ses stream syrup-frame thixotrope utf8"
     ).split()
+    if suite == SERVICE:
+        packages.extend(("cjs-module-analyzer compartment-mapper crc32 exo module-source "
+                         "path-compare patterns trampoline zip").split())
     for name in packages:
         source = ROOT / "packages" / name
         target = app / "packages" / name
@@ -99,6 +139,15 @@ def stage_runtime(app, suite):
             shutil.copyfile(ROOT / path, app / path)
         if suite == "writes":
             return
+    elif suite == SERVICE:
+        stage_service_dependencies(app)
+        resources = SERVICE_CLI.parent.parent / "resources"
+        resource_files = [file.relative_to(ROOT) for name in ("clock", "control")
+                          for file in sorted((ROOT / resources / name).glob("*.js"))]
+        for path in (SERVICE_CLI, SERVICE_SAMPLER, *resource_files):
+            out = app / path
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / path, out)
     else:
         (app / TEST).mkdir(parents=True)
         for name in ("process-daemon.mjs", "observed-daemon.mjs", "observed-hub.mjs",
@@ -162,7 +211,7 @@ def boot(args, system, disk, action, report):
                      "checkpoint-recovery", APPEND, "effect-recovery-sync",
                      *SHORT_APPENDS, "effect-repair-rename")
     array_measurement = action in ARRAY_TRIALS
-    measuring = array_measurement or action == DAEMON or action.startswith("writes-")
+    measuring = array_measurement or action in (DAEMON, SERVICE) or action.startswith("writes-")
     params = f"console=ttyAMA0 loglevel=2 root=/dev/vdb rootfstype=ext4 ro init=/init panic=1 -- {action}"
     if action in WRITEBACK_ACTIONS.get(args.suite, ()):
         params += " writeback"
@@ -232,6 +281,16 @@ def boot(args, system, disk, action, report):
                     if action != DAEMON or "observation" in records:
                         raise ValueError(f"unexpected daemon measurement for {action}")
                     records["observation"] = json.loads(line.removeprefix("IH-DAEMON "))
+                elif line.startswith("IH-SERVICE "):
+                    if action != SERVICE:
+                        raise ValueError(f"unexpected service measurement for {action}")
+                    observations = records.setdefault("observations", [])
+                    if len(observations) == SERVICE_WINDOWS:
+                        raise ValueError("unexpected extra service observation")
+                    observation = json.loads(line.removeprefix("IH-SERVICE "))
+                    if not isinstance(observation, dict):
+                        raise ValueError("service observation must be an object")
+                    observations.append(observation)
                 elif line.startswith("IH-ARRAYS "):
                     if not array_measurement or "observation" in records:
                         raise ValueError(f"unexpected array measurement for {action}")
@@ -300,7 +359,12 @@ def boot(args, system, disk, action, report):
             raise ValueError(f"unexpected measurement mount: {stack}")
         if array_measurement and not stack.endswith(" write back"):
             raise ValueError(f"unexpected array measurement cache: {stack}")
-        expected = ["observation"] if array_measurement or action == DAEMON else ["samples"]
+        if action == SERVICE:
+            expected = ["observations"]
+            if len(records.get("observations", [])) != SERVICE_WINDOWS:
+                raise ValueError(f"expected {SERVICE_WINDOWS} service observations")
+        else:
+            expected = ["observation"] if array_measurement or action == DAEMON else ["samples"]
     if list(records) != expected:
         raise ValueError(f"{action}: expected {expected}, got {list(records)}")
     report["boots"].append({"action": action, "termination": "SIGKILL" if cut else "unmounted"})
@@ -321,6 +385,16 @@ def run(args, scratch):
         oracle = "array_writes.py" if args.suite == "arrays" else "device_writes.py"
         fixtures.extend([("driver", app / driver), ("sampler", app / SAMPLER),
                          ("oracle", HERE / oracle)])
+    elif args.suite == SERVICE:
+        source = app / "packages/thixotrope/src"
+        fixtures.extend([("cli", app / SERVICE_CLI), ("sampler", app / SERVICE_SAMPLER),
+                         ("oracle", HERE / "service_window.py"),
+                         ("device_writes", HERE / "device_writes.py"),
+                         ("supervisor", source / "control/supervisor.js"),
+                         ("daemon", source / "core/daemon.js"),
+                         ("transport", source / "core/durable-worker-transport.js"),
+                         ("store", source / "store/store-fs.js"),
+                         ("engine_timing", source / "control/measured-engine.js")])
     else:
         fixtures.extend([("oracle", HERE / "power_oracle.py"),
                          ("daemon_fixture", app / TEST / "process-daemon.mjs"),
@@ -366,6 +440,18 @@ def run(args, scratch):
             report["invalid"] = str(error)
         else:
             report["regressions"] = array_write_regressions(report["checks"])
+        return report
+
+    if args.suite == SERVICE:
+        from service_window import compare_series
+
+        disk = scratch / f"{SERVICE}.raw"
+        image(disk, 512)
+        report["observations"] = boot(args, system, disk, SERVICE, report)["observations"]
+        try:
+            report["checks"] = compare_series(report["observations"])
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            report["invalid"] = str(error)
         return report
 
     if args.suite == "daemon":
@@ -521,7 +607,7 @@ def main():
     parser.add_argument("--worker", type=Path, required=True)
     parser.add_argument("--baseline-worker", type=Path,
                         help="worker built before the array-capacity change (arrays suite)")
-    parser.add_argument("--suite", choices=(*FIRST_CUTS, "flush", *WRITEBACK_ACTIONS, *MEASUREMENT_DRIVERS),
+    parser.add_argument("--suite", choices=(*FIRST_CUTS, "flush", *WRITEBACK_ACTIONS, *MEASUREMENT_DRIVERS, SERVICE),
                         default="ordinary",
                         help="use sqlite and flush only with the separate VFS probe executable")
     parser.add_argument("--accel", choices=("hvf", "kvm", "tcg"), required=True)

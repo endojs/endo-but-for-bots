@@ -38,7 +38,7 @@ Keep every reviewed location visible in forward and reverse traces and count
 the file once in the status inventory.
 Check every mapped Rust test verdict, including additional tests in the same file.
 For example, a change to `IH-RECOVERY-INPUT-1` needs review of journal parsing,
-reopen, repair under the same lease and append, all in `store-fs.js`.
+reopen, repair under the same lease, append and inspection, all in `store-fs.js`.
 
 Text and JSON impact reports include both implementation and test locations.
 Paths under `gen/` are relative to `rust/engine`.
@@ -178,6 +178,10 @@ Both `worker-check` and `writes` verify the [logical copy lengths](registries/wo
 for the legacy control and reject an incremental whole-file copy.
 Use `trace IH-RECOVERY-HEAP-1` for the normal path and `trace IH-RECOVERY-COPY-1`
 for the legacy control.
+For a live supervisor, [sample worker activity](../targets/native/device-writes.md#passive-comparison-on-the-target-service)
+without starting a guest query.
+Trace `IH-RECOVERY-IDLE-1` for the queue, supervisor status, Linux counter collection
+and verification of the saved windows.
 Use the [daemon suite](../targets/native/device-writes.md#daemon-and-hub) to
 include the hub and distinguish worker starts from deliveries.
 Trace `IH-RECOVERY-IDLE-1` for the [timing fields](registries/worker-device-write-vectors.md#per-worker-timings),
