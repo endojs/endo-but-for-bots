@@ -419,6 +419,15 @@ Keep the same supervisor, worker, control commands and automatic sleep policy.
 Collect the trace outside the measured volume and omit file contents.
 Run this separately from the uninstrumented comparison.
 Tracing can change scheduling.
+Keep the quiet one-second control, but allow twelve seconds for startup
+deliveries to settle before sampling.
+Take a second, two-second resident sample, then two 30-second windows.
+In calibration, early and late sleepers straddled a sample boundary about
+22 seconds after readiness.
+Use the full idle delay as the length of each comparison window so a single
+sample can cover both groups.
+Require all five first sleeps in the first long window and quiet in the second.
+Retain the original cadence for the untraced run.
 
 - Inventory the private databases and their WALs by system device and inode
   before the first window.
