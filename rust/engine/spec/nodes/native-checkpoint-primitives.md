@@ -27,6 +27,10 @@ reopen it through the ordinary restore path.
   Transfer the owned slot, free-list and chunk vectors into an eager restore without
   cloning the complete arenas.
   Preserve validation of slot counts, free entries and chunk bounds.
+  On a lazily restored buffer, a TypedArray or DataView element read needs only
+  its backing header and the extents intersecting the element.
+  Bounded copies may additionally read their source and destination ranges.
+  Preserve typed element conversion, byte order, view offsets and overlap semantics.
   When an existing buffer changes, only extents intersecting the destination range
   of a point or bounded bulk write may become dirty from that write.
   Keep partially overwritten extent contents and the language's overlapping copy order.

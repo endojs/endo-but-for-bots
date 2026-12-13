@@ -25,10 +25,22 @@ Report each phase separately, including the first delivery with its normal colle
 a bounded edit and checkpoint, and a subsequent reopen.
 Check untouched neighbors, the changed byte and the published token.
 Detect deferral of a full read to an otherwise idle close or a small update.
+For this one-buffer fixture apply the same one-eighth limit to each complete cycle,
+including sparse delivery, checkpoint and close or the verification delivery after reopen.
 Inspect VM extent residency independently of the SQLite page cache.
 Account separately for small state, free segments, side tables and the logical size of
 the arena allocation.
 A sparse buffer result makes no claim about arbitrary object graphs or general GC work.
+
+## Bounded buffer access
+
+For [IH-NATIVE-CHECKPOINT-1](../nodes/native-checkpoint-primitives.md), read an
+element through a nonzero-offset TypedArray or DataView on a lazy backing.
+Include numeric and BigInt values and a multi-byte read crossing a 64 KiB boundary.
+Check guest values and the extent requests independently.
+Exercise a small copy from an interior range, including overlap where supported.
+Require that unrelated interior extents stay unread.
+An operation asking for the complete buffer may still fetch it all.
 
 ## Execution and recovery
 
