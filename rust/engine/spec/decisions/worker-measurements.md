@@ -42,6 +42,14 @@ Measure host inspection separately from querying the guest through the hub.
 Releasing answers can cause a protocol delivery after an application call has finished.
 Count these releases in the journal to distinguish background work from quiet intervals.
 
+Use the lifetime of each transport for [per-worker timings](../registries/worker-device-write-vectors.md#per-worker-timings).
+Two workers can share a label and even the displayed prefix of their identifiers.
+The transport knows whether an input came from the journal during wake or arrived
+while running, and whether a snapshot was requested for sleep.
+It also sees clean sleeps that take no snapshot.
+Keep the daemon-wide engine totals available independently.
+A per-delivery log would add writes to the interval we want to measure.
+
 The [outbound batch comparison](../registries/worker-device-write-vectors.md#outbound-batches-and-saved-arrays)
 pairs actual peer deliveries with a continuously resident control.
 The trusted drain swaps in a new queue after the worker's scheduled collection.

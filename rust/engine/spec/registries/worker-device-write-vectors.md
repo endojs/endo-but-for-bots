@@ -279,3 +279,42 @@ Require positive writes for every dirty cycle.
 
 The disk counts include the worker and durable transport on an isolated volume.
 They cannot establish the total write rate of a deployed service.
+
+## Per-worker timings
+
+For [IH-RECOVERY-IDLE-1](../nodes/worker-checkpoint-recovery.md), include a
+`timings` object in each row returned by worker inspection and supervisor status.
+Each field is a pair of `count` and `milliseconds` numbers, initially zero.
+Use the host's monotonic clock and update both values together when the operation
+settles, including a failed attempt.
+Each retry is a new attempt.
+Do not include time waiting for the transport queue.
+
+| Field | Interval |
+| --- | --- |
+| `coldStart` | Engine start with no snapshot, before the init message |
+| `restore` | Engine start with a snapshot, before journal recovery |
+| `init` | Delivery of the peer initialization message |
+| `replay` | Each journal frame delivered during wake, including a new frame that caused the wake |
+| `live` | Each frame delivered directly to a running worker |
+| `checkpoint` | Worker snapshot call while staying awake |
+| `sleepSnapshot` | Worker snapshot call for sleep |
+| `sleep` | Sleep of an awake worker through checkpoint, publication and termination, or failure |
+
+A sleep includes any sleep snapshot.
+Do not add these durations together.
+A clean incremental sleep counts once even when no snapshot is needed.
+An already sleeping worker does no work on another sleep request.
+Likewise, waking a resident does not start a worker.
+Inspecting status never resets the counts or changes a previous observation.
+
+Use a controlled clock to check exact elapsed time, failed attempts, clean sleep,
+cadence, replay and independent worker lifetimes.
+Keep the existing aggregate engine metrics unchanged.
+On the [two-vat guest workload](#daemon-and-hub-activity), capture each worker's
+timings before and after each window outside the device barriers.
+Require both full IDs, no counter resets and no elapsed time without a settled attempt.
+Reconcile start, delivery and snapshot counts with the independent engine totals.
+Check that inspections do no work, resident reads use both workers, and explicit
+sleep closes each worker once.
+Do not apply a speed threshold or compare durations measured by different wrappers.
