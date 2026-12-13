@@ -61,6 +61,29 @@ Neither shape has a read ceiling yet.
 A reduction in read volume must preserve validation of stored references, reachability
 and the ordered cleanup effects of delivery.
 
+## Manifest lookups
+
+For IH-RECOVERY-OBJECTS-1, count executed SQLite queries for the manifest,
+slot pages, chunk extents and free segments separately from file reads.
+Use the two object graphs above and include a retained buffer with a sparse edit.
+Measure before readiness and during the first delivery independently.
+Exercise the same baseline and candidate on identical closed heaps.
+Compare uninstrumented release workers in alternating order with warm file caches.
+Report medians for readiness and through the first reply, including process launch.
+Check the recovered token, marker and unchanged database after each object run.
+Wall time is diagnostic and the query counts are the regression check.
+
+For IH-NATIVE-CHECKPOINT-1 the store may reuse a successful manifest check
+for row reads while the same exclusive connection holds unchanged state.
+Open still validates the durable manifest.
+Check the stored predecessor inside each write transaction.
+Invalidate any reused check before attempting migration or commit, even if the
+attempt later fails, and revalidate durable state before reusing it.
+Never reuse an absent or malformed manifest as evidence of a committed heap.
+An empty store still reports an empty store, a missing row in a committed store
+still identifies the row, and a damaged manifest still fails validation.
+These observations do not change the heap format, guest meter or journal protocol.
+
 ## Bounded buffer access
 
 For [IH-NATIVE-CHECKPOINT-1](../nodes/native-checkpoint-primitives.md), read an
