@@ -66,6 +66,7 @@
         "IH-RECOVERY-CUT-1": "490dfe4353e2272937f2a951a00f8d7fc724fc3801b18e7efcb8d060dc8149dc",
         "IH-RECOVERY-EFFECT-1": "8f657535bbd022a4b100a5bdb336aea2bc823e1e4c20d3299b831efa6175154a",
         "IH-RECOVERY-FAULT-1": "d8fa8d1e4c42caa6bcf95552c760d3cf59e221e34d313d644a00eadf0bcc4c6f",
+        "IH-RECOVERY-FOLD-1": "ec7715e92368d95da3d4f908f04392e5edc6b4415bb1e47cf4433ba7c5580682",
         "IH-RECOVERY-HEAP-1": "3af43e81faa993a1d7dbfb93e162397d1441029d4c00b6e99ff0e69d97ac2335",
         "IH-RECOVERY-INPUT-1": "51ff06aba9ffc92d2211a797f47b497ed66addc3dd63d2bd1232b010131bc15d",
         "IH-RECOVERY-INTENT-1": "f46076595c0dd0a51503fe1e1138b65df0a3743705e2fac20c8b906e6f25654f",
@@ -76,14 +77,15 @@
       },
       "review": {
         "by": "coordinator",
-        "reason": "Compared the older standalone close and supervised token paths with the publication decision. A refused page write reproduced a stale copy despite successful exit. The new host check preserves replay. Independent review confirmed the cut, journal, and WAL handling.",
-        "at": "2026-12-13T06:31:32.285Z"
+        "reason": "Reviewed worker publication, journal trimming, hub state and the surviving heap against both VM suites. The fold interrupted after trimming resumed the exact published token without replay. This verifies the call boundary only. Kernel flush and physical storage tests remain open.",
+        "at": "2026-12-13T06:43:33.548Z"
       }
     },
     "worker-recovery-power-loss": {
       "links": {
         "IH-RECOVERY-CUT-1": "490dfe4353e2272937f2a951a00f8d7fc724fc3801b18e7efcb8d060dc8149dc",
         "IH-RECOVERY-EFFECT-1": "8f657535bbd022a4b100a5bdb336aea2bc823e1e4c20d3299b831efa6175154a",
+        "IH-RECOVERY-FOLD-1": "ec7715e92368d95da3d4f908f04392e5edc6b4415bb1e47cf4433ba7c5580682",
         "IH-RECOVERY-HEAP-1": "3af43e81faa993a1d7dbfb93e162397d1441029d4c00b6e99ff0e69d97ac2335",
         "IH-RECOVERY-INPUT-1": "51ff06aba9ffc92d2211a797f47b497ed66addc3dd63d2bd1232b010131bc15d",
         "IH-RECOVERY-REPLAY-1": "bfc5d90a595919c8d8d8ee074cec32e4ffd68d8936209734aa6b52e99398f8fa",
@@ -92,8 +94,8 @@
       },
       "review": {
         "by": "coordinator",
-        "reason": "Checked 38 VM boots with 14 interruptions against the selected records and replayed journal suffixes. The WAL probes bracket the native sync. The interrupted fold used an unpublished heap. In-flight flushes, incremental folds and physical power loss remain open.",
-        "at": "2026-12-13T06:06:38.880Z"
+        "reason": "Reviewed worker publication, journal trimming, hub state and the surviving heap against both VM suites. The fold interrupted after trimming resumed the exact published token without replay. This verifies the call boundary only. Kernel flush and physical storage tests remain open.",
+        "at": "2026-12-13T06:43:33.548Z"
       }
     }
   }

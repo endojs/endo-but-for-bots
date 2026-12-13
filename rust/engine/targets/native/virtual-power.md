@@ -128,7 +128,7 @@ PATH="$(brew --prefix e2fsprogs)/sbin:$PATH" \
 Only the selected owner's checkpoint request arms the probe.
 The [test VFS](../../../thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c)
 identifies the WAL commit frame from the header, salts and completed payload.
-For the fold it also observes the subsequent WAL sync and SQLite checkpoint notification.
+For both folds it also observes the subsequent WAL sync and SQLite checkpoint notification.
 It records the boundary on guest tmpfs and stops the writer before returning to SQLite.
 The daemon checks the trace and the stopped state of that worker PID before reporting
 the boundary to the external controller.
@@ -139,7 +139,7 @@ The ordinary worker and the probe must never alternate on one state disk.
 ## December 13, 2026 observations
 
 The [ordinary release](evidence/virtual-power.json) ran 25 boots with nine abrupt stops.
-The [SQLite probe](evidence/virtual-power-sqlite.json) ran 13 boots with five abrupt stops.
+The [SQLite probe](evidence/virtual-power-sqlite.json) ran 17 boots with six abrupt stops.
 The host killed QEMU on the guest's boundary signal, then attached the same raw disk
 to a fresh guest with an empty page cache.
 The state disk was a 512 MiB journaled ext4 volume mounted with `data=ordered`.
@@ -156,6 +156,25 @@ Every counter case returned one increment twice and replayed zero inputs on the 
 | First heap rename before directory sync | Fresh | 6 |
 | Before the WAL commit frame sync | Predecessor at 2 | 2 |
 | After successful WAL sync, before returning to SQLite | Successor at 4 | 0 |
+| First main page write after journal trimming | Successor at 6 | 0 |
+
+The [published fold](../../spec/registries/worker-virtual-power-vectors.md#fold-after-journal-trimming)
+uses a separate seed that reads the counter at zero before shutting down.
+The extra read puts its starting cut at 4.
+The journal captured before the checkpoint contained the increment at index 4
+and ended at 6.
+By the interruption, the consumer had published the successor and removed both entries.
+The outbound base and hub watermark were 8 and the hub delivery position was 6.
+
+The probe saw the commit sync, a second WAL sync for the fold, SQLite's checkpoint
+notification and a 4,096-byte main file write at offset zero.
+It stopped before the main file sync.
+On remount the journal still started and ended at 6.
+The worker reported the exact reserved successor token at the original reference.
+The counter was one there and after a second ordinary restart, with no input replay
+on either boot.
+The first page write may have remained in the lost kernel cache.
+This run cannot establish which part of that page reached the disk.
 
 The first renamed file disappeared on remount.
 Both first-publication cases retained the entire journal, including the increment at index 4.

@@ -6,13 +6,13 @@
   "accel": "hvf",
   "sha256": {
     "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
-    "system": "d54bda71497f320957717348e3e719227ebe645d30ba315885f7ea1d6472ba78",
+    "system": "00dc8912ae01fa5a8ea65ca678507709d7bb563b182d1efcbeb61ca880089744",
     "worker": "5be328b73b11e259c378c4a925459a6801e1b836a42b5470949fe989117591d3",
-    "controller": "87583f1ea72fb7dfccd0c30157f236ddf6edec91146149fa7a11cd1dc2ce73b4",
+    "controller": "fd440983200f1ea9567c4b91b71ee548380a9f885d1a770e54046032926c9fd1",
     "init": "d542e185408c120dc6a22e3d3e52f26f4ca755222cde7e40924c24d97ffdc479",
-    "oracle": "3ab94c899cc6a632060353cc75014ac0621f91d9b986cd931af507389484f21a",
-    "daemon_fixture": "20df09760f3d81763acaeacec338b64e3722d01b077db6eca862f87e32027f58",
-    "driver": "a5ad089dfe19f63f39e4a5003b0a1e9c1fb8dd0da42e3169a1c99ce382ed191a",
+    "oracle": "c93d2722ce8e4cdcd0401460288df50279cfeaffd2bb574ca7d83eda093e8db1",
+    "daemon_fixture": "3617b4dea5baeb0ceb975c6f5b2d3c5178e82f18d8ded08eb1ebd5f4f5bc1e7d",
+    "driver": "c501959ecd2655f2e6923bab50c2a2f55320007dcda477d3b2f1537e9932f4ed",
     "boot": "56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82",
     "peer": "8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd"
   },
@@ -122,15 +122,15 @@
     "first-rename": {
       "phase": "first-rename",
       "checkpoint": {
-        "token": "98edde9224d437d3580ca5689643ce7f",
-        "ref": "fa97d0b0eda6047a1ac953d902d82fa55e8cbf007f037c500faa7a7d27666fa3",
+        "token": "6f22fe50548af8b3a8669d8a50aae4cf",
+        "ref": "07cfa75d1c2988c06213b2cf066eae6dd24a0a4d8ecb91095a9f2d36b0f67da9",
         "cut": 8,
         "outbound_base": 10,
         "hub_delivery": 8
       },
       "checkpoint_request": {
-        "heap": "/state/daemon/heaps/incarnations/vat-owner-1703288e-iq0rPn/heap.sqlite",
-        "token": "035255b472da979d83193ed09d494077",
+        "heap": "/state/daemon/heaps/incarnations/vat-owner-0641b4d0-T2AaVv/heap.sqlite",
+        "token": "7bcf328ec519105c7383a2602815421b",
         "close": true
       },
       "hub_watermark": 8,
@@ -138,11 +138,11 @@
       "increment_index": 4,
       "recovery_start": {
         "ref": null,
-        "token": "69b057d18209233e5e8cfeea773f851f"
+        "token": "cfadd5f8323d8f249e60eea92a039ddc"
       },
       "restart_start": {
-        "ref": "fa97d0b0eda6047a1ac953d902d82fa55e8cbf007f037c500faa7a7d27666fa3",
-        "token": "98edde9224d437d3580ca5689643ce7f"
+        "ref": "07cfa75d1c2988c06213b2cf066eae6dd24a0a4d8ecb91095a9f2d36b0f67da9",
+        "token": "6f22fe50548af8b3a8669d8a50aae4cf"
       },
       "recovered_counts": [
         1,
@@ -153,18 +153,18 @@
         0
       ],
       "rename": {
-        "source": "/state/daemon/heaps/incarnations/vat-owner-1703288e-iq0rPn/heap.sqlite",
-        "destination": "/state/daemon/heaps/snapshots/ac6b1007b683ed13441e1f943572eb3757ade3490e2d9d5cdda1e131e1174131.sqlite"
+        "source": "/state/daemon/heaps/incarnations/vat-owner-0641b4d0-T2AaVv/heap.sqlite",
+        "destination": "/state/daemon/heaps/snapshots/03e1dcd784474cfe5e6a8be2ce14ad07e86d5cca4a977e6f66c335787dbe0f6f.sqlite"
       },
-      "orphan_ref": "ac6b1007b683ed13441e1f943572eb3757ade3490e2d9d5cdda1e131e1174131",
+      "orphan_ref": "03e1dcd784474cfe5e6a8be2ce14ad07e86d5cca4a977e6f66c335787dbe0f6f",
       "orphan_survived": false
     },
     "checkpoint-intent": {
       "phase": "checkpoint-intent",
       "selected": "predecessor",
       "checkpoint": {
-        "token": "720c219cffa5e0bfed3395f4a3fe92c8",
-        "ref": "6b2ac2c72293b121ac9ad3ad2689a85205109709fff10c2f4a97c3a9ff40b734",
+        "token": "de053f62570225e3b088fb86044c650e",
+        "ref": "12426b10fbcd9f6b4ca8ce3a7ec3ce540c9b529f3b4d00bbeda41ed1b8bcdd7a",
         "cut": 2,
         "outbound_base": 4,
         "hub_delivery": 2
@@ -184,8 +184,8 @@
       "phase": "checkpoint-commit",
       "selected": "successor",
       "checkpoint": {
-        "token": "306237abcd0c035899de0c35e837e5c8",
-        "ref": "6b2ac2c72293b121ac9ad3ad2689a85205109709fff10c2f4a97c3a9ff40b734",
+        "token": "270aed89121c91aa06f989579a07158c",
+        "ref": "12426b10fbcd9f6b4ca8ce3a7ec3ce540c9b529f3b4d00bbeda41ed1b8bcdd7a",
         "cut": 4,
         "outbound_base": 6,
         "hub_delivery": 4
@@ -205,8 +205,8 @@
       "phase": "promotion-rename",
       "selected": "successor",
       "checkpoint": {
-        "token": "67dba9d4cadd98cab6599383acaecf4f",
-        "ref": "6b2ac2c72293b121ac9ad3ad2689a85205109709fff10c2f4a97c3a9ff40b734",
+        "token": "adfa7ac4bf3da95e84a4fc451a7cc3a6",
+        "ref": "12426b10fbcd9f6b4ca8ce3a7ec3ce540c9b529f3b4d00bbeda41ed1b8bcdd7a",
         "cut": 4,
         "outbound_base": 6,
         "hub_delivery": 4
@@ -227,8 +227,8 @@
       "phase": "snapshot",
       "selected": "successor",
       "checkpoint": {
-        "token": "00149290bcf9d2181ad74e01ee25b004",
-        "ref": "6b2ac2c72293b121ac9ad3ad2689a85205109709fff10c2f4a97c3a9ff40b734",
+        "token": "5b16d605ae7403eebbdb579380a36c19",
+        "ref": "12426b10fbcd9f6b4ca8ce3a7ec3ce540c9b529f3b4d00bbeda41ed1b8bcdd7a",
         "cut": 4,
         "outbound_base": 6,
         "hub_delivery": 4

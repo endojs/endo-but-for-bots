@@ -62,6 +62,14 @@ the initial heap rename before directory sync.
 Both first-publication cases replayed the complete six-input journal and then
 resumed a new checkpoint without replay on the next boot.
 
+The [published fold](../registries/worker-virtual-power-vectors.md#fold-after-journal-trimming)
+stopped after the first main page write with the successor published at cut 6.
+The journal had already been trimmed to that cut.
+The first restart resumed the successor directly and a second restart confirmed the
+count of one without replay.
+This establishes recovery at a whole page call boundary.
+The reconstructed images separately exercise an incomplete main page.
+
 ## Still open
 
 The second journal interruption occurred with only the header on disk.
@@ -70,8 +78,8 @@ A torn final line also needs a separate vector and oracle before claiming covera
 The first renamed heap disappeared on remount.
 Check a surviving unreferenced heap separately.
 The two WAL cuts bracket the native sync.
-An interruption while the kernel services the flush remains open, as does a fold
-of an already published heap during incremental checkpointing.
+An interruption while the kernel services the flush remains open.
+Neither virtual fold test establishes that an interrupted write reached stable storage.
 Check the surviving records against the applicable recovery vectors on a fresh mount.
 The controller killed the guest while the host and its caches remained powered.
 Qualifying a physical storage stack requires a separate device test and its own record

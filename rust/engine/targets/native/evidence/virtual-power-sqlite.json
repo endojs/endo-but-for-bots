@@ -6,13 +6,13 @@
   "accel": "hvf",
   "sha256": {
     "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
-    "system": "448b9b7d941581add723590ff37e06162b84ed486dec49cd256b9ae15e38eaa9",
-    "worker": "35d82f5c83a90c40cd78c814600aa8b57ac748291baed5d956fdb61f19455f8b",
-    "controller": "87583f1ea72fb7dfccd0c30157f236ddf6edec91146149fa7a11cd1dc2ce73b4",
+    "system": "758d694b2a3cf55d0709e3e3b6ad86e7930641d86b653ac30693195b293eaee5",
+    "worker": "6e724dc4c6ad9e319f58d928a015a6016c2126a58fad2c97e272991044b2c3e0",
+    "controller": "fd440983200f1ea9567c4b91b71ee548380a9f885d1a770e54046032926c9fd1",
     "init": "d542e185408c120dc6a22e3d3e52f26f4ca755222cde7e40924c24d97ffdc479",
-    "oracle": "3ab94c899cc6a632060353cc75014ac0621f91d9b986cd931af507389484f21a",
-    "daemon_fixture": "20df09760f3d81763acaeacec338b64e3722d01b077db6eca862f87e32027f58",
-    "driver": "a5ad089dfe19f63f39e4a5003b0a1e9c1fb8dd0da42e3169a1c99ce382ed191a",
+    "oracle": "c93d2722ce8e4cdcd0401460288df50279cfeaffd2bb574ca7d83eda093e8db1",
+    "daemon_fixture": "3617b4dea5baeb0ceb975c6f5b2d3c5178e82f18d8ded08eb1ebd5f4f5bc1e7d",
+    "driver": "c501959ecd2655f2e6923bab50c2a2f55320007dcda477d3b2f1537e9932f4ed",
     "boot": "56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82",
     "peer": "8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd"
   },
@@ -68,21 +68,37 @@
     {
       "action": "read",
       "termination": "unmounted"
+    },
+    {
+      "action": "fold-seed",
+      "termination": "unmounted"
+    },
+    {
+      "action": "published-fold",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
     }
   ],
   "checks": {
     "first-fold": {
       "phase": "first-fold",
       "checkpoint": {
-        "token": "2563a6411aaba524cbd6b5924c10dada",
-        "ref": "57ee456e2676fa09200c6121d9ec92d0b4b1157c9b437674113ed6cac0216766",
+        "token": "46406aca69231e1f89c82df85127514f",
+        "ref": "1f807b91939bd57a20f3ea5321913678e7c6db237cafdc829c11e1260fffb7f5",
         "cut": 8,
         "outbound_base": 10,
         "hub_delivery": 8
       },
       "checkpoint_request": {
-        "heap": "/state/daemon/heaps/incarnations/vat-owner-b06a9db6-j3FQn7/heap.sqlite",
-        "token": "1cc298516730a4198fd213153e186f27",
+        "heap": "/state/daemon/heaps/incarnations/vat-owner-e4416efa-ajp0lL/heap.sqlite",
+        "token": "a8661610a635d439de27cbe7293f1641",
         "close": true
       },
       "hub_watermark": 8,
@@ -90,11 +106,11 @@
       "increment_index": 4,
       "recovery_start": {
         "ref": null,
-        "token": "a61f7b93f52e5d95f44158d81e31937d"
+        "token": "5ff927a61ed06f170ac12d5021d7b6b9"
       },
       "restart_start": {
-        "ref": "57ee456e2676fa09200c6121d9ec92d0b4b1157c9b437674113ed6cac0216766",
-        "token": "2563a6411aaba524cbd6b5924c10dada"
+        "ref": "1f807b91939bd57a20f3ea5321913678e7c6db237cafdc829c11e1260fffb7f5",
+        "token": "46406aca69231e1f89c82df85127514f"
       },
       "recovered_counts": [
         1,
@@ -170,7 +186,7 @@
           "commit": false,
           "armed": true,
           "rc": 0,
-          "pid": 122,
+          "pid": 120,
           "frameOffset": 12763792,
           "pageSize": 4096,
           "databasePages": 3067,
@@ -182,8 +198,8 @@
       "phase": "wal-before-sync",
       "selected": "predecessor",
       "checkpoint": {
-        "token": "808d929376439379f3abba618dca1120",
-        "ref": "11e0a678bb13fddcaeb4429673d5c74b1024b4baa329b80fa399ce0fde61137a",
+        "token": "e5c15ea2e3e767683f7a2371f584f94f",
+        "ref": "1534f876f6c849f74573caf2e8fd9c8bb01f682ababa388f18a5a48f96ff60b4",
         "cut": 2,
         "outbound_base": 4,
         "hub_delivery": 2
@@ -199,8 +215,8 @@
         0
       ],
       "checkpoint_request": {
-        "heap": "/state/daemon/heaps/snapshots/11e0a678bb13fddcaeb4429673d5c74b1024b4baa329b80fa399ce0fde61137a.sqlite",
-        "token": "69e018217974e67ccc8ef3c5c26c8cd9",
+        "heap": "/state/daemon/heaps/snapshots/1534f876f6c849f74573caf2e8fd9c8bb01f682ababa388f18a5a48f96ff60b4.sqlite",
+        "token": "d61f0a025f219edeb6a8446ffcda6345",
         "close": false
       },
       "sqlite_trace": [
@@ -234,13 +250,13 @@
           "pid": 122,
           "frameOffset": 486192,
           "pageSize": 4096,
-          "databasePages": 3078,
+          "databasePages": 3093,
           "syncFlags": 2
         }
       ],
       "owner_start": {
-        "ref": "11e0a678bb13fddcaeb4429673d5c74b1024b4baa329b80fa399ce0fde61137a",
-        "token": "808d929376439379f3abba618dca1120"
+        "ref": "1534f876f6c849f74573caf2e8fd9c8bb01f682ababa388f18a5a48f96ff60b4",
+        "token": "e5c15ea2e3e767683f7a2371f584f94f"
       },
       "increment_index": 2
     },
@@ -248,8 +264,8 @@
       "phase": "wal-after-sync",
       "selected": "successor",
       "checkpoint": {
-        "token": "0d24bf9f05282f60056bf0d1522823a2",
-        "ref": "11e0a678bb13fddcaeb4429673d5c74b1024b4baa329b80fa399ce0fde61137a",
+        "token": "94ecaa5d73155bd1df3e0d0c628050c8",
+        "ref": "1534f876f6c849f74573caf2e8fd9c8bb01f682ababa388f18a5a48f96ff60b4",
         "cut": 4,
         "outbound_base": 6,
         "hub_delivery": 4
@@ -265,8 +281,8 @@
         0
       ],
       "checkpoint_request": {
-        "heap": "/state/daemon/heaps/snapshots/11e0a678bb13fddcaeb4429673d5c74b1024b4baa329b80fa399ce0fde61137a.sqlite",
-        "token": "0d24bf9f05282f60056bf0d1522823a2",
+        "heap": "/state/daemon/heaps/snapshots/1534f876f6c849f74573caf2e8fd9c8bb01f682ababa388f18a5a48f96ff60b4.sqlite",
+        "token": "94ecaa5d73155bd1df3e0d0c628050c8",
         "close": false
       },
       "sqlite_trace": [
@@ -310,15 +326,136 @@
           "pid": 122,
           "frameOffset": 486192,
           "pageSize": 4096,
-          "databasePages": 3078,
+          "databasePages": 3093,
           "syncFlags": 2
         }
       ],
       "owner_start": {
-        "ref": "11e0a678bb13fddcaeb4429673d5c74b1024b4baa329b80fa399ce0fde61137a",
-        "token": "0d24bf9f05282f60056bf0d1522823a2"
+        "ref": "1534f876f6c849f74573caf2e8fd9c8bb01f682ababa388f18a5a48f96ff60b4",
+        "token": "94ecaa5d73155bd1df3e0d0c628050c8"
       },
       "increment_index": 2
+    },
+    "published-fold": {
+      "phase": "published-fold",
+      "selected": "successor",
+      "checkpoint": {
+        "token": "50fc41c456547f1a1154be942f3cc4c7",
+        "ref": "e5b246db6706b98bd0c572ea997fa1d9ce10ae07a7e68836f30bafafe507c48f",
+        "cut": 6,
+        "outbound_base": 8,
+        "hub_delivery": 6
+      },
+      "checkpoint_request": {
+        "heap": "/state/daemon/heaps/snapshots/e5b246db6706b98bd0c572ea997fa1d9ce10ae07a7e68836f30bafafe507c48f.sqlite",
+        "token": "50fc41c456547f1a1154be942f3cc4c7",
+        "close": false
+      },
+      "hub_watermark": 8,
+      "before_trim_journal": {
+        "base": 4,
+        "end": 6,
+        "sha256": "8ac07cdcba9f1ecba3254c6e8c02859816cbb8a54604592093102c825eefb040"
+      },
+      "trimmed_journal": {
+        "base": 6,
+        "end": 6,
+        "sha256": "ed224764952e7c6334cc672c0f8733cd61f21f0990224fe83ec5a232b0c88062"
+      },
+      "increment_index": 4,
+      "sqlite_trace": [
+        {
+          "role": "wal",
+          "op": "write",
+          "offset": 432632,
+          "length": 24,
+          "commit": true,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "wal",
+          "op": "write",
+          "offset": 432656,
+          "length": 4096,
+          "commit": false,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "wal",
+          "op": "sync",
+          "offset": 0,
+          "length": 0,
+          "commit": true,
+          "armed": true,
+          "rc": 0,
+          "flags": 2
+        },
+        {
+          "role": "wal",
+          "op": "sync",
+          "offset": 0,
+          "length": 0,
+          "commit": false,
+          "armed": true,
+          "rc": 0,
+          "flags": 2
+        },
+        {
+          "role": "main",
+          "op": "fold-start",
+          "offset": 0,
+          "length": 0,
+          "commit": false,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "main",
+          "op": "write",
+          "offset": 0,
+          "length": 4096,
+          "commit": false,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "main",
+          "op": "cut",
+          "boundary": "published-fold",
+          "offset": 0,
+          "length": 4096,
+          "commit": false,
+          "armed": true,
+          "rc": 0,
+          "pid": 122,
+          "frameOffset": 432632,
+          "pageSize": 4096,
+          "databasePages": 3069,
+          "syncFlags": 2
+        }
+      ],
+      "predecessor_start": {
+        "ref": "e5b246db6706b98bd0c572ea997fa1d9ce10ae07a7e68836f30bafafe507c48f",
+        "token": "be33ac0e815419dd99637f4a4169c43c"
+      },
+      "recovery_start": {
+        "ref": "e5b246db6706b98bd0c572ea997fa1d9ce10ae07a7e68836f30bafafe507c48f",
+        "token": "50fc41c456547f1a1154be942f3cc4c7"
+      },
+      "restart_start": {
+        "ref": "e5b246db6706b98bd0c572ea997fa1d9ce10ae07a7e68836f30bafafe507c48f",
+        "token": "384fd33c7b64b3e27678e63d7f1df279"
+      },
+      "recovered_counts": [
+        1,
+        1
+      ],
+      "replayed_inputs": [
+        0,
+        0
+      ]
     }
   },
   "stack": "7.0.14-linuxkit v22.23.4 /dev/vda /state ext4 rw,relatime,data=ordered 0 0 write back"
