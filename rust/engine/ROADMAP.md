@@ -57,9 +57,11 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   The transport checks use the filesystem store and a counting worker.
   Recovery syncs a surviving journal and its directory once per store owner.
   A successful append advances the cached absolute count without rereading the file.
-- [ ] Combine a destination append or recovery sync failure with the real hub and
-  daemon in the [multi-frame replay workload](spec/registries/worker-effect-replay-vectors.md).
-  Check the queued frame, destination journal and guest state across a second interruption.
+- [x] Combine a failed destination append with the real hub and daemon in the
+  [multi-frame replay workload](spec/registries/worker-effect-replay-vectors.md).
+  A full unsynced line survived process death.
+  The queued frame matched its bytes and destination sequence.
+  Two interrupted restarts followed by a successful one delivered each marker once.
 - [ ] Qualify [power interruption](spec/holes/worker-recovery-power-loss.md) on a
   named storage stack separately from process death and returned I/O errors.
 
@@ -135,10 +137,12 @@ Power-loss injection and the separate M4 goal of reading only demanded objects r
 
 ## Next change
 
-On the checkpoint branch, combine the storage fault and multi-frame tests.
-A failed journal sync must leave the hub responsible for the input until the
-destination can recover it durably.
+On the checkpoint branch, qualify the remaining
+[storage interruption vectors](spec/registries/worker-storage-fault-vectors.md#device-power-interruption)
+on a disposable volume with an independent controller.
 Keep returned errors, process death and device power interruption distinct in reports.
+For performance, compare production write rates before and after the checkpoint change
+on the same workload, separating idle writes from wake activity.
 Keep primitive qualification and selective access to persisted Maps on the other
 roadmap branches.
 The [language baseline](targets/native/evidence/README.md#review-of-lost-passes) tracks the

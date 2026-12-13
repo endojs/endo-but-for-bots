@@ -45,5 +45,8 @@ A device-level test must also interrupt a destination append and recovery sync b
 the hub can remove its queued copy.
 Verify that either the hub retains the numbered frame or the destination has it
 durably, with exactly one guest delivery after replay.
-The full daemon and device-level interruption vectors remain open.
+The [two-vat daemon](worker-effect-replay.md) now exercises process death after
+a complete destination write and an injected append error before sync.
+The kernel retains the unsynced line during that experiment.
+Device-level interruption and the remaining full-daemon storage faults are open.
 Record the tested storage configuration with any power-loss result.
