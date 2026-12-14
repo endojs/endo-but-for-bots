@@ -101,6 +101,7 @@ class InventoryTests(unittest.TestCase):
         paths = workflow.tracked_inputs()
         self.assertTrue({witness["source"] for witness in self.recipe["smoke"].values()} <= paths)
         self.assertIn("rust/endo/ironhorse-store-sqlite/tests/common/mod.rs", paths)
+        self.assertIn("rust/engine/workflow/tools/specgraph.ts", paths)
         for mode in workflow.MODES:
             for witness in self.recipe[mode].values():
                 self.assertTrue(workflow.witness_paths(witness) <= paths | self.current)

@@ -1,9 +1,4 @@
 {
-  "specgraph": {
-    "url": "https://github.com/kumavis/ocapn-spec-graph.git",
-    "commit": "41004fe0c935249b37bafa8c063339947d76c1f0",
-    "use": "Pinned workflow and graph CLI."
-  },
   "ironhorse-baseline": {
     "url": "../../../..",
     "commit": "372e6adc087e4ca66700caa6380001a5b6cffc73",

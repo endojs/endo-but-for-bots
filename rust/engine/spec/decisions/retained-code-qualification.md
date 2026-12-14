@@ -3,7 +3,7 @@ id: retained-code-qualification
 kind: decision
 status: decided
 affects: [IH-U8H-SEM-1, IH-U8H-WORK-1, IH-U8H-RESUME-1]
-sources: [specgraph, ironhorse-baseline]
+sources: [ironhorse-baseline]
 ---
 
 # Retained-code qualification version 1
@@ -35,7 +35,7 @@ bounds, graph, recipes, cases, binary and dependency digests.
 ## Alternatives
 
 An alternative is generated-unit qualification with a blind implementer and blind check
-author, followed by the pinned tool's lock process.
+author, followed by the workflow's lock process.
 The retained route preserves working production code and keeps its ancestry auditable.
 Generated-unit locks apply to generated files and dependencies.
 The integrated evidence manifest carries retained-code results independently.

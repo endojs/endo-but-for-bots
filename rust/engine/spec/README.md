@@ -9,10 +9,9 @@ Use `impact` to locate the production code, callers, checks and dependent contra
 Update the requirement and its examples first, then change the affected code and tests.
 Use `trace` on the affected files to check for other obligations before committing.
 
-From the repository root, install the pinned workflow with Node 22.18 or newer.
+Run the graph CLI from the repository root with Node 22.18 or newer.
 
 ```sh
-rust/engine/spec/specgraph setup
 rust/engine/spec/specgraph status
 rust/engine/spec/specgraph trace IH-U8H-SEM-1
 rust/engine/spec/specgraph trace rust/engine/ironhorse-vm/src/interp/property/integrity.rs
@@ -20,14 +19,8 @@ rust/engine/spec/specgraph impact IH-U8H-WORK-1 --json
 rust/engine/spec/specgraph holes --all
 ```
 
-Setup downloads the public GitHub Pages distribution and verifies its archive hash before extraction.
-It then checks the pinned revision and workflow tool file hashes.
-If Pages advances to a different revision, use an archived copy of the pinned distribution or
-review and update the pins.
-For offline setup, extract the pinned distribution and pass the directory containing
-`workflow/` to `setup`.
-The wrapper checks the revision and workflow tool file hashes again before running CLI commands.
-Use `fetch-upstream` to populate the separate source cache and verify the upstream excerpts.
+The CLI uses the [workflow source in this repository](../workflow/).
+Use `fetch-upstream` to populate the standards source cache and verify the excerpts cited by the graph.
 
 The Rust target combines unit citations with the
 [native ownership map](../targets/native/ownership.json),
@@ -168,9 +161,6 @@ Five nodes still have no generated directory.
 Use the integration checks above for the actual runtime path.
 The text status notes and the `retained` field in `status --json` describe retained coverage.
 They identify mappings and checks to run and make no claim that a test has passed.
-
-If a previous installation reports a different workflow revision, move the ignored
-`rust/engine/.specgraph` directory aside and run `setup` again.
 
 ### Following one delivery through recovery
 
