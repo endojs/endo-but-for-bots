@@ -792,7 +792,7 @@ Recompute the comparison from the repository root with
 
 ```sh
 python3 -B -m unittest discover -s rust/engine/targets/native -p 'test_workspace_arrays.py'
-node --test packages/thixotrope/test/ironhorse/workspace-arrays.test.mjs
+node --test packages/thixotrope/scripts/workspace-arrays.test.mjs
 ```
 
 ### First publication and SQLite synchronization
