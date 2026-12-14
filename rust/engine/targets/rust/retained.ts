@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-import type { FileAnalysis } from '../../.specgraph/workflow/tools/target-api.ts';
+import type { FileAnalysis } from '../../workflow/tools/target-api.ts';
 
 type OwningEntry = { owner: string; requirements: string[] };
 const witnessModes = ['smoke', 'pilot', 'primitives'] as const;

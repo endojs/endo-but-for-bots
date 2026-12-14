@@ -6,7 +6,7 @@ import {
   type RunResult,
   type Spec,
   parseFrontmatter,
-} from '../.specgraph/workflow/tools/specgraph.ts';
+} from '../workflow/tools/specgraph.ts';
 
 type Citation = { id: string; line: number };
 
