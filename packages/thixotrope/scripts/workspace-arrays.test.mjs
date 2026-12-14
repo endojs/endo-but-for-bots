@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 
-import observe from './workspace-arrays.mjs';
+import observe from '../test/ironhorse/workspace-arrays.mjs';
 
 /** @import { TestContext } from 'node:test' */
 

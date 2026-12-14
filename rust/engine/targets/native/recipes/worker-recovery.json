@@ -256,7 +256,7 @@
         "rust/engine/targets/native/test_array_results.py": "class ArrayResultsTest(",
         "rust/engine/targets/native/recovery.py": [
           "if arrays[\"checks\"] != verify_arrays(arrays):",
-          "\"packages/thixotrope/test/ironhorse/workspace-arrays.test.mjs\""
+          "\"packages/thixotrope/scripts/workspace-arrays.test.mjs\""
         ],
         "packages/thixotrope/test/ironhorse/service-files.mjs": "SELECT id, length(bytes) AS bytes FROM small_sections ORDER BY id",
         "rust/engine/targets/native/test_service_files.py": "def test_recorded_startup_sections_are_below_the_array_reserve_band(",
@@ -281,7 +281,7 @@
           "const arrayRows =",
           "const readArrays ="
         ],
-        "packages/thixotrope/test/ironhorse/workspace-arrays.test.mjs": "rejects a mismatched token and stale stored digest",
+        "packages/thixotrope/scripts/workspace-arrays.test.mjs": "rejects a mismatched token and stale stored digest",
         "rust/engine/targets/native/evidence/workspace-arrays.json": "\"suite\": \"workspace-arrays\"",
         "rust/engine/ironhorse-snapshot/src/machine.rs": [
           "fn dirty_array_checkpoint_encodes_borrowed_rows(",
@@ -313,7 +313,7 @@
         "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn array_reserve_keeps_size_changing_wal_sparse(",
         "rust/engine/targets/native/recovery.py": [
           "verify_rust(sqlite, \"array_reserve_preserves_old_sql_and_rolls_back_schema_creation\")",
-          "\"packages/thixotrope/test/ironhorse/workspace-arrays.test.mjs\""
+          "\"packages/thixotrope/scripts/workspace-arrays.test.mjs\""
         ],
         "rust/engine/targets/native/worker_arrays.py": "def observe_resident_checkpoints(",
         "packages/thixotrope/scripts/measure-ironhorse-arrays.mjs": "const readArrayReserveBytes =",
@@ -353,7 +353,7 @@
           "const arrayRows =",
           "const readArrays ="
         ],
-        "packages/thixotrope/test/ironhorse/workspace-arrays.test.mjs": "rejects a mismatched token and stale stored digest",
+        "packages/thixotrope/scripts/workspace-arrays.test.mjs": "rejects a mismatched token and stale stored digest",
         "rust/engine/targets/native/evidence/workspace-arrays.json": "\"suite\": \"workspace-arrays\""
       }
     },
