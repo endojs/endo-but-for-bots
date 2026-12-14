@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import type {
   BehaviourNode, CheckResult, ChecksRun, FileAnalysis, Host, MutantEdit, Spec, TargetFactory, UnitView,
-} from '../../.specgraph/workflow/tools/target-api.ts';
+} from '../../workflow/tools/target-api.ts';
 
 import { expectedManifest, manifestMatches, manifestTemplate, unitId } from './profile.ts';
 import { retainedStatus, retainedTraceFile, retainedTraceNotes } from './retained.ts';

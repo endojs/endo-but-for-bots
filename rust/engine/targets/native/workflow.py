@@ -322,7 +322,7 @@ def tracked_inputs():
     inputs = command([
         "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
         *sorted(BUILD_INPUTS), ".cargo", "rust/engine/.cargo", "rust/engine/spec",
-        "rust/engine/targets/native", "rust/engine/targets/rust",
+        "rust/engine/targets/native", "rust/engine/targets/rust", "rust/engine/workflow",
         ".github/workflows/ironhorse-spec.yml",
         ":(glob)rust/engine/ironhorse-*/tests/**", "rust/engine/xs-oracle/tests", SQLITE,
     ])
@@ -439,7 +439,7 @@ def impact(query, inventory, recipe):
             any(unit["id"] == requirements[req]["node"] and
                 any(entry["id"] == req for entry in unit["requirements"])
                 for unit in graph["units"]),
-            f"pinned graph did not resolve recipe requirement: {req}",
+            f"specification graph did not resolve recipe requirement: {req}",
         )
         dependent_nodes = {entry["id"] for entry in graph["dependents"]}
         affected.update(

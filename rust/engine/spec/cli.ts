@@ -7,7 +7,7 @@ import {
   firstLine,
   loadSpec,
   runAsync,
-} from '../.specgraph/workflow/tools/specgraph.ts';
+} from '../workflow/tools/specgraph.ts';
 import { retainedStatus, retainedTraceHits } from '../targets/rust/retained.ts';
 import { impactDocuments } from './document-impact.ts';
 import { registryDoctor, registryTrace } from './registries.ts';
@@ -222,7 +222,7 @@ function formatMissingChecks(root: string, stdout: string): string {
   return guidance.length ? `${stdout}\n${guidance.join('\n')}\n` : stdout;
 }
 
-// The pinned CLI owns argument validation, spec expansion and generated hits.
+// The workflow CLI owns argument validation, spec expansion and generated hits.
 async function run(argv: string[], cwd: string): Promise<RunResult> {
   const options = { progress: (line: string) => process.stderr.write(line + '\n') };
   let root = cwd;

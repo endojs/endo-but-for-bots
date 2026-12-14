@@ -404,7 +404,6 @@ The smoke cases also use the pinned XS submodule.
 
 ```sh
 git submodule update --init c/moddable
-rust/engine/spec/specgraph setup
 rust/engine/spec/specgraph status
 rust/engine/spec/specgraph impact IH-POLICY-BOOT-1 IH-RECOVERY-HEAP-1
 rust/engine/spec/specgraph worker-check
@@ -422,7 +421,7 @@ python3 "$gate" run "$out/primitives" --primitives
 python3 "$gate" verify "$out/primitives" --primitives
 ```
 
-The upstream graph reports generation status.
+The specification graph reports generation status.
 Its missing units are expected for retained behavior.
 Only the [native evidence process](spec/decisions/retained-code-qualification.md) can
 establish integration coverage for the declared build and store.

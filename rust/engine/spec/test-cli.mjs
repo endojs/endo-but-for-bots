@@ -16,10 +16,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
-import { readReviews, reviewState } from '../.specgraph/workflow/tools/reviews.ts';
-import { loadSpec } from '../.specgraph/workflow/tools/specgraph.ts';
+import { readReviews, reviewState } from '../workflow/tools/reviews.ts';
+import { loadSpec } from '../workflow/tools/specgraph.ts';
 
-/** @import { Link } from '../.specgraph/workflow/tools/reviews.ts' */
+/** @import { Link } from '../workflow/tools/reviews.ts' */
 
 const spec = import.meta.dirname;
 const engine = join(spec, '..');
@@ -1000,7 +1000,6 @@ test('doctor reports invalid registry mappings in text and JSON', t => {
   mkdirSync(join(root, 'targets'), { recursive: true });
   cpSync(spec, join(root, 'spec'), { recursive: true });
   symlinkSync(join(engine, 'targets/rust'), join(root, 'targets/rust'), 'dir');
-  symlinkSync(join(engine, '.specgraph'), join(root, '.specgraph'), 'dir');
 
   const name = 'invalid-worker-vectors.md';
   const id = 'IH-RECOVERY-IDLE-1';

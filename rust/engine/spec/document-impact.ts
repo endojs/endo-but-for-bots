@@ -5,7 +5,7 @@ import {
   cmp,
   impact,
   loadSpec,
-} from '../.specgraph/workflow/tools/specgraph.ts';
+} from '../workflow/tools/specgraph.ts';
 import { readRegistries } from './registries.ts';
 
 const engineRoot = resolve(import.meta.dirname, '..');

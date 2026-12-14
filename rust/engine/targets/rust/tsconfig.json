@@ -1,7 +1,7 @@
 {
-  "extends": "../../.specgraph/workflow/tsconfig.json",
+  "extends": "../../workflow/tsconfig.json",
   "compilerOptions": {
-    "typeRoots": ["../../.specgraph/workflow/node_modules/@types"]
+    "typeRoots": ["../../workflow/node_modules/@types"]
   },
   "include": ["*.ts", "../../spec/cli.ts"]
 }

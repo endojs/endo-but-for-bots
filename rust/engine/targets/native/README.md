@@ -10,11 +10,9 @@ changed inherited files and missing witness mappings.
 Adding ownership requires reviewing the exact file, its requirement, the recipe and its owner.
 Changing the baseline or scope requires an explicit review.
 
-Use Node 22.18 or later to set up the pinned graph workflow.
-Run the following from the repository root with Python 3.11 or later.
+Run the following from the repository root with Node 22.18 or later and Python 3.11 or later.
 
 ```sh
-rust/engine/spec/specgraph setup
 gate=rust/engine/targets/native/workflow.py
 python3 "$gate" audit
 python3 -m unittest discover -s rust/engine/targets/native -p 'test_*.py'
@@ -23,7 +21,7 @@ python3 "$gate" impact IH-NATIVE-CHECKPOINT-1
 python3 "$gate" impact rust/engine/ironhorse-vm/src/interp/property/integrity.rs
 ```
 
-Impact combines the pinned graph's dependent traversal with the
+Impact combines the specification graph's dependent traversal with the
 [hardening recipe](recipes/uint8array-harden.json),
 [primitive recipe](recipes/native-primitives.json) and ownership inventory.
 The work requirement has a pending independent witness and a restart dependent with inherited
