@@ -197,12 +197,11 @@ test.serial(
 
     // Publish only the child's counter, then sleep everyone: the parent
     // becomes unreachable garbage; the child is rooted by the
-    // publication.
+    // publication. Sleep until all stay asleep: an OCapN GC notice the
+    // engine sends after one vat sleeps (Node.js 26 often collects the
+    // settled answers then) wakes it again, and an awake parent is rooted.
     daemon.publish(childCounter, 'child-cap');
-    for (const workerId of daemon.listWorkerIds()) {
-      // eslint-disable-next-line no-await-in-loop
-      await daemon.getWorker(workerId).sleep();
-    }
+    await sleepWorkers(daemon);
     t.deepEqual(await daemon.collectVats(), [parent.workerId]);
     t.deepEqual(daemon.listWorkerIds(), [childId]);
 
