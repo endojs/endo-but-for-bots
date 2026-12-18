@@ -64,9 +64,9 @@
     "@endo/stream": "workspace:^",
     "@endo/syrup-frame": "workspace:^",
     "@endo/utf8": "workspace:^",
-    "@noble/curves": "^2.4.0",
-    "@noble/hashes": "^2.4.0",
-    "ws": "^8.22.0"
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@endo/chacha12": "workspace:^",
