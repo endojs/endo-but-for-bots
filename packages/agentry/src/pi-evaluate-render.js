@@ -25,7 +25,7 @@ const RESULT_PREVIEW_LINES = 5;
 /**
  * @typedef {{
  *   cachedWidth: number | undefined,
- *   cachedLines: string[] | undefined,
+ *   cachedLines: readonly string[] | undefined,
  *   cachedSkipped: number | undefined,
  * }} EvaluateResultRenderState
  */
