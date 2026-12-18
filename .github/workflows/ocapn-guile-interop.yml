@@ -272,11 +272,15 @@ jobs:
         run: corepack enable
         working-directory: endo
 
-      - name: Use Node.js 20.17.x
+      # `corepack enable` above installs the runner's own Corepack shims,
+      # which then run under this Node. Since runner image 20261214 that
+      # Corepack calls `URL.parse`, which Node 20 has only from 20.18, so
+      # take the latest Node 20 rather than the 20.17 floor.
+      - name: Use Node.js 20.x
         if: steps.spritely.outputs.available == 'true'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 20.17.x
+          node-version: 20.x
           cache: yarn
           cache-dependency-path: endo/yarn.lock
 
