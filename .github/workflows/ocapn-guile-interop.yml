@@ -278,7 +278,7 @@ jobs:
       # take the latest Node 20 rather than the 20.17 floor.
       - name: Use Node.js 20.x
         if: steps.spritely.outputs.available == 'true'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20.x
           cache: yarn
