@@ -210,6 +210,7 @@ name = "ironhorse-262"
 version = "0.0.2"
 dependencies = [
  "ironhorse-compile",
+ "ironhorse-regexp",
  "ironhorse-runtime",
  "ironhorse-vm",
  "xs-oracle",

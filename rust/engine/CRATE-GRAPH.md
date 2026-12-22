@@ -21,6 +21,7 @@ flowchart TD
     ironhorse_vm["ironhorse-vm"]
     xs_oracle["xs-oracle"]
     ironhorse_262 -->|"normal"| ironhorse_compile
+    ironhorse_262 -.->|"dev"| ironhorse_regexp
     ironhorse_262 -->|"normal"| ironhorse_runtime
     ironhorse_262 -->|"normal"| ironhorse_vm
     ironhorse_262 -->|"normal"| xs_oracle
