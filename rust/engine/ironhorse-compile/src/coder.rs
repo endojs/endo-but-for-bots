@@ -234,6 +234,43 @@ struct SymbolTable<'a> {
     /// Interned symbols in insertion (chronological) order.
     entries: Vec<SymEntry>,
     index: HashMap<Vec<u8>, usize>,
+    /// The encoding buffer [`SymbolTable::intern_units`] reuses, so probing
+    /// for a spelling already in the table allocates nothing.
+    scratch: Vec<u8>,
+    /// Owned spellings built here: one per `Into<SymbolName>` conversion and
+    /// one per new entry.
+    #[cfg(test)]
+    constructions: usize,
+}
+
+/// A spelling [`SymbolTable::use_symbol`] accepts. A `SymbolName` the coder
+/// already holds is probed by its bytes rather than cloned.
+trait SymbolKey {
+    fn intern_in(self, table: &mut SymbolTable<'_>) -> usize;
+}
+
+impl SymbolKey for &SymbolName {
+    fn intern_in(self, table: &mut SymbolTable<'_>) -> usize {
+        table.intern_bytes(self.as_bytes())
+    }
+}
+
+impl SymbolKey for &str {
+    fn intern_in(self, table: &mut SymbolTable<'_>) -> usize {
+        table.intern(self)
+    }
+}
+
+impl SymbolKey for String {
+    fn intern_in(self, table: &mut SymbolTable<'_>) -> usize {
+        table.intern(self)
+    }
+}
+
+impl SymbolKey for &String {
+    fn intern_in(self, table: &mut SymbolTable<'_>) -> usize {
+        table.intern(self)
+    }
 }
 
 impl<'a> SymbolTable<'a> {
@@ -244,6 +281,9 @@ impl<'a> SymbolTable<'a> {
             meter,
             entries: Vec::new(),
             index: HashMap::new(),
+            scratch: Vec::new(),
+            #[cfg(test)]
+            constructions: 0,
         };
         for s in SEED_SYMBOLS {
             t.intern(*s);
@@ -268,10 +308,32 @@ impl<'a> SymbolTable<'a> {
     /// no usage; re-interning returns the existing index.
     fn intern(&mut self, name: impl Into<SymbolName>) -> usize {
         let name = name.into();
-        let s = name.as_bytes();
+        #[cfg(test)]
+        {
+            self.constructions += 1;
+        }
+        self.intern_bytes(name.as_bytes())
+    }
+
+    /// [`SymbolTable::intern`] for UTF-16 code units, encoded into the reused
+    /// scratch buffer: only a new symbol copies its bytes.
+    fn intern_units(&mut self, units: &[u16]) -> usize {
+        let mut scratch = std::mem::take(&mut self.scratch);
+        ironhorse_text::encode_units_into(units, &mut scratch);
+        let i = self.intern_bytes(&scratch);
+        self.scratch = scratch;
+        i
+    }
+
+    /// Intern the CESU-8 spelling `s`, charging one unit of work per byte.
+    fn intern_bytes(&mut self, s: &[u8]) -> usize {
         self.meter.work(s.len());
         if let Some(&i) = self.index.get(s) {
             return i;
+        }
+        #[cfg(test)]
+        {
+            self.constructions += 1;
         }
         let bucket = SymbolTable::hash(s) % SYMBOL_MODULO;
         let i = self.entries.len();
@@ -286,8 +348,8 @@ impl<'a> SymbolTable<'a> {
     }
 
     /// Intern `s` and mark it emitted (`usage |= 1`), returning its index.
-    fn use_symbol(&mut self, s: impl Into<SymbolName>) -> usize {
-        let i = self.intern(s);
+    fn use_symbol(&mut self, s: impl SymbolKey) -> usize {
+        let i = s.intern_in(self);
         self.entries[i].usage = true;
         i
     }
@@ -697,7 +759,7 @@ impl<'a, 'm> Coder<'a, 'm> {
             self.meter.work(1);
             match item {
                 Item::Symbol(s) => {
-                    self.symbols.intern(s);
+                    self.symbols.intern_units(s);
                 }
                 Item::Node(n) => stack.extend(n.children.iter().rev()),
                 Item::List(items) => stack.extend(items.iter().rev()),
@@ -708,7 +770,7 @@ impl<'a, 'm> Coder<'a, 'm> {
 
     /// `fxCoderAddSymbol` — emit a symbol-operand op, marking the symbol
     /// used so it earns an ID.
-    fn add_symbol(&mut self, delta: i32, id: i32, name: impl Into<SymbolName>) {
+    fn add_symbol(&mut self, delta: i32, id: i32, name: impl SymbolKey) {
         let sym = self.symbols.use_symbol(name);
         self.add(delta, Payload::Symbol { sym }, id);
     }
@@ -7043,6 +7105,39 @@ mod symbol_limits {
             table.symbols_atom().unwrap_err().message,
             "too many symbols (maximum 65534)"
         );
+    }
+
+    #[test]
+    fn repeated_interns_build_one_spelling_per_distinct_name() {
+        let names: [Vec<u16>; 3] = [
+            "alpha".encode_utf16().collect(),
+            "\u{e9}t\u{e9}".encode_utf16().collect(),
+            vec![0x61, 0, 0xd83d],
+        ];
+        let mut table = SymbolTable::seeded(crate::ParseMeter::new());
+        let mut reference = SymbolTable::seeded(crate::ParseMeter::new());
+        let (entries, constructions) = (table.entries.len(), table.constructions);
+        let (raw, reference_raw) = (table.meter.raw(), reference.meter.raw());
+        for i in 0..1_000 {
+            let units = &names[i % 3];
+            assert_eq!(table.intern_units(units), reference.intern(units));
+        }
+        assert_eq!(table.constructions - constructions, 3);
+        assert_eq!(table.entries.len() - entries, 3);
+        assert_eq!(
+            table.meter.raw() - raw,
+            reference.meter.raw() - reference_raw
+        );
+        for (entry, expected) in table.entries.iter().zip(&reference.entries) {
+            assert_eq!(entry.bytes, expected.bytes);
+            assert_eq!(entry.bucket, expected.bucket);
+        }
+        let held = SymbolName::from_units(&names[0]);
+        let constructions = table.constructions;
+        for _ in 0..1_000 {
+            table.use_symbol(&held);
+        }
+        assert_eq!(table.constructions, constructions);
     }
 }
 
