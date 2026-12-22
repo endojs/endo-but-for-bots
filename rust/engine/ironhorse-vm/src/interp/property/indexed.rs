@@ -225,8 +225,7 @@ impl Interp {
                 .into_iter()
                 .filter_map(|property| {
                     let id = self.slots.get(property).id;
-                    self.scalar_key_text(id)
-                        .and_then(|name| string_to_index(&name))
+                    self.key_id_index(id)
                         .filter(|index| *index >= new_len)
                         .map(|index| (index, Some(id)))
                 })
@@ -582,11 +581,10 @@ impl Interp {
         id: u16,
         descriptor: OrdinaryDescriptor,
     ) -> Result<bool, Step> {
-        let name = self.scalar_key_text(id);
-        if name.as_deref() == Some("length") && !self.arguments_objects.contains(&inst) {
+        if Some(id) == self.length_id && !self.arguments_objects.contains(&inst) {
             return self.array_define_length(code, inst, descriptor);
         }
-        if let Some(index) = name.as_deref().and_then(string_to_index) {
+        if let Some(index) = self.key_id_index(id) {
             return Ok(self.array_define_index(inst, Some(id), index, descriptor)?);
         }
         Ok(self.ordinary_define_own_property(inst, id, descriptor))
@@ -950,7 +948,7 @@ impl Interp {
         if !self.index_props.contains_key(&inst) {
             return None;
         }
-        let index = string_to_index(&self.scalar_key_text(id)?)?;
+        let index = self.key_id_index(id)?;
         self.index_prop_descriptor(inst, index)
     }
 
@@ -963,7 +961,7 @@ impl Interp {
         if !self.index_props.contains_key(&inst) {
             return None;
         }
-        let index = string_to_index(&self.scalar_key_text(id)?)?;
+        let index = self.key_id_index(id)?;
         self.index_prop_item(inst, index).map(|_| index)
     }
 
@@ -1086,9 +1084,7 @@ impl Interp {
         id: u16,
     ) -> Option<OrdinaryDescriptor> {
         let a = self.arrays.get(&inst)?;
-        if self.scalar_key_text(id).as_deref() == Some("length")
-            && !self.arguments_objects.contains(&inst)
-        {
+        if Some(id) == self.length_id && !self.arguments_objects.contains(&inst) {
             return Some(OrdinaryDescriptor {
                 value: Some(Self::array_index_number(u64::from(a.length))),
                 writable: Some(self.array_length_writable(inst)),
@@ -1097,7 +1093,7 @@ impl Interp {
                 ..OrdinaryDescriptor::default()
             });
         }
-        let idx = self.scalar_key_text(id).and_then(|n| string_to_index(&n))?;
+        let idx = self.key_id_index(id)?;
         let s = a.items().get(&idx).copied()?;
         let value = self.array_item_value(inst, s);
         Some(OrdinaryDescriptor {

@@ -38,7 +38,7 @@ impl Interp {
                 }
             } else if self.arrays.contains_key(&inst)
                 && !self.arguments_objects.contains(&inst)
-                && self.scalar_key_text(id).as_deref() == Some("length")
+                && Some(id) == self.length_id
             {
                 // `arr.length = N`: the exotic-array length accessor
                 // setter (`fxArrayLengthSetter` → `fxArraySetLength`).
@@ -164,7 +164,7 @@ impl Interp {
                     (self.proxy_delete(code, inst, id))?
                 } else if self.arrays.contains_key(&inst)
                     && !self.arguments_objects.contains(&inst)
-                    && self.scalar_key_text(id).as_deref() == Some("length")
+                    && Some(id) == self.length_id
                 {
                     false
                 } else if self
@@ -294,7 +294,7 @@ impl Interp {
                 } else if id.is_some_and(|id| {
                     self.arrays.contains_key(&inst)
                         && !self.arguments_objects.contains(&inst)
-                        && self.scalar_key_text(id).as_deref() == Some("length")
+                        && Some(id) == self.length_id
                 }) {
                     false
                 } else if numeric_index.is_some_and(|index| {
