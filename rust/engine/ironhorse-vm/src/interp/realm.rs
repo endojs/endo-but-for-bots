@@ -57,7 +57,7 @@ pub struct CompartmentEnvironment {
     /// That walk ran on every computed key and cost about 10 us each
     /// (Thixotrope harness JOURNAL J-0190).
     pub(super) globals_caught_up_at: Option<(usize, usize, usize)>,
-    pub(super) global_props: std::collections::HashMap<u16, crate::value::SlotIndex>,
+    pub(super) global_props: crate::small_key::SmallKeyMap<u16, crate::value::SlotIndex>,
     /// The compartment's `globalLexicals` (`fx_Compartment`,
     /// `xsModule.c:3030`), by interned key id.
     ///
@@ -77,7 +77,7 @@ pub struct CompartmentEnvironment {
     ///
     /// Empty for every environment but a guest compartment's. The host
     /// `Compartment` API has no `globalLexicals` option.
-    pub(super) global_lexicals: std::collections::HashMap<u16, crate::value::SlotIndex>,
+    pub(super) global_lexicals: crate::small_key::SmallKeyMap<u16, crate::value::SlotIndex>,
     pub(super) owner: Option<std::rc::Weak<()>>,
     /// Which intrinsic names may be BOUND as globals in this environment --
     /// the live filter, and the authority: `interp/link.rs` consults exactly
@@ -1231,6 +1231,18 @@ impl Interp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Reverting either map to `RandomState` fails to build.
+    fn _pinned_global_props(
+        environment: &CompartmentEnvironment,
+    ) -> &crate::small_key::SmallKeyMap<u16, crate::value::SlotIndex> {
+        &environment.global_props
+    }
+    fn _pinned_global_lexicals(
+        environment: &CompartmentEnvironment,
+    ) -> &crate::small_key::SmallKeyMap<u16, crate::value::SlotIndex> {
+        &environment.global_lexicals
+    }
 
     #[test]
     fn standalone_context_associations_are_derived_without_wire_fields() {
