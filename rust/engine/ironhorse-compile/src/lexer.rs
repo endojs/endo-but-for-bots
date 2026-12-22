@@ -134,6 +134,18 @@ pub struct Lexer<'a> {
     /// The regexp compiler's diagnostic for the last
     /// [`LexErrorKind::InvalidRegExpPattern`], until the parser takes it.
     regexp_diagnostic: Option<String>,
+    /// The buffers [`Self::scan_identifier`] scans words into, kept between
+    /// tokens so a word costs no allocation of its own. Boxed: the parser
+    /// holding this lexer is passed by value through several compiler
+    /// frames, each of which would otherwise carry both buffers.
+    words: Box<WordBuffers>,
+}
+
+/// A word's text and its UTF-16 units, reused from word to word.
+#[derive(Default)]
+struct WordBuffers {
+    text: String,
+    units: Vec<u16>,
 }
 
 impl<'a> Lexer<'a> {
@@ -195,6 +207,7 @@ impl<'a> Lexer<'a> {
             prev_token: Token::NoToken,
             meter,
             regexp_diagnostic: None,
+            words: Box::default(),
         };
         // Prime the two-char window (XS calls fxGetNextCharacter twice).
         lexer.la = lexer.read_code();
@@ -1345,7 +1358,15 @@ impl<'a> Lexer<'a> {
     /// Port of `fxGetNextTokenAux`'s default case: private names, plain
     /// identifiers, and `\u`-escaped identifiers, then keyword lookup.
     fn scan_identifier(&mut self, st: &mut Lexeme) -> Result<(), LexError> {
-        let mut buf = String::new();
+        let mut buf = std::mem::take(&mut self.words.text);
+        buf.clear();
+        let scanned = self.scan_word(st, &mut buf);
+        self.words.text = buf;
+        scanned
+    }
+
+    /// [`Self::scan_identifier`] over the reusable word buffer `buf`.
+    fn scan_word(&mut self, st: &mut Lexeme, buf: &mut String) -> Result<(), LexError> {
         let private = self.ch == b'#' as u32;
         if private {
             buf.push('#');
@@ -1358,7 +1379,7 @@ impl<'a> Lexer<'a> {
         } else if self.ch == b'\\' as u32 {
             st.escaped = true;
             match self.read_identifier_escape()? {
-                Some(v) if is_identifier_first(v) => push_scalar(&mut buf, v),
+                Some(v) if is_identifier_first(v) => push_scalar(buf, v),
                 _ => ok = false,
             }
         } else {
@@ -1372,7 +1393,7 @@ impl<'a> Lexer<'a> {
                 } else if self.ch == b'\\' as u32 {
                     st.escaped = true;
                     match self.read_identifier_escape()? {
-                        Some(v) if is_identifier_next(v) => push_scalar(&mut buf, v),
+                        Some(v) if is_identifier_next(v) => push_scalar(buf, v),
                         _ => {
                             ok = false;
                             break;
@@ -1380,21 +1401,17 @@ impl<'a> Lexer<'a> {
                     }
                 } else {
                     if private {
-                        st.symbol = Some(buf.clone().into());
+                        st.symbol = Some(self.symbol_of(buf));
                         st.token = Token::PrivateIdentifier;
                     } else {
                         // fxGetNextKeyword: after '.'/'?.' a word is always
                         // an identifier (member name), never a keyword.
-                        st.symbol = Some(buf.clone().into());
+                        st.symbol = Some(self.symbol_of(buf));
                         if self.prev_token == Token::Dot || self.prev_token == Token::Chain {
                             st.token = Token::Identifier;
                         } else {
-                            st.token = classify_word(
-                                &buf,
-                                self.strict,
-                                self.async_ctx,
-                                self.generator_ctx,
-                            );
+                            st.token =
+                                classify_word(buf, self.strict, self.async_ctx, self.generator_ctx);
                         }
                     }
                     break;
@@ -1405,6 +1422,15 @@ impl<'a> Lexer<'a> {
             return Err(self.err(LexErrorKind::InvalidEscape));
         }
         Ok(())
+    }
+
+    /// The name of `word`, as `SymbolName::from(word)` builds it, through the
+    /// reusable unit buffer.
+    fn symbol_of(&mut self, word: &str) -> SymbolName {
+        let units = &mut self.words.units;
+        units.clear();
+        units.extend(word.encode_utf16());
+        SymbolName::from_units(units)
     }
 
     /// Port of `fxGetNextIdentiferX`: a `\uXXXX` or `\u{…}` escape in
