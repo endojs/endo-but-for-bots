@@ -1540,6 +1540,35 @@ impl Interp {
             .unwrap_or(crate::value::SlotIndex::NULL)
     }
 
+    /// Whether the names above the installed-names floor are inert: a pass
+    /// has run (the floor is above zero) and none of them is a name an
+    /// install pass can react to ([`Self::installer_may_react_to`]). A pass
+    /// over an inert suffix installs nothing; its only effect is to raise the
+    /// floor.
+    fn pending_names_are_inert(&self) -> bool {
+        self.installed_names_len > 0
+            && self.symbol_names[self.installed_names_len..]
+                .iter()
+                .all(|name| !self.installer_may_react_to(name))
+    }
+
+    /// Whether an install pass can react to `name`: a boot default key, a
+    /// standard global, or one of the modeled member names outside XS's
+    /// default keys ([`INSTALLER_NAMES_OUTSIDE_DEFAULT_KEYS`]). Every roster
+    /// name and every name the partial install pass tests is one of these
+    /// (`installer_names_cover_every_name_an_install_pass_tests`).
+    pub(super) fn installer_may_react_to(&self, name: &SymbolName) -> bool {
+        // No installer name has a lone surrogate.
+        let Some(text) = name.as_str() else {
+            return false;
+        };
+        self.default_keys.contains(text)
+            || self.intrinsics.contains_key(text)
+            || INSTALLER_NAMES_OUTSIDE_DEFAULT_KEYS
+                .binary_search(&text)
+                .is_ok()
+    }
+
     /// Install the machine-wide intrinsic-surface suffix and then catch the
     /// current environment up on standard globals. Prototype surfaces are
     /// shared across compartments, so `installed_names_len` remains their
@@ -1548,6 +1577,25 @@ impl Interp {
     /// so a sibling advancing the machine floor cannot suppress a missing
     /// global here. Run on every relink, aligned or not.
     pub(super) fn install_pending_intrinsics(&mut self) {
+        if self.symbol_names.len() > self.installed_names_len && self.pending_names_are_inert() {
+            // No installer reacts to any pending name, so the partial pass
+            // would only raise the floor. Skipping it keeps a novel guest key
+            // from rescanning every intrinsic roster: that scan was ~20 us
+            // per key, twenty times the work the meter charges for it. The
+            // global catch-up below reads only intrinsic and value-global
+            // names, which an inert name is not, so a cache that covered the
+            // names below the floor also covers the inert suffix.
+            let floor = self.installed_names_len;
+            let len = self.symbol_names.len();
+            let bindings = self.environment.binding_names.len();
+            let intrinsics = self.intrinsics.len();
+            if let Some((caught_up, b, i)) = self.environment.globals_caught_up_at {
+                if caught_up >= floor && b == bindings && i == intrinsics {
+                    self.environment.globals_caught_up_at = Some((len, bindings, intrinsics));
+                }
+            }
+            self.installed_names_len = len;
+        }
         if self.symbol_names.len() > self.installed_names_len {
             let floor = self.installed_names_len;
             let installing = self.installing_intrinsics;
@@ -1759,3 +1807,65 @@ impl Interp {
         }
     }
 }
+
+/// The member names an install pass can react to that are neither XS boot
+/// default keys nor standard globals: the modeled `Intl` and `Temporal`
+/// surfaces, which XS does not build, and the engine's data-version marker.
+/// Sorted, for [`Interp::installer_may_react_to`]'s binary search.
+pub(super) const INSTALLER_NAMES_OUTSIDE_DEFAULT_KEYS: &[&str] = &[
+    "Calendar",
+    "Collator",
+    "DateTimeFormat",
+    "Duration",
+    "Instant",
+    "ListFormat",
+    "Locale",
+    "Now",
+    "NumberFormat",
+    "PlainDate",
+    "PlainDateTime",
+    "PlainMonthDay",
+    "PlainTime",
+    "PlainYearMonth",
+    "PluralRules",
+    "Segmenter",
+    "ZonedDateTime",
+    "__ironhorseDataVersion",
+    "containing",
+    "equals",
+    "format",
+    "formatRange",
+    "formatRangeToParts",
+    "formatToParts",
+    "fromEpochMilliseconds",
+    "fromEpochNanoseconds",
+    "getCanonicalLocales",
+    "getTimeZoneTransition",
+    "instant",
+    "maximize",
+    "minimize",
+    "negated",
+    "plainDateISO",
+    "plainDateTimeISO",
+    "plainTimeISO",
+    "resolvedOptions",
+    "segment",
+    "select",
+    "selectRange",
+    "since",
+    "startOfDay",
+    "subtract",
+    "supportedLocalesOf",
+    "supportedValuesOf",
+    "timeZoneId",
+    "toInstant",
+    "toPlainDate",
+    "toPlainDateTime",
+    "toPlainTime",
+    "total",
+    "until",
+    "withCalendar",
+    "withPlainTime",
+    "withTimeZone",
+    "zonedDateTimeISO",
+];
