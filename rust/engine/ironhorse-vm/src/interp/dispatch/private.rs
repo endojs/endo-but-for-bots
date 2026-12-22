@@ -112,9 +112,8 @@ impl Interp {
             Some(cell) => cell,
             None => return Err(Step::Host(Halt::NotImplemented("private:missing-brand"))),
         };
-        let private_name = self.property_debug_name(
-            self.locals[self.local_index(index).expect("private name binding")].id,
-        );
+        let private_name_id =
+            self.locals[self.local_index(index).expect("private name binding")].id;
         let receiver = self.pop_checked()?;
         let object = match receiver.value {
             Payload::Reference(object) if receiver.kind == Kind::Reference => object,
@@ -124,7 +123,10 @@ impl Interp {
                     if matches!(receiver.kind, Kind::Null | Kind::Undefined) {
                         cannot_coerce_to_object(receiver.kind)
                     } else {
-                        format!("get {private_name}: undefined private property")
+                        format!(
+                            "get {}: undefined private property",
+                            self.property_debug_name(private_name_id)
+                        )
                     },
                 );
                 return Err(self.raise_js(error));
@@ -145,7 +147,10 @@ impl Interp {
             // Absent, or an accessor with no getter (PrivateGet step 5).
             let error = self.internal_error(
                 "TypeError",
-                format!("get {private_name}: undefined private property"),
+                format!(
+                    "get {}: undefined private property",
+                    self.property_debug_name(private_name_id)
+                ),
             );
             return Err(self.raise_js(error));
         };
@@ -159,9 +164,8 @@ impl Interp {
             None => return Err(Step::Host(Halt::NotImplemented("private:missing-brand"))),
         };
         let value = self.pop_checked()?;
-        let private_name = self.property_debug_name(
-            self.locals[self.local_index(index).expect("private name binding")].id,
-        );
+        let private_name_id =
+            self.locals[self.local_index(index).expect("private name binding")].id;
         let receiver = self.pop_checked()?;
         let object = match receiver.value {
             Payload::Reference(object) if receiver.kind == Kind::Reference => object,
@@ -171,7 +175,10 @@ impl Interp {
                     if matches!(receiver.kind, Kind::Null | Kind::Undefined) {
                         cannot_coerce_to_object(receiver.kind)
                     } else {
-                        format!("set {private_name}: undefined private property")
+                        format!(
+                            "set {}: undefined private property",
+                            self.property_debug_name(private_name_id)
+                        )
                     },
                 );
                 return Err(self.raise_js(error));
@@ -181,8 +188,13 @@ impl Interp {
         if let Some(current) = self.private_values.get(&key).copied() {
             // PrivateSet step 4: a method cannot be assigned.
             if current.flag & XS_DONT_SET_FLAG != 0 {
-                let error =
-                    self.internal_error("TypeError", format!("set {private_name}: not writable"));
+                let error = self.internal_error(
+                    "TypeError",
+                    format!(
+                        "set {}: not writable",
+                        self.property_debug_name(private_name_id)
+                    ),
+                );
                 return Err(self.raise_js(error));
             }
             let mut value = value;
@@ -196,7 +208,10 @@ impl Interp {
                 None => {
                     let error = self.internal_error(
                         "TypeError",
-                        format!("set {private_name}: undefined private property"),
+                        format!(
+                            "set {}: undefined private property",
+                            self.property_debug_name(private_name_id)
+                        ),
                     );
                     return Err(self.raise_js(error));
                 }
@@ -204,7 +219,10 @@ impl Interp {
         } else {
             let error = self.internal_error(
                 "TypeError",
-                format!("set {private_name}: undefined private property"),
+                format!(
+                    "set {}: undefined private property",
+                    self.property_debug_name(private_name_id)
+                ),
             );
             return Err(self.raise_js(error));
         }
