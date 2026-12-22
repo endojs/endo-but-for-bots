@@ -360,6 +360,34 @@ fn hardened_registries_stay_mutable_like_xs() {
     );
 }
 
+#[test]
+fn unregister_matches_repeated_and_shared_tokens_across_registrations() {
+    // A token repeated over interleaved cells, a token shared between two
+    // registries, a target used as its own token, and a token registered
+    // again after its cells were unregistered.
+    assert_eq!(
+        result(
+            r#"
+            var r = new FinalizationRegistry(function () {});
+            var s = new FinalizationRegistry(function () {});
+            var t = {}, u = {}, keep = [];
+            for (var i = 0; i < 6; i++) {
+              var o = {}; keep.push(o);
+              r.register(o, i, i % 2 ? t : u);
+            }
+            s.register(keep[0], 's', t);
+            r.register(keep[1], 'self', keep[1]);
+            var a = [r.unregister(t), r.unregister(t), s.unregister(t), s.unregister(t),
+                     r.unregister(keep[1]), r.unregister(keep[1]), r.unregister(keep[2])];
+            r.register(keep[3], 'again', t);
+            a.push(r.unregister(t), r.unregister(t), r.unregister(u), r.unregister(u));
+            a.join()
+            "#
+        ),
+        "true,false,true,false,true,false,false,true,false,true,false"
+    );
+}
+
 // ---------------------------------------------------------------------
 // The collector
 // ---------------------------------------------------------------------
@@ -452,6 +480,56 @@ fn a_registry_runs_its_callback_at_the_next_job_boundary_after_a_target_dies() {
         "log.map(function (h) { return typeof h === 'object' ? h.deep : h; }).join()",
     );
     assert_eq!(outcome.result, "job,dead-1,alive,held");
+}
+
+#[test]
+fn the_cleanup_runs_once_per_dead_cell_in_registration_order_around_callback_edits() {
+    // Dead and live cells interleave. The first callback unregisters a
+    // later dead cell (whose token is alive), which then never reaches the
+    // callback, and registers a new cell under that token; a token whose
+    // cells the cleanup already removed unregisters nothing.
+    let mut m = machine();
+    assert!(
+        crank(
+            &mut m,
+            r#"
+        var log = [], answers = [];
+        var keep = [{}, {}], t = {}, u = {}, v = {};
+        var r = new FinalizationRegistry(function (held) {
+          log.push(held);
+          if (held === 'd1') {
+            answers.push(r.unregister(u), r.unregister(u));
+            r.register(keep[1], 'late', u);
+          }
+        });
+        r.register({}, 'd1', t);
+        r.register(keep[0], 'live', t);
+        r.register({}, 'd2');
+        r.register({}, 'gone', u);
+        r.register({}, 'd3', v);
+        r.register({}, 'd4', t);
+        0;
+        "#
+        )
+        .completed
+    );
+    m.collect_garbage().unwrap();
+    assert!(crank(&mut m, "0").completed);
+    assert!(!m.finalization_cleanup_pending());
+    let outcome = crank(
+        &mut m,
+        "[log.join(), answers.join(), r.unregister(v), r.unregister(u), r.unregister(u), \
+         r.unregister(t), r.unregister(t)].join('|')",
+    );
+    assert!(outcome.completed, "{:?}", outcome.halt);
+    assert_eq!(
+        outcome.result,
+        "d1,d2,d3,d4|true,false|false|true|false|true|false"
+    );
+    // Nothing was left behind, and nothing runs twice.
+    m.collect_garbage().unwrap();
+    assert!(crank(&mut m, "0").completed);
+    assert_eq!(crank(&mut m, "log.join()").result, "d1,d2,d3,d4");
 }
 
 #[test]
