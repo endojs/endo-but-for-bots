@@ -2075,6 +2075,15 @@ fn chunk_allocation_fits(header: usize, payload: usize, ceiling: usize) -> bool 
         .is_some_and(|end| end < ceiling)
 }
 
+/// Where [`ChunkArena::place_block`] put a block, which says how its caller
+/// fills the payload.
+enum BlockPlacement {
+    /// In a reused free block: the payload bytes exist and are overwritten.
+    Reused,
+    /// At the tail, behind its header: the payload bytes are appended.
+    Appended,
+}
+
 pub struct ChunkArena {
     ceiling: usize,
     commit_identity: Option<Rc<()>>,
@@ -2530,14 +2539,65 @@ impl ChunkArena {
     // Private seam for exercising the allocation boundary without a 4 GiB
     // arena. The public allocator always supplies the representation limit.
     fn alloc_with_address_ceiling(&mut self, data: &[u8], ceiling: usize) -> ChunkOffset {
+        let (off, placement) = self.place_block(data.len(), ceiling);
+        let start = off.0 as usize;
+        let bytes = self.bytes_mut();
+        match placement {
+            BlockPlacement::Reused => bytes[start..start + data.len()].copy_from_slice(data),
+            BlockPlacement::Appended => bytes.extend_from_slice(data),
+        }
+        off
+    }
+
+    /// Allocate the concatenation of the payloads at `a` and `b` as one new
+    /// block, copying arena bytes to arena bytes with no intermediate buffer.
+    /// The block lands exactly where [`Self::alloc`] of the joined bytes would
+    /// put it (same free-block choice, same remainder markers), so the arena a
+    /// checkpoint sees does not depend on which of the two built it. For two
+    /// string payloads (UTF-16BE) the result is the string concatenation.
+    pub fn alloc_concat(&mut self, a: ChunkOffset, b: ChunkOffset) -> ChunkOffset {
+        let a_len = self.len_of(a);
+        let b_len = self.len_of(b);
+        // The copies run under `bytes_mut()`, which faults nothing: both
+        // sources must be resident before the borrow.
+        self.ensure_payload_resident(a);
+        self.ensure_payload_resident(b);
+        let total = a_len
+            .checked_add(b_len)
+            .expect("chunk:address-space-exhausted");
+        let (off, placement) = self.place_block(total, ChunkOffset::NULL.0 as usize);
+        let (a, b, start) = (a.0 as usize, b.0 as usize, off.0 as usize);
+        let bytes = self.bytes_mut();
+        // The sources are live blocks and the destination is a free block or
+        // the tail, so the ranges never overlap.
+        match placement {
+            BlockPlacement::Reused => {
+                bytes.copy_within(a..a + a_len, start);
+                bytes.copy_within(b..b + b_len, start + a_len);
+            }
+            BlockPlacement::Appended => {
+                bytes.extend_from_within(a..a + a_len);
+                bytes.extend_from_within(b..b + b_len);
+            }
+        }
+        off
+    }
+
+    /// The bookkeeping shared by every allocation: choose a block for a
+    /// `payload`-byte allocation, write its length header (and, when it
+    /// splits a free block, the remainder's marker), update the free index
+    /// and the dirty bitmap, and return the payload offset. The caller then
+    /// fills the payload: in place for [`BlockPlacement::Reused`], by
+    /// appending exactly `payload` bytes for [`BlockPlacement::Appended`].
+    fn place_block(&mut self, payload: usize, ceiling: usize) -> (ChunkOffset, BlockPlacement) {
         let ceiling = ceiling.min(ChunkOffset::NULL.0 as usize);
         // Impossible at ANY address: refuse before consulting lazy storage.
         assert!(
-            chunk_allocation_fits(0, data.len(), ceiling),
+            chunk_allocation_fits(0, payload, ceiling),
             "chunk:address-space-exhausted"
         );
-        if let Some((header, span)) = self.free_chunk_for(data.len(), ceiling) {
-            let size = CHUNK_HEADER + data.len();
+        if let Some((header, span)) = self.free_chunk_for(payload, ceiling) {
+            let size = CHUNK_HEADER + payload;
             let rest = span - size;
             let marker_width = if rest >= FREE_CHUNK_HEADER {
                 FREE_CHUNK_HEADER
@@ -2551,9 +2611,7 @@ impl ChunkArena {
             // another extent, whose untouched bytes must survive checkpoint.
             self.ensure_range_resident(header, changed_end);
             let bytes = self.bytes_mut();
-            bytes[header..header + CHUNK_HEADER]
-                .copy_from_slice(&(data.len() as u32).to_le_bytes());
-            bytes[header + CHUNK_HEADER..header + size].copy_from_slice(data);
+            bytes[header..header + CHUNK_HEADER].copy_from_slice(&(payload as u32).to_le_bytes());
             if rest >= FREE_CHUNK_HEADER {
                 bytes[header + size..header + size + CHUNK_HEADER]
                     .copy_from_slice(&u32::MAX.to_le_bytes());
@@ -2575,14 +2633,17 @@ impl ChunkArena {
                 free.entry(rest).or_default().insert(header + size);
             }
             self.mark_dirty_range(header, changed_end);
-            return ChunkOffset((header + CHUNK_HEADER) as u32);
+            return (
+                ChunkOffset((header + CHUNK_HEADER) as u32),
+                BlockPlacement::Reused,
+            );
         }
         let header = self.len();
         assert!(
-            chunk_allocation_fits(header, data.len(), ceiling),
+            chunk_allocation_fits(header, payload, ceiling),
             "chunk:address-space-exhausted"
         );
-        if !self.can_allocate(data.len()) {
+        if !self.can_allocate(payload) {
             heap_exhausted();
         }
         // Fault the stored tail extent before appending beside its bytes:
@@ -2594,16 +2655,14 @@ impl ChunkArena {
         let v = self.bytes_mut();
         // `can_allocate` admitted the bytes; a failure to grow the arena
         // now is the host allocator's.
-        if v.try_reserve(CHUNK_HEADER + data.len()).is_err() {
+        if v.try_reserve(CHUNK_HEADER + payload).is_err() {
             host_allocation_failed();
         }
-        v.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        v.extend_from_slice(&(payload as u32).to_le_bytes());
         let off = v.len() as u32;
-        v.extend_from_slice(data);
-        let end = v.len();
         debug_assert_eq!(off as usize, header + CHUNK_HEADER);
-        self.mark_dirty_range(header, end);
-        ChunkOffset(off)
+        self.mark_dirty_range(header, header + CHUNK_HEADER + payload);
+        (ChunkOffset(off), BlockPlacement::Appended)
     }
 
     /// The stored length of the block whose payload begins at `off`.
