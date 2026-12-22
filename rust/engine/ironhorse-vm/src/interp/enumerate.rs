@@ -314,19 +314,13 @@ impl Interp {
                 // key reuses its interned symbol name (no run-time allocation
                 // in XS, so ironhorse allocates the chunk it needs to produce
                 // the value but does NOT meter it).
-                let bytes: Vec<u8> = if id == crate::value::XS_NO_ID {
+                let off = if id == crate::value::XS_NO_ID {
                     let b = number_to_ecma_string(idx as f64).into_bytes();
                     self.meter.tick_string(b.len() as u64);
-                    b
+                    self.chunks.alloc(&units_to_be16(&cesu8_to_units(&b)))
                 } else {
-                    self.symbol_names
-                        .get(id as usize - 1)
-                        .cloned()
-                        .unwrap_or_default()
-                        .as_bytes()
-                        .to_vec()
+                    self.key_name_string(id)
                 };
-                let off = self.chunks.alloc(&units_to_be16(&cesu8_to_units(&bytes)));
                 (Slot::of(Kind::String, Payload::String(off)), false)
             }
         };
