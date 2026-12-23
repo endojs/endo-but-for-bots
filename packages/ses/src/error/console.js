@@ -16,6 +16,7 @@ import {
   freeze,
   fromEntries,
   globalThis,
+  hasOwn,
   isError,
   isPrimitive,
   stringEndsWith,
@@ -514,7 +515,23 @@ export const makeCausalConsole = (feralConsole, loggedErrorHandler) => {
       // @ts-expect-error AggregateError has an `errors` property.
       logErrorInfo(severity, error, ErrorInfo.ERRORS, error.errors, subErrors);
     }
-    // TODO SuppressedError
+    // A SuppressedError always has own `error` and `suppressed` properties,
+    // though either may be any value, including `undefined`. `makeError`
+    // tolerates them on other errors, but only when they are not `undefined`.
+    if (hasOwn(error, 'error')) {
+      // @ts-expect-error SuppressedError has an `error` property.
+      logErrorInfo(severity, error, ErrorInfo.ERROR, [error.error], subErrors);
+    }
+    if (hasOwn(error, 'suppressed')) {
+      logErrorInfo(
+        severity,
+        error,
+        ErrorInfo.SUPPRESSED,
+        // @ts-expect-error SuppressedError has a `suppressed` property.
+        [error.suppressed],
+        subErrors,
+      );
+    }
     for (const noteLogArgs of noteLogArgsArray) {
       logErrorInfo(severity, error, ErrorInfo.NOTE, noteLogArgs, subErrors);
     }
