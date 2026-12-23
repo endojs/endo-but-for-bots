@@ -736,10 +736,6 @@ export const permitted = {
   // https://github.com/tc39/proposal-explicit-resource-management
   SuppressedError: NativeError('%SuppressedErrorPrototype%'),
 
-  // TODO SuppressedError
-  // https://github.com/tc39/proposal-explicit-resource-management
-  // SuppressedError: NativeError('%SuppressedErrorPrototype%'),
-
   '%EvalErrorPrototype%': NativeErrorPrototype('EvalError'),
   '%RangeErrorPrototype%': NativeErrorPrototype('RangeError'),
   '%ReferenceErrorPrototype%': NativeErrorPrototype('ReferenceError'),
@@ -747,12 +743,14 @@ export const permitted = {
   '%TypeErrorPrototype%': NativeErrorPrototype('TypeError'),
   '%URIErrorPrototype%': NativeErrorPrototype('URIError'),
   // https://github.com/endojs/endo/issues/550
+  // An AggregateError's `errors`, like any error's `cause`, is an own data
+  // property of each instance, not a property of its prototype, so it has
+  // no permit here.
   '%AggregateErrorPrototype%': NativeErrorPrototype('AggregateError'),
-  // TODO? AggregateError .errors
   // https://github.com/tc39/proposal-explicit-resource-management
+  // Likewise, a SuppressedError's `error` and `suppressed` are own data
+  // properties of each instance, so they have no permit here.
   '%SuppressedErrorPrototype%': NativeErrorPrototype('SuppressedError'),
-  // TODO? SuppressedError .error
-  // TODO? SuppressedError .suppressed
 
   // *** Numbers and Dates
 

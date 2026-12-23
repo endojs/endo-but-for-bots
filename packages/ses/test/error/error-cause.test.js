@@ -42,4 +42,18 @@ test('error cause', t => {
   });
 });
 
-// TODO SuppressedError
+test('suppressed error has no cause', t => {
+  if (typeof SuppressedError === 'undefined') {
+    t.pass('skip test on platforms prior to SuppressedError');
+    return;
+  }
+  const e1 = Error('e1');
+  const e2 = Error('e2', { cause: e1 });
+  const u3 = URIError('u3', { cause: e1 });
+  // The SuppressedError constructor takes no options bag, so no `cause`.
+  const s4 = SuppressedError(e2, u3, 's4');
+  t.is(s4.message, 's4');
+  t.false('cause' in s4);
+  t.is(s4.error, e2);
+  t.is(s4.suppressed, u3);
+});
