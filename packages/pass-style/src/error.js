@@ -279,11 +279,20 @@ export const confirmRecursivelyPassableErrorPropertyDesc = (
           )} own property must be a string: ${value}`)
       );
     }
-    case 'cause':
-    case 'error':
-    case 'suppressed': {
+    case 'cause': {
       // eslint-disable-next-line no-use-before-define
       return confirmRecursivelyPassableError(value, passStyleOfRecur, reject);
+    }
+    case 'error':
+    case 'suppressed': {
+      // A SuppressedError always has its own `error` and `suppressed`, even
+      // when they are `undefined`, as when `makeError` or `unmarshal` makes
+      // one without them. So `undefined` is tolerated here, unlike `cause`.
+      return (
+        value === undefined ||
+        // eslint-disable-next-line no-use-before-define
+        confirmRecursivelyPassableError(value, passStyleOfRecur, reject)
+      );
     }
     case 'errors': {
       if (!Array.isArray(value) || passStyleOfRecur(value) !== 'copyArray') {
