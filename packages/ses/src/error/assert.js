@@ -350,8 +350,6 @@ export const sanitizeError = error => {
 };
 
 /**
- * TODO rewrite to be more general
- *
  * @type {AssertionUtilities['makeError']}
  */
 const makeError = (
@@ -404,22 +402,40 @@ const makeError = (
     typeof SuppressedError !== 'undefined' &&
     errCtor === SuppressedError
   ) {
+    // The SuppressedError constructor takes no options bag, so `cause`
+    // is added below like any other extension it does not install itself.
     err = SuppressedError(error, suppressed, messageString);
-    // TODO what about errors, cause?
   } else {
     const ErrorCtor = /** @type {ErrorConstructor} */ (errCtor);
     err = ErrorCtor(messageString, opts);
-    if (errors !== undefined) {
-      // Since we need to tolerate `errors` on an AggregateError, may as
-      // well tolerate it on all errors.
-      defineProperty(err, 'errors', {
-        value: errors,
+  }
+  // Each native error constructor installs only some of the extension
+  // properties: `cause` from its options, `errors` on an AggregateError,
+  // `error` and `suppressed` on a SuppressedError. Since we need to tolerate
+  // each of these on the errors that carry them natively, we may as well
+  // tolerate them on all errors, so that an error whose constructor is
+  // unknown or absent on this platform (for example, a SuppressedError
+  // unmarshalled where there is no SuppressedError) keeps them. Each is added
+  // as the native constructors add theirs: an own, non-enumerable,
+  // writable, configurable data property.
+  /** @type {Array<[string, unknown]>} */
+  const extensions = [
+    ['cause', cause],
+    ['errors', errors],
+    ['error', error],
+    ['suppressed', suppressed],
+  ];
+  for (const [name, value] of extensions) {
+    // `cause` keeps the truthiness test of `opts` above.
+    const present = name === 'cause' ? !!value : value !== undefined;
+    if (present && !hasOwn(err, name)) {
+      defineProperty(err, name, {
+        value,
         writable: true,
         enumerable: false,
         configurable: true,
       });
     }
-    // TODO similarly tolerate error,suppressed ?
   }
   if (code !== undefined) {
     defineProperty(err, 'code', {
