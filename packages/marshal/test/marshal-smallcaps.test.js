@@ -275,7 +275,10 @@ const testIfSuppressedError =
 // so a SuppressedError decodes with both `undefined`, and must still be a
 // passable error.
 testIfSuppressedError('SuppressedError round trips to a passable error', t => {
-  for (const serializeBodyFormat of ['capdata', 'smallcaps']) {
+  for (const serializeBodyFormat of /** @type {const} */ ([
+    'capdata',
+    'smallcaps',
+  ])) {
     const { toCapData, fromCapData } = makeMarshal(undefined, undefined, {
       serializeBodyFormat,
       errorTagging: 'off',
