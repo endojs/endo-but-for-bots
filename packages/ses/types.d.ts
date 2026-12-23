@@ -247,8 +247,8 @@ export interface AssertMakeErrorOptions {
 
   /**
    * Normally only used when the ErrorConstuctor is `SuppressedError`, to
-   * represent the error exiting a disposal context where an error also happens
-   * during disposing. But `makeError` allows it on any error.
+   * represent the error thrown while disposing, which suppressed an earlier
+   * error. But `makeError` allows it on any error.
    * This is represented by a public `error` data property on the error,
    * not a hidden annotation.
    */
@@ -256,8 +256,9 @@ export interface AssertMakeErrorOptions {
 
   /**
    * Normally only used when the ErrorConstuctor is `SuppressedError`, to
-   * represent an error happens during a disposing that is itself caused
-   * by an error. But `makeError` allows it on any error.
+   * represent the earlier error, thrown from the disposal context's body or
+   * an earlier disposer, that the `error` suppressed.
+   * But `makeError` allows it on any error.
    * This is represented by a public `suppressed` data property on the error,
    * not a hidden annotation.
    */
