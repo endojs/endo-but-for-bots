@@ -124,3 +124,35 @@ test('qp for quote passable as a quasi-quoted Justin expression', t => {
   // For the original motivating example, which is also much more realistic,
   // See qp-on-pattern.test.js in @endo/patterns
 });
+
+test('decodeToJustin refuses error extensions it cannot express', t => {
+  const errEnc = { '@qclass': 'error', message: 'msg', name: 'URIError' };
+  const dec = extra =>
+    decodeToJustin({
+      '@qclass': 'error',
+      message: 'msg',
+      name: 'Error',
+      ...extra,
+    });
+  t.is(dec({}), 'Error("msg")');
+  t.throws(() => dec({ name: 'AggregateError' }), {
+    message: 'AggregateError not yet implemented in marshal-justin',
+  });
+  // Where the platform lacks SuppressedError, the name is refused earlier,
+  // as the name of no error constructor.
+  t.throws(() => dec({ name: 'SuppressedError' }), {
+    message:
+      typeof SuppressedError === 'undefined'
+        ? 'Must be the name of an Error constructor "SuppressedError"'
+        : 'SuppressedError not yet implemented in marshal-justin',
+  });
+  t.throws(() => dec({ errors: [errEnc] }), {
+    message: 'error errors not yet implemented in marshal-justin',
+  });
+  t.throws(() => dec({ error: errEnc }), {
+    message: 'error error not yet implemented in marshal-justin',
+  });
+  t.throws(() => dec({ suppressed: errEnc }), {
+    message: 'error suppressed not yet implemented in marshal-justin',
+  });
+});
