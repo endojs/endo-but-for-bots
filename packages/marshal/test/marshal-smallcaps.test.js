@@ -231,7 +231,41 @@ testIfAggregateError('smallcaps unserialize recognized error extensions', t => {
   t.is(getPrototypeOf(refErr.errors[0]), URIError.prototype);
 });
 
-// TODO SuppressedError
+// On platforms prior to SuppressedError, a SuppressedError decodes as a
+// plain Error that still carries its `error` and `suppressed`.
+const decodedSuppressedErrorCtor =
+  typeof SuppressedError !== 'undefined' ? SuppressedError : Error;
+
+test('smallcaps unserialize recognized SuppressedError extensions', t => {
+  const { unserialize } = makeTestMarshal();
+  const uns = body => unserialize({ body, slots: [] });
+
+  const errEnc = '{"#error":"msg","name":"URIError"}';
+
+  const supErr = uns(
+    `#{"#error":"msg","name":"SuppressedError","extraProp":"foo","error":${errEnc},"suppressed":${errEnc}}`,
+  );
+  t.is(getPrototypeOf(supErr), decodedSuppressedErrorCtor.prototype); // direct instance of
+  t.false('extraProp' in supErr);
+  t.is(getPrototypeOf(supErr.error), URIError.prototype);
+  t.is(getPrototypeOf(supErr.suppressed), URIError.prototype);
+
+  const refErr = uns(
+    `#{"#error":"msg","name":"ReferenceError","extraProp":"foo","error":${errEnc},"suppressed":${errEnc}}`,
+  );
+  t.is(getPrototypeOf(refErr), ReferenceError.prototype); // direct instance of
+  t.false('extraProp' in refErr);
+  t.is(getPrototypeOf(refErr.error), URIError.prototype);
+  t.is(getPrototypeOf(refErr.suppressed), URIError.prototype);
+
+  const unkErr = uns(
+    `#{"#error":"msg","name":"UnknownError","extraProp":"foo","error":"bar","suppressed":"baz"}`,
+  );
+  t.is(getPrototypeOf(unkErr), Error.prototype); // direct instance of
+  t.false('extraProp' in unkErr);
+  t.false('error' in unkErr);
+  t.false('suppressed' in unkErr);
+});
 
 test('smallcaps mal-formed @qclass', t => {
   const { unserialize } = makeTestMarshal();

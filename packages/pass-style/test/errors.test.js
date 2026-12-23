@@ -14,7 +14,7 @@ import {
 import { Far } from '../src/make-far.js';
 import { makeTagged } from '../src/makeTagged.js';
 
-const { defineProperty } = Object;
+const { defineProperty, getPrototypeOf } = Object;
 
 test('style of extended errors', t => {
   const e1 = Error('e1');
@@ -43,6 +43,27 @@ test('style of extended errors', t => {
     const a4 = harden(SuppressedError(e2, u3, 'a4'));
     t.is(passStyleOf(a4), 'error');
   }
+});
+
+test('toPassableError keeps SuppressedError error and suppressed', t => {
+  const e1 = Error('e1');
+  const u2 = URIError('u2');
+  const s3 =
+    typeof SuppressedError !== 'undefined'
+      ? SuppressedError(e1, u2, 's3')
+      : makeError('s3', undefined, {
+          error: e1,
+          suppressed: u2,
+          sanitize: false,
+        });
+  defineProperty(s3, 'foo', { value: Far('Foo', {}) });
+  const s4 = toPassableError(s3);
+  t.not(s4, s3);
+  t.true(isPassable(s4));
+  t.is(getPrototypeOf(s4), getPrototypeOf(s3));
+  t.false('foo' in s4);
+  t.is(s4.error, e1);
+  t.is(s4.suppressed, u2);
 });
 
 test('toPassableError, toThrowable', t => {
