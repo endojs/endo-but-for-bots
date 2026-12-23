@@ -66,6 +66,33 @@ test('toPassableError keeps SuppressedError error and suppressed', t => {
   t.is(s4.suppressed, u2);
 });
 
+// TODO: Remove after dropping support for pre-SuppressedError implementations.
+const testIfSuppressedError =
+  typeof SuppressedError !== 'undefined' ? test : test.skip;
+
+// A SuppressedError always has its own `error` and `suppressed`, which may
+// hold any thrown value, `undefined` included.
+testIfSuppressedError('SuppressedError with undefined error, suppressed', t => {
+  const s1 = harden(SuppressedError(undefined, undefined, 's1'));
+  t.is(passStyleOf(s1), 'error');
+  const s2 = harden(SuppressedError(Error('e2'), undefined, 's2'));
+  t.is(passStyleOf(s2), 'error');
+});
+
+testIfSuppressedError(
+  'toPassableError coerces SuppressedError non-errors',
+  t => {
+    const s3 = SuppressedError('not an error', 4, 's3');
+    t.false(isPassable(s3));
+    const s4 = toPassableError(s3);
+    t.true(isPassable(s4));
+    t.is(getPrototypeOf(s4), SuppressedError.prototype);
+    t.is(s4.message, 's3');
+    t.is(s4.error, undefined);
+    t.is(s4.suppressed, undefined);
+  },
+);
+
 test('toPassableError, toThrowable', t => {
   const e = makeError('test error', undefined, {
     sanitize: false,

@@ -267,6 +267,31 @@ test('smallcaps unserialize recognized SuppressedError extensions', t => {
   t.false('suppressed' in unkErr);
 });
 
+// TODO: Remove after dropping support for pre-SuppressedError implementations.
+const testIfSuppressedError =
+  typeof SuppressedError !== 'undefined' ? test : test.skip;
+
+// The encoder does not yet send `error` and `suppressed` (see marshal.js),
+// so a SuppressedError decodes with both `undefined`, and must still be a
+// passable error.
+testIfSuppressedError('SuppressedError round trips to a passable error', t => {
+  for (const serializeBodyFormat of ['capdata', 'smallcaps']) {
+    const { toCapData, fromCapData } = makeMarshal(undefined, undefined, {
+      serializeBodyFormat,
+      errorTagging: 'off',
+    });
+    const original = harden(SuppressedError(Error('e'), URIError('s'), 'msg'));
+    const decoded = fromCapData(toCapData(original));
+    t.is(
+      getPrototypeOf(decoded),
+      SuppressedError.prototype,
+      serializeBodyFormat,
+    );
+    t.is(decoded.message, 'msg');
+    t.is(passStyleOf(decoded), 'error', serializeBodyFormat);
+  }
+});
+
 test('smallcaps mal-formed @qclass', t => {
   const { unserialize } = makeTestMarshal();
   const uns = body => unserialize({ body, slots: [] });
