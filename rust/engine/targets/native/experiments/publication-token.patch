@@ -1,0 +1,17 @@
+--- a/rust/thixotrope-ironhorse-worker/src/main.rs
++++ b/rust/thixotrope-ironhorse-worker/src/main.rs
+@@ -574,7 +574,13 @@
+                 .map_err(|e| format!("boot {boot}: {e}"))?;
+         }
+     }
+-    let mut next_token = reserve_token(session.token())?;
++    // Disposable single-heap controls only. Use an identical reservation for
++    // the first publication in two independent unpublished test histories.
++    let mut next_token = if fresh && limits.heap_mode == Mode::Create {
++        CommitToken([0xa5; 16])
++    } else {
++        reserve_token(session.token())?
++    };
+     if fresh {
+         // req: IH-POLICY-BOOT-1
+         match decide(limits.heap_mode, Event::Boot, &next_token.to_hex()) {

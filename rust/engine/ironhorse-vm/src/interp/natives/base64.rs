@@ -403,7 +403,8 @@ impl Interp {
                 if written > 0 {
                     let data = self.array_buffers[&ta.buffer].data;
                     let start = ta.offset as usize;
-                    self.chunks.slice_mut(data, start + written)[start..start + written]
+                    self.chunks
+                        .payload_range_mut(data, start..start + written)
                         .copy_from_slice(&decoded.bytes);
                 }
                 if decoded.error {

@@ -211,9 +211,35 @@ normal heap GC and snapshot/journal cleanup rather than a special inventory GC r
 `inventory.subscriptionCounts()` reports the durable and ephemeral subscriptions for
 experiments; it is not a measure of physical heap reclamation.
 
-`status` reports worker state and cumulative process-local counts and milliseconds
-for delivery (including its commit cranks), snapshot creation, and engine startup/wake.
-These are coarse measurements, not a latency benchmark or isolated fsync timings.
+`status` reports cumulative daemon-wide engine timings and a separate
+`workers[].timings` record for each full worker ID.
+Reading status leaves sleeping workers asleep.
+The `workers[].pending` flag covers queued and running transport operations,
+a scheduled crash retry and a detached worker waiting for termination.
+The filesystem store also marks a journal awaiting repair as pending.
+Status shows the last acknowledged absolute journal end without triggering repair.
+For example, `awake` can be false while a detached worker is still terminating.
+Check both endpoints before treating unchanged counts as a quiet interval.
+The [Linux sampler](../../rust/engine/targets/native/device-writes.md#passive-comparison-on-the-target-service)
+pairs these observations with separate service and volume write counters.
+For each phase, subtract the earlier `count` and `milliseconds` from a later sample
+of the same worker during the same daemon run.
+Each attempt contributes when it finishes, including a failed attempt.
+A retry contributes separately.
+Worker timings survive sleep and wake and reset when the transport is replaced.
+
+- `coldStart` and `restore` measure engine startup without and with a saved heap.
+- `init` measures initialization, `replay` measures journal deliveries during wake,
+  and `live` measures direct deliveries to a running worker.
+  A new message that wakes a worker can appear in `replay`.
+- `checkpoint` measures a worker snapshot while staying awake.
+  `sleep` includes any `sleepSnapshot`, publication and worker termination.
+  A clean incremental sleep can skip the snapshot entirely.
+
+These [timings](../../rust/engine/spec/registries/worker-device-write-vectors.md#per-worker-timings)
+exclude time waiting in the transport queue.
+They measure elapsed time, so concurrent workers' durations can overlap.
+
 The idle sleep delay is 30 seconds; `stop`, SIGINT, and SIGTERM put workers to sleep before exit.
 A worker that never idles snapshots anyway once 256 deliveries have accrued since its last
 snapshot (`snapshotEveryDeliveries`), so its journal, and the replay a restart needs, stay
@@ -660,8 +686,8 @@ bundles, then runs the original fourteen serial AVA scenarios:
 13. Metered failure quarantine with a healthy sibling.
 14. Corrupt-image refusal and incarnation cleanup.
 
-Nine additional reliability scenarios in `test/ironhorse/reliability.js` cover
-four actual daemon SIGKILL boundaries, competing supervisors, runtime identity,
+The reliability scenarios in `test/ironhorse/reliability.js` cover
+daemon SIGKILL boundaries, competing supervisors, runtime identity,
 inspection of quarantined workers, custom heap-path refusal, and ownership-helper
 loss during worker startup.
 `ava.ironhorse.config.mjs` selects the complete native lane and runs its files serially.
@@ -670,10 +696,11 @@ supervisor lifecycle, capability mail, HTTP, and alarms, including separate HTTP
 It requires the real binary and bundles: missing artifacts fail the lane instead
 of skipping tests.
 Each scenario owns an independent directory and tears down its daemon and workers.
-Fault injection targets the counter delivery before execution and after its heap commit.
+Fault injection targets the counter delivery before execution and after guest completion.
 The original daemon crash helper drains queued transport work before stopping workers.
 The subprocess suite instead stops the daemon synchronously after journal append,
-heap commit, output acceptance, or snapshot metadata publication, then SIGKILLs it.
+guest completion, output acceptance, checkpoint intent, SQLite commit or metadata publication.
+It sends SIGKILL at each boundary and can interrupt recovery itself.
 These tests verify exactly one counter increment after a fresh process restores the store.
 They do not simulate hardware power loss or storage devices that ignore fsync.
 `THIXOTROPE_IRONHORSE_WORKER` can select a different binary.
@@ -688,18 +715,39 @@ are validated on restoration.
 The engine owns snapshot-format and store-schema versions; see
 [`versions.rs`](../../rust/engine/ironhorse-snapshot/src/versions.rs) for their compatibility roles.
 
-Snapshot references identify immutable, content-addressed SQLite files. A
-running incarnation uses a private writable copy, which the worker commits when
-it closes rather than after every crank, since nothing recovers from that copy.
-Sleep closes the worker, which folds the WAL, then saves and syncs an image and
-pairs its reference with the transport's journal cut and outbound sequence
-base. Recovery copies **that exact image**
-and replays the journal suffix; it never adopts an abandoned incarnation's
-newer database. Hub input watermarks and a durable outbox commit together before forwarding.
-Destination journals record stable outbox sequence numbers with each frame, so
-resending a frame after a daemon crash cannot duplicate a guest delivery. This MVP pays
-for a whole database copy on sleep/wake, while ordinary cranks write dirty
-state incrementally. Daemon journal/metadata writes are also synced.
+The current worker uses [incremental SQLite checkpoints](designs/ironhorse-incremental-checkpoints.md).
+A snapshot reference names a stable database.
+Its token identifies the committed state in that database.
+The first explicit checkpoint persists the supervised bootstrap and moves the closed
+database into place.
+Only a worker continuing after that checkpoint reopens it immediately.
+A worker going to sleep leaves it closed.
+After recovery, sleeping again without new work preserves the existing checkpoint.
+Later checkpoints write dirty rows in place while the worker stays alive.
+Wake opens the database directly and lets SQLite recover its WAL.
+A complete commit can survive in the kernel cache if the writer dies before syncing it.
+The worker syncs any nonempty surviving WAL and its directory before reporting the token.
+A failed recovery sync leaves the intent and journal available for another attempt.
+Keep the directory and WAL together when recovering a crashed worker.
+Supervised restore reads heap pages and buffer extents on demand.
+A storage read error during delivery ends that incarnation and preserves the journal
+for retry once the store is readable again.
+
+The [recovery requirements](../../rust/engine/spec/nodes/worker-checkpoint-recovery.md)
+connect the transport, Rust worker and store to their [integration tests](../../rust/engine/spec/README.md#trace-the-crash-recovery-path).
+Before each in-place checkpoint the transport saves the proposed token, journal cut,
+outbound sequence base and hub delivery watermark alongside the last published record.
+If the worker dies before answering, its committed token selects the correct record.
+Only after publication can the transport trim that journal prefix.
+The hub commits its input watermark with the corresponding effects before forwarding.
+A replayed frame has its original sequence number, so the hub can suppress duplicates.
+
+The runtime manifest pins the executable, bootstrap and host protocol.
+Existing deployments using the original pinned worker keep their immutable image protocol.
+A rebuilt worker requires a fresh state directory or an explicit migration.
+The new path assumes functioning durable storage and no longer computes a digest of every
+heap byte on wake.
+A commit token identifies a generation and cannot detect arbitrary file corruption.
 
 The guest crank budget defaults to 10 million computrons; trusted peer
 initialization has a separate one-billion-computron allowance, and the process
@@ -910,7 +958,7 @@ Durability is snapshot-keyed frame retention:
   snapshot plus its index), and the hub's inbound watermark, which
   commits atomically with the frame's effects, drops the duplicates
   determinism regenerates: exactly once, never lost, never twice;
-- sleep = drain, snapshot, record `{ ref, cut }`, truncate the
+- sleep = drain, snapshot, record the reference, cut and any commit token, truncate the
   subsumed journal prefix, terminate. The OCapN session — and every
   live remote reference through it — stays live; the next inbound
   frame wakes the worker.

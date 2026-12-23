@@ -1,0 +1,1197 @@
+{
+  "suite": "publication",
+  "machine": "virt / virtio-blk-pci / cache=writeback / guest flushes enabled",
+  "host": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "qemu": "QEMU emulator version 11.1.2",
+  "accel": "hvf",
+  "sha256": {
+    "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
+    "system": "4ae54f299bf58fdbc8b7c2991c1fe1ae795fc5ccff359e5d0216d90a5f4ae7e5",
+    "worker": "a31dfb74d772d99d667eb3af1082739fb052fde46ec768a6a49b18994cf84775",
+    "controller": "b7546b02ff58ed72ddd34738106e56c3036c922aa0e65fe74de74008709185ca",
+    "init": "8c12b800c06ed142377890654f57538df26bb8085f42c05c5c80eabcd074a221",
+    "oracle": "06dfe1b76be8d5dbfeb2f3a94e6409fd0897308d8f773bbd922b6ab8a8dd73cd",
+    "daemon_fixture": "dc1b92a12555ed260127075ff16d8cc3b92fb5a3a2a5e6cb3a6c080618360d99",
+    "driver": "c6db6a52601e7e82e9cef2e53b275fc5deb1a10bf8dc2c91dd3d517fafff5d52",
+    "probe": "19ad566f65a85b29b3d398c983ed12bb44e001296435b8542f83fc61e9045099",
+    "candidate": "47573729a4fd8a6ae86dd32a245a7bb2dd67581476aafc59376af289372ff0bd",
+    "stages": "c85639851654455b1b0eb6644c4d0018c5c8fd78b444b3d3472609f55341e42a",
+    "boot": "56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82",
+    "peer": "8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd"
+  },
+  "boots": [
+    {
+      "action": "first-seed",
+      "termination": "unmounted"
+    },
+    {
+      "action": "first-delete-before-sync",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "first-delete-after-sync",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "first-wal-before-sync",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "first-wal-after-sync",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    }
+  ],
+  "checks": {
+    "first-delete-before-sync": {
+      "phase": "first-delete-before-sync",
+      "checkpoint": {
+        "token": "c1c4eb8a611262e0c983fe163e65d6fa",
+        "ref": "84035419867b01e11f6894b2f3114f6c6b95adf508861b74284c75ec40f0f2de",
+        "cut": 8,
+        "outbound_base": 10,
+        "hub_delivery": 8
+      },
+      "checkpoint_request": {
+        "heap": "/state/daemon/heaps/incarnations/vat-owner-d5641362-lZ9kZQ/heap.sqlite",
+        "token": "fd14ffed49128df2fba6bfb6bbf5b256",
+        "close": true
+      },
+      "hub_watermark": 8,
+      "unpruned_journal_sha256": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+      "increment_index": 4,
+      "recovery_start": {
+        "ref": null,
+        "token": "5edae9bcfef57046ab23596a04385aff"
+      },
+      "restart_start": {
+        "ref": "84035419867b01e11f6894b2f3114f6c6b95adf508861b74284c75ec40f0f2de",
+        "token": "c1c4eb8a611262e0c983fe163e65d6fa"
+      },
+      "recovered_counts": [
+        1,
+        1
+      ],
+      "replayed_inputs": [
+        6,
+        0
+      ],
+      "sqlite_trace": [
+        {
+          "role": "main",
+          "armed": true,
+          "rc": 0,
+          "op": "write",
+          "stage": "before-delete",
+          "offset": 0,
+          "length": 4096,
+          "writeVersion": 1,
+          "readVersion": 1
+        },
+        {
+          "role": "main",
+          "armed": true,
+          "rc": 0,
+          "op": "cut",
+          "boundary": "first-delete-before-sync",
+          "stage": "before-delete",
+          "pid": 122,
+          "syncFlags": 2
+        }
+      ]
+    },
+    "first-delete-after-sync": {
+      "phase": "first-delete-after-sync",
+      "checkpoint": {
+        "token": "3d8073985b749af6021ec69a2f90a72e",
+        "ref": "852fee1cf7458db55f85c0a7dd7a8359f3df8884ee5f575c365a17eaf5b16e51",
+        "cut": 8,
+        "outbound_base": 10,
+        "hub_delivery": 8
+      },
+      "checkpoint_request": {
+        "heap": "/state/daemon/heaps/incarnations/vat-owner-d5641362-In0wG5/heap.sqlite",
+        "token": "248d412576a5de931e8e7a0eccd508e9",
+        "close": true
+      },
+      "hub_watermark": 8,
+      "unpruned_journal_sha256": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+      "increment_index": 4,
+      "recovery_start": {
+        "ref": null,
+        "token": "7fa1a2a2a971ee4a9a0deb564e079c0c"
+      },
+      "restart_start": {
+        "ref": "852fee1cf7458db55f85c0a7dd7a8359f3df8884ee5f575c365a17eaf5b16e51",
+        "token": "3d8073985b749af6021ec69a2f90a72e"
+      },
+      "recovered_counts": [
+        1,
+        1
+      ],
+      "replayed_inputs": [
+        6,
+        0
+      ],
+      "sqlite_trace": [
+        {
+          "role": "main",
+          "armed": true,
+          "rc": 0,
+          "op": "write",
+          "stage": "before-delete",
+          "offset": 0,
+          "length": 4096,
+          "writeVersion": 1,
+          "readVersion": 1
+        },
+        {
+          "role": "main",
+          "armed": true,
+          "rc": 0,
+          "op": "sync",
+          "stage": "before-delete",
+          "syncFlags": 2
+        },
+        {
+          "role": "main",
+          "armed": true,
+          "rc": 0,
+          "op": "cut",
+          "boundary": "first-delete-after-sync",
+          "stage": "before-delete",
+          "pid": 122,
+          "syncFlags": 2
+        }
+      ]
+    },
+    "first-wal-before-sync": {
+      "phase": "first-wal-before-sync",
+      "checkpoint": {
+        "token": "a619cc1e5f60c1bff2f6e9f68c694685",
+        "ref": "9a99800693b2226d929d60ed265757250a9b216462526a09b8763af55ee53f0d",
+        "cut": 8,
+        "outbound_base": 10,
+        "hub_delivery": 8
+      },
+      "checkpoint_request": {
+        "heap": "/state/daemon/heaps/incarnations/vat-owner-d5641362-83lDgq/heap.sqlite",
+        "token": "465f142bfdf2422cdb571597dff8530d",
+        "close": true
+      },
+      "hub_watermark": 8,
+      "unpruned_journal_sha256": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+      "increment_index": 4,
+      "recovery_start": {
+        "ref": null,
+        "token": "c00fa2c1b3ce8a8ccddfde1c881713c9"
+      },
+      "restart_start": {
+        "ref": "9a99800693b2226d929d60ed265757250a9b216462526a09b8763af55ee53f0d",
+        "token": "a619cc1e5f60c1bff2f6e9f68c694685"
+      },
+      "recovered_counts": [
+        1,
+        1
+      ],
+      "replayed_inputs": [
+        6,
+        0
+      ],
+      "sqlite_trace": [
+        {
+          "role": "main",
+          "armed": true,
+          "rc": 0,
+          "op": "write",
+          "stage": "before-wal",
+          "offset": 0,
+          "length": 4096,
+          "writeVersion": 2,
+          "readVersion": 2
+        },
+        {
+          "role": "main",
+          "armed": true,
+          "rc": 0,
+          "op": "cut",
+          "boundary": "first-wal-before-sync",
+          "stage": "before-wal",
+          "pid": 121,
+          "syncFlags": 2
+        }
+      ]
+    },
+    "first-wal-after-sync": {
+      "phase": "first-wal-after-sync",
+      "checkpoint": {
+        "token": "922fe9201fb8bb4dd130f2e8073fec34",
+        "ref": "bda17f54b5301be326699edfe369f79fc9ab389405ce43f47adbdfd0dd0611a2",
+        "cut": 8,
+        "outbound_base": 10,
+        "hub_delivery": 8
+      },
+      "checkpoint_request": {
+        "heap": "/state/daemon/heaps/incarnations/vat-owner-d5641362-Xydzot/heap.sqlite",
+        "token": "5d32adee011c4fe19dd0e6073551c630",
+        "close": true
+      },
+      "hub_watermark": 8,
+      "unpruned_journal_sha256": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+      "increment_index": 4,
+      "recovery_start": {
+        "ref": null,
+        "token": "2e0f9b00a19c68e402f2b877f9c23bc6"
+      },
+      "restart_start": {
+        "ref": "bda17f54b5301be326699edfe369f79fc9ab389405ce43f47adbdfd0dd0611a2",
+        "token": "922fe9201fb8bb4dd130f2e8073fec34"
+      },
+      "recovered_counts": [
+        1,
+        1
+      ],
+      "replayed_inputs": [
+        6,
+        0
+      ],
+      "sqlite_trace": [
+        {
+          "role": "main",
+          "armed": true,
+          "rc": 0,
+          "op": "write",
+          "stage": "before-wal",
+          "offset": 0,
+          "length": 4096,
+          "writeVersion": 2,
+          "readVersion": 2
+        },
+        {
+          "role": "main",
+          "armed": true,
+          "rc": 0,
+          "op": "sync",
+          "stage": "before-wal",
+          "syncFlags": 2
+        },
+        {
+          "role": "main",
+          "armed": true,
+          "rc": 0,
+          "op": "cut",
+          "boundary": "first-wal-after-sync",
+          "stage": "before-wal",
+          "pid": 122,
+          "syncFlags": 2
+        }
+      ]
+    }
+  },
+  "stack": "7.0.14-linuxkit v22.23.4 /dev/vda /state ext4 rw,relatime,data=ordered 0 0 write back",
+  "observations": {
+    "first-delete-before-sync": {
+      "seed": {
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "6",
+          "journal": "93a9c4e44f456301e71f8786540c97c9ee417ad21a624133743870cae5eea1e1",
+          "journalBase": 0,
+          "journalEnd": 4,
+          "increments": [],
+          "heapRefs": [],
+          "count": "0",
+          "ownerStart": {
+            "ref": null,
+            "token": "0fedb7fcc4a8bacb1bd545fa31c71c25"
+          }
+        }
+      },
+      "interrupted": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "6",
+          "journal": "93a9c4e44f456301e71f8786540c97c9ee417ad21a624133743870cae5eea1e1",
+          "journalBase": 0,
+          "journalEnd": 4,
+          "increments": [],
+          "heapRefs": []
+        },
+        "cut": {
+          "event": "cut",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "8",
+          "journal": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+          "journalBase": 0,
+          "journalEnd": 6,
+          "increments": [
+            4
+          ],
+          "heapRefs": [],
+          "phase": "first-delete-before-sync",
+          "checkpointRequest": {
+            "heap": "/state/daemon/heaps/incarnations/vat-owner-d5641362-lZ9kZQ/heap.sqlite",
+            "token": "fd14ffed49128df2fba6bfb6bbf5b256",
+            "close": true
+          },
+          "sqliteTrace": [
+            {
+              "role": "main",
+              "armed": true,
+              "rc": 0,
+              "op": "write",
+              "stage": "before-delete",
+              "offset": 0,
+              "length": 4096,
+              "writeVersion": 1,
+              "readVersion": 1
+            },
+            {
+              "role": "main",
+              "armed": true,
+              "rc": 0,
+              "op": "cut",
+              "boundary": "first-delete-before-sync",
+              "stage": "before-delete",
+              "pid": 122,
+              "syncFlags": 2
+            }
+          ]
+        }
+      },
+      "recovered": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "8",
+          "journal": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+          "journalBase": 0,
+          "journalEnd": 6,
+          "increments": [
+            4
+          ],
+          "heapRefs": []
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "8",
+          "journal": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+          "journalBase": 0,
+          "journalEnd": 6,
+          "increments": [
+            4
+          ],
+          "heapRefs": [],
+          "ownerStart": {
+            "ref": null,
+            "token": "5edae9bcfef57046ab23596a04385aff"
+          },
+          "replayedInputs": 6
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "84035419867b01e11f6894b2f3114f6c6b95adf508861b74284c75ec40f0f2de",
+              "cut": 8,
+              "token": "c1c4eb8a611262e0c983fe163e65d6fa"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "4aeb724bd5fcc5444b86b405aa4f53a7c0269ca66e54794e6adb9a00a433d90b",
+            "84035419867b01e11f6894b2f3114f6c6b95adf508861b74284c75ec40f0f2de"
+          ],
+          "count": "1",
+          "ownerStart": {
+            "ref": null,
+            "token": "5edae9bcfef57046ab23596a04385aff"
+          }
+        }
+      },
+      "repeated": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "84035419867b01e11f6894b2f3114f6c6b95adf508861b74284c75ec40f0f2de",
+              "cut": 8,
+              "token": "c1c4eb8a611262e0c983fe163e65d6fa"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "4aeb724bd5fcc5444b86b405aa4f53a7c0269ca66e54794e6adb9a00a433d90b",
+            "84035419867b01e11f6894b2f3114f6c6b95adf508861b74284c75ec40f0f2de"
+          ]
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "84035419867b01e11f6894b2f3114f6c6b95adf508861b74284c75ec40f0f2de",
+              "cut": 8,
+              "token": "c1c4eb8a611262e0c983fe163e65d6fa"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "4aeb724bd5fcc5444b86b405aa4f53a7c0269ca66e54794e6adb9a00a433d90b",
+            "84035419867b01e11f6894b2f3114f6c6b95adf508861b74284c75ec40f0f2de"
+          ],
+          "replayedInputs": 0
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "84035419867b01e11f6894b2f3114f6c6b95adf508861b74284c75ec40f0f2de",
+              "cut": 10,
+              "token": "138e430c6a9cf5bf54f8528a301bff4a"
+            },
+            "outboundBase": 12,
+            "hubDelivery": "10"
+          },
+          "watermark": "12",
+          "journal": "c56e52be2b0382b3312deb0246cd371f20c9502cf1f6ab82f4fff56369601b56",
+          "journalBase": 10,
+          "journalEnd": 10,
+          "increments": [],
+          "heapRefs": [
+            "4aeb724bd5fcc5444b86b405aa4f53a7c0269ca66e54794e6adb9a00a433d90b",
+            "84035419867b01e11f6894b2f3114f6c6b95adf508861b74284c75ec40f0f2de"
+          ],
+          "count": "1",
+          "ownerStart": {
+            "ref": "84035419867b01e11f6894b2f3114f6c6b95adf508861b74284c75ec40f0f2de",
+            "token": "c1c4eb8a611262e0c983fe163e65d6fa"
+          }
+        }
+      }
+    },
+    "first-delete-after-sync": {
+      "seed": {
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "6",
+          "journal": "93a9c4e44f456301e71f8786540c97c9ee417ad21a624133743870cae5eea1e1",
+          "journalBase": 0,
+          "journalEnd": 4,
+          "increments": [],
+          "heapRefs": [],
+          "count": "0",
+          "ownerStart": {
+            "ref": null,
+            "token": "0fedb7fcc4a8bacb1bd545fa31c71c25"
+          }
+        }
+      },
+      "interrupted": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "6",
+          "journal": "93a9c4e44f456301e71f8786540c97c9ee417ad21a624133743870cae5eea1e1",
+          "journalBase": 0,
+          "journalEnd": 4,
+          "increments": [],
+          "heapRefs": []
+        },
+        "cut": {
+          "event": "cut",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "8",
+          "journal": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+          "journalBase": 0,
+          "journalEnd": 6,
+          "increments": [
+            4
+          ],
+          "heapRefs": [],
+          "phase": "first-delete-after-sync",
+          "checkpointRequest": {
+            "heap": "/state/daemon/heaps/incarnations/vat-owner-d5641362-In0wG5/heap.sqlite",
+            "token": "248d412576a5de931e8e7a0eccd508e9",
+            "close": true
+          },
+          "sqliteTrace": [
+            {
+              "role": "main",
+              "armed": true,
+              "rc": 0,
+              "op": "write",
+              "stage": "before-delete",
+              "offset": 0,
+              "length": 4096,
+              "writeVersion": 1,
+              "readVersion": 1
+            },
+            {
+              "role": "main",
+              "armed": true,
+              "rc": 0,
+              "op": "sync",
+              "stage": "before-delete",
+              "syncFlags": 2
+            },
+            {
+              "role": "main",
+              "armed": true,
+              "rc": 0,
+              "op": "cut",
+              "boundary": "first-delete-after-sync",
+              "stage": "before-delete",
+              "pid": 122,
+              "syncFlags": 2
+            }
+          ]
+        }
+      },
+      "recovered": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "8",
+          "journal": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+          "journalBase": 0,
+          "journalEnd": 6,
+          "increments": [
+            4
+          ],
+          "heapRefs": []
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "8",
+          "journal": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+          "journalBase": 0,
+          "journalEnd": 6,
+          "increments": [
+            4
+          ],
+          "heapRefs": [],
+          "ownerStart": {
+            "ref": null,
+            "token": "7fa1a2a2a971ee4a9a0deb564e079c0c"
+          },
+          "replayedInputs": 6
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "852fee1cf7458db55f85c0a7dd7a8359f3df8884ee5f575c365a17eaf5b16e51",
+              "cut": 8,
+              "token": "3d8073985b749af6021ec69a2f90a72e"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "852fee1cf7458db55f85c0a7dd7a8359f3df8884ee5f575c365a17eaf5b16e51",
+            "be5f58b383b4c04202a2a9a05cef18cbaa78ef21ead2626426807b38200f3da8"
+          ],
+          "count": "1",
+          "ownerStart": {
+            "ref": null,
+            "token": "7fa1a2a2a971ee4a9a0deb564e079c0c"
+          }
+        }
+      },
+      "repeated": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "852fee1cf7458db55f85c0a7dd7a8359f3df8884ee5f575c365a17eaf5b16e51",
+              "cut": 8,
+              "token": "3d8073985b749af6021ec69a2f90a72e"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "852fee1cf7458db55f85c0a7dd7a8359f3df8884ee5f575c365a17eaf5b16e51",
+            "be5f58b383b4c04202a2a9a05cef18cbaa78ef21ead2626426807b38200f3da8"
+          ]
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "852fee1cf7458db55f85c0a7dd7a8359f3df8884ee5f575c365a17eaf5b16e51",
+              "cut": 8,
+              "token": "3d8073985b749af6021ec69a2f90a72e"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "852fee1cf7458db55f85c0a7dd7a8359f3df8884ee5f575c365a17eaf5b16e51",
+            "be5f58b383b4c04202a2a9a05cef18cbaa78ef21ead2626426807b38200f3da8"
+          ],
+          "replayedInputs": 0
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "852fee1cf7458db55f85c0a7dd7a8359f3df8884ee5f575c365a17eaf5b16e51",
+              "cut": 10,
+              "token": "465045f2a6ac0497a023b2eaeac919f7"
+            },
+            "outboundBase": 12,
+            "hubDelivery": "10"
+          },
+          "watermark": "12",
+          "journal": "c56e52be2b0382b3312deb0246cd371f20c9502cf1f6ab82f4fff56369601b56",
+          "journalBase": 10,
+          "journalEnd": 10,
+          "increments": [],
+          "heapRefs": [
+            "852fee1cf7458db55f85c0a7dd7a8359f3df8884ee5f575c365a17eaf5b16e51",
+            "be5f58b383b4c04202a2a9a05cef18cbaa78ef21ead2626426807b38200f3da8"
+          ],
+          "count": "1",
+          "ownerStart": {
+            "ref": "852fee1cf7458db55f85c0a7dd7a8359f3df8884ee5f575c365a17eaf5b16e51",
+            "token": "3d8073985b749af6021ec69a2f90a72e"
+          }
+        }
+      }
+    },
+    "first-wal-before-sync": {
+      "seed": {
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "6",
+          "journal": "93a9c4e44f456301e71f8786540c97c9ee417ad21a624133743870cae5eea1e1",
+          "journalBase": 0,
+          "journalEnd": 4,
+          "increments": [],
+          "heapRefs": [],
+          "count": "0",
+          "ownerStart": {
+            "ref": null,
+            "token": "0fedb7fcc4a8bacb1bd545fa31c71c25"
+          }
+        }
+      },
+      "interrupted": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "6",
+          "journal": "93a9c4e44f456301e71f8786540c97c9ee417ad21a624133743870cae5eea1e1",
+          "journalBase": 0,
+          "journalEnd": 4,
+          "increments": [],
+          "heapRefs": []
+        },
+        "cut": {
+          "event": "cut",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "8",
+          "journal": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+          "journalBase": 0,
+          "journalEnd": 6,
+          "increments": [
+            4
+          ],
+          "heapRefs": [],
+          "phase": "first-wal-before-sync",
+          "checkpointRequest": {
+            "heap": "/state/daemon/heaps/incarnations/vat-owner-d5641362-83lDgq/heap.sqlite",
+            "token": "465f142bfdf2422cdb571597dff8530d",
+            "close": true
+          },
+          "sqliteTrace": [
+            {
+              "role": "main",
+              "armed": true,
+              "rc": 0,
+              "op": "write",
+              "stage": "before-wal",
+              "offset": 0,
+              "length": 4096,
+              "writeVersion": 2,
+              "readVersion": 2
+            },
+            {
+              "role": "main",
+              "armed": true,
+              "rc": 0,
+              "op": "cut",
+              "boundary": "first-wal-before-sync",
+              "stage": "before-wal",
+              "pid": 121,
+              "syncFlags": 2
+            }
+          ]
+        }
+      },
+      "recovered": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "8",
+          "journal": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+          "journalBase": 0,
+          "journalEnd": 6,
+          "increments": [
+            4
+          ],
+          "heapRefs": []
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "8",
+          "journal": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+          "journalBase": 0,
+          "journalEnd": 6,
+          "increments": [
+            4
+          ],
+          "heapRefs": [],
+          "ownerStart": {
+            "ref": null,
+            "token": "c00fa2c1b3ce8a8ccddfde1c881713c9"
+          },
+          "replayedInputs": 6
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "9a99800693b2226d929d60ed265757250a9b216462526a09b8763af55ee53f0d",
+              "cut": 8,
+              "token": "a619cc1e5f60c1bff2f6e9f68c694685"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "9a99800693b2226d929d60ed265757250a9b216462526a09b8763af55ee53f0d",
+            "edf5117cb52f807e43b5dfa5ae1a9fdaacd92095f8584e1146668c0a7709f55e"
+          ],
+          "count": "1",
+          "ownerStart": {
+            "ref": null,
+            "token": "c00fa2c1b3ce8a8ccddfde1c881713c9"
+          }
+        }
+      },
+      "repeated": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "9a99800693b2226d929d60ed265757250a9b216462526a09b8763af55ee53f0d",
+              "cut": 8,
+              "token": "a619cc1e5f60c1bff2f6e9f68c694685"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "9a99800693b2226d929d60ed265757250a9b216462526a09b8763af55ee53f0d",
+            "edf5117cb52f807e43b5dfa5ae1a9fdaacd92095f8584e1146668c0a7709f55e"
+          ]
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "9a99800693b2226d929d60ed265757250a9b216462526a09b8763af55ee53f0d",
+              "cut": 8,
+              "token": "a619cc1e5f60c1bff2f6e9f68c694685"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "9a99800693b2226d929d60ed265757250a9b216462526a09b8763af55ee53f0d",
+            "edf5117cb52f807e43b5dfa5ae1a9fdaacd92095f8584e1146668c0a7709f55e"
+          ],
+          "replayedInputs": 0
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "9a99800693b2226d929d60ed265757250a9b216462526a09b8763af55ee53f0d",
+              "cut": 10,
+              "token": "31556e30b0dd502439c5915238ed0b16"
+            },
+            "outboundBase": 12,
+            "hubDelivery": "10"
+          },
+          "watermark": "12",
+          "journal": "c56e52be2b0382b3312deb0246cd371f20c9502cf1f6ab82f4fff56369601b56",
+          "journalBase": 10,
+          "journalEnd": 10,
+          "increments": [],
+          "heapRefs": [
+            "9a99800693b2226d929d60ed265757250a9b216462526a09b8763af55ee53f0d",
+            "edf5117cb52f807e43b5dfa5ae1a9fdaacd92095f8584e1146668c0a7709f55e"
+          ],
+          "count": "1",
+          "ownerStart": {
+            "ref": "9a99800693b2226d929d60ed265757250a9b216462526a09b8763af55ee53f0d",
+            "token": "a619cc1e5f60c1bff2f6e9f68c694685"
+          }
+        }
+      }
+    },
+    "first-wal-after-sync": {
+      "seed": {
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "6",
+          "journal": "93a9c4e44f456301e71f8786540c97c9ee417ad21a624133743870cae5eea1e1",
+          "journalBase": 0,
+          "journalEnd": 4,
+          "increments": [],
+          "heapRefs": [],
+          "count": "0",
+          "ownerStart": {
+            "ref": null,
+            "token": "0fedb7fcc4a8bacb1bd545fa31c71c25"
+          }
+        }
+      },
+      "interrupted": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "6",
+          "journal": "93a9c4e44f456301e71f8786540c97c9ee417ad21a624133743870cae5eea1e1",
+          "journalBase": 0,
+          "journalEnd": 4,
+          "increments": [],
+          "heapRefs": []
+        },
+        "cut": {
+          "event": "cut",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "8",
+          "journal": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+          "journalBase": 0,
+          "journalEnd": 6,
+          "increments": [
+            4
+          ],
+          "heapRefs": [],
+          "phase": "first-wal-after-sync",
+          "checkpointRequest": {
+            "heap": "/state/daemon/heaps/incarnations/vat-owner-d5641362-Xydzot/heap.sqlite",
+            "token": "5d32adee011c4fe19dd0e6073551c630",
+            "close": true
+          },
+          "sqliteTrace": [
+            {
+              "role": "main",
+              "armed": true,
+              "rc": 0,
+              "op": "write",
+              "stage": "before-wal",
+              "offset": 0,
+              "length": 4096,
+              "writeVersion": 2,
+              "readVersion": 2
+            },
+            {
+              "role": "main",
+              "armed": true,
+              "rc": 0,
+              "op": "sync",
+              "stage": "before-wal",
+              "syncFlags": 2
+            },
+            {
+              "role": "main",
+              "armed": true,
+              "rc": 0,
+              "op": "cut",
+              "boundary": "first-wal-after-sync",
+              "stage": "before-wal",
+              "pid": 122,
+              "syncFlags": 2
+            }
+          ]
+        }
+      },
+      "recovered": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "8",
+          "journal": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+          "journalBase": 0,
+          "journalEnd": 6,
+          "increments": [
+            4
+          ],
+          "heapRefs": []
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "8",
+          "journal": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+          "journalBase": 0,
+          "journalEnd": 6,
+          "increments": [
+            4
+          ],
+          "heapRefs": [],
+          "ownerStart": {
+            "ref": null,
+            "token": "2e0f9b00a19c68e402f2b877f9c23bc6"
+          },
+          "replayedInputs": 6
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "bda17f54b5301be326699edfe369f79fc9ab389405ce43f47adbdfd0dd0611a2",
+              "cut": 8,
+              "token": "922fe9201fb8bb4dd130f2e8073fec34"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "bda17f54b5301be326699edfe369f79fc9ab389405ce43f47adbdfd0dd0611a2",
+            "d0a29176ed33bd8b4719dbaf9fe77a65049ce54839eb01bc188ae1b424d6ea76"
+          ],
+          "count": "1",
+          "ownerStart": {
+            "ref": null,
+            "token": "2e0f9b00a19c68e402f2b877f9c23bc6"
+          }
+        }
+      },
+      "repeated": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "bda17f54b5301be326699edfe369f79fc9ab389405ce43f47adbdfd0dd0611a2",
+              "cut": 8,
+              "token": "922fe9201fb8bb4dd130f2e8073fec34"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "bda17f54b5301be326699edfe369f79fc9ab389405ce43f47adbdfd0dd0611a2",
+            "d0a29176ed33bd8b4719dbaf9fe77a65049ce54839eb01bc188ae1b424d6ea76"
+          ]
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "bda17f54b5301be326699edfe369f79fc9ab389405ce43f47adbdfd0dd0611a2",
+              "cut": 8,
+              "token": "922fe9201fb8bb4dd130f2e8073fec34"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "bda17f54b5301be326699edfe369f79fc9ab389405ce43f47adbdfd0dd0611a2",
+            "d0a29176ed33bd8b4719dbaf9fe77a65049ce54839eb01bc188ae1b424d6ea76"
+          ],
+          "replayedInputs": 0
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "bda17f54b5301be326699edfe369f79fc9ab389405ce43f47adbdfd0dd0611a2",
+              "cut": 10,
+              "token": "1c2abf5b606fecb6d753e2abf4a28f06"
+            },
+            "outboundBase": 12,
+            "hubDelivery": "10"
+          },
+          "watermark": "12",
+          "journal": "c56e52be2b0382b3312deb0246cd371f20c9502cf1f6ab82f4fff56369601b56",
+          "journalBase": 10,
+          "journalEnd": 10,
+          "increments": [],
+          "heapRefs": [
+            "bda17f54b5301be326699edfe369f79fc9ab389405ce43f47adbdfd0dd0611a2",
+            "d0a29176ed33bd8b4719dbaf9fe77a65049ce54839eb01bc188ae1b424d6ea76"
+          ],
+          "count": "1",
+          "ownerStart": {
+            "ref": "bda17f54b5301be326699edfe369f79fc9ab389405ce43f47adbdfd0dd0611a2",
+            "token": "922fe9201fb8bb4dd130f2e8073fec34"
+          }
+        }
+      }
+    }
+  }
+}
