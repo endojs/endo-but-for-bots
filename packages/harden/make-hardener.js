@@ -309,12 +309,19 @@ const freezeTypedArray = array => {
     // This is analogous to the data of a hardened Map or Set,
     // so we carve out this exceptional behavior but make all other
     // properties non-configurable.
+    // As with SetIntegrityLevel (frozen), only data properties become
+    // non-writable: an accessor descriptor cannot carry `writable`.
+    // https://tc39.es/ecma262/#sec-setintegritylevel
+    // The getter and setter are hardened along with the other
+    // outbound links by the caller's traversal.
     if (!isCanonicalIntegerIndexString(name)) {
-      defineProperty(array, name, {
-        ...desc,
-        writable: false,
-        configurable: false,
-      });
+      defineProperty(
+        array,
+        name,
+        hasOwn(desc, 'value') || hasOwn(desc, 'writable')
+          ? { ...desc, writable: false, configurable: false }
+          : { ...desc, configurable: false },
+      );
     }
   });
 };
@@ -344,7 +351,7 @@ export const makeHardener = ({ traversePrototypes = false } = {}) => {
       /**
        * @param {any} val
        */
-      function enqueue(val) {
+      const enqueue = val => {
         if (isPrimitive(val)) {
           // ignore primitives
           return;
@@ -360,7 +367,7 @@ export const makeHardener = ({ traversePrototypes = false } = {}) => {
         }
         // console.warn(`adding ${val} to toFreeze`, val);
         setAdd(toFreeze, val);
-      }
+      };
 
       /**
        * @param {any} obj

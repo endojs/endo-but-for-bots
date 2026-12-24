@@ -9,11 +9,20 @@
  *
  * @module
  */
-
+import { asyncTrampoline, syncTrampoline } from '@endo/trampoline';
+import { resolve } from './node-module-specifier.js';
+import {
+  attenuateModuleHook,
+  enforcePolicyByModule,
+  enforcePackagePolicyByCanonicalName,
+} from './policy.js';
+import { ATTENUATORS_COMPARTMENT } from './policy-format.js';
+import { unpackReadPowers } from './powers.js';
 /**
  * @import {
  *   ImportHook,
  *   ImportNowHook,
+ *   ModuleDescriptor,
  *   RedirectStaticModuleInterface,
  *   StaticModuleType,
  *   VirtualModuleSource
@@ -43,18 +52,19 @@
  *   CanonicalName,
  *   LocalModuleSource,
  *   ModuleSourceHook,
+ *   ParseFn,
+ *   AsyncParseFn,
  * } from './types.js'
  */
 
-import { asyncTrampoline, syncTrampoline } from '@endo/trampoline';
-import { resolve } from './node-module-specifier.js';
-import {
-  attenuateModuleHook,
-  enforcePolicyByModule,
-  enforcePackagePolicyByCanonicalName,
-} from './policy.js';
-import { ATTENUATORS_COMPARTMENT } from './policy-format.js';
-import { unpackReadPowers } from './powers.js';
+/**
+ * Type guard that narrows a `ParseFn | AsyncParseFn` to `ParseFn` by checking
+ * for the `isSyncParser` flag.
+ *
+ * @param {ParseFn | AsyncParseFn} parse
+ * @returns {parse is ParseFn}
+ */
+const isSyncParseFn = parse => 'isSyncParser' in parse && !!parse.isSyncParser;
 
 // q, as in quote, for quoting strings in error messages.
 const { quote: q } = assert;
@@ -87,10 +97,12 @@ const noop = () => {};
 const resolveLocation = (rel, abs) =>
   /** @type {FileUrlString} */ (new URL(rel, abs).toString());
 
-// this is annoying
-function getImportsFromRecord(record) {
-  return (has(record, 'record') ? record.record.imports : record.imports) || [];
-}
+// A record arrives in one of two shapes — either wrapped, with the payload
+// under a nested `record` property, or unwrapped — so we must probe for
+// `record.record` before reading `imports`. That dual shape is the annoying
+// part, and it is unchanged by the arrow/`function`-keyword spelling.
+const getImportsFromRecord = record =>
+  (has(record, 'record') ? record.record.imports : record.imports) || [];
 
 // Node.js default resolution allows for an incomplement specifier that does not include a suffix.
 // https://nodejs.org/api/modules.html#all-together
@@ -324,8 +336,7 @@ const executeLocalModuleSourceHook = (
  * {@link StaticModuleType} for a particular {@link CompartmentDescriptor} (or
  * `undefined`).
  *
- * Supports both {@link SyncChooseModuleDescriptorOperators sync} and
- * {@link AsyncChooseModuleDescriptorOperators async} operators.
+ * Supports both sync and async operators.
  *
  * Used by both {@link makeImportNowHookMaker} and {@link makeImportHookMaker}.
  *
@@ -747,7 +758,7 @@ export const makeImportHookMaker = (
  * @param {MakeImportNowHookMakerOptions} options
  * @returns {ImportNowHookMaker}
  */
-export function makeImportNowHookMaker(
+export const makeImportNowHookMaker = (
   readPowers,
   baseLocation,
   {
@@ -761,7 +772,7 @@ export function makeImportNowHookMaker(
     moduleSourceHook,
     log = noop,
   },
-) {
+) => {
   // Set of specifiers for modules (scoped to compartment) whose parser is not
   // using heuristics to determine imports.
   /** @type {Map<string, Set<string>>} compartment name ->* module specifier */
@@ -804,7 +815,7 @@ export function makeImportNowHookMaker(
      * If it doesn't exist, then throw an exception.
      * @param {string} moduleSpecifier
      * @param {CompartmentDescriptor} compartmentDescriptor
-     * @returns {VirtualModuleSource}
+     * @returns {ModuleDescriptor}
      */
     const importExitModuleOrFail = (moduleSpecifier, compartmentDescriptor) => {
       if (exitModuleImportNowHook) {
@@ -839,13 +850,14 @@ export function makeImportNowHookMaker(
       }
     };
 
-    if (!('isSyncParser' in parse)) {
-      return function impossibleTransformImportNowHook() {
+    if (!isSyncParseFn(parse)) {
+      return () => {
         throw new Error(
           'Dynamic requires are only possible with synchronous parsers and no asynchronous module transforms in options',
         );
       };
     }
+    const /** @type {ParseFn} */ syncParse = parse;
 
     const compartmentDescriptor =
       compartmentDescriptors[packageLocation] || create(null);
@@ -924,7 +936,7 @@ export function makeImportNowHookMaker(
           },
           {
             maybeRead: maybeReadNow,
-            parse,
+            parse: syncParse,
             shouldDeferError,
           },
         );
@@ -942,4 +954,4 @@ export function makeImportNowHookMaker(
     return importNowHook;
   };
   return makeImportNowHook;
-}
+};

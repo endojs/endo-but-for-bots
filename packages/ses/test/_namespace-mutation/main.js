@@ -1,4 +1,5 @@
-/* global process */
+import process from 'node:process';
+
 import { result } from './b.js';
 import { seenByLaterImport } from './c.js';
 

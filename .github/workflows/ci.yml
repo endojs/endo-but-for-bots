@@ -8,10 +8,12 @@ on:
     branches: [master]
   pull_request:
 
-# Minimal permissions for workflows and jobs (cache uses actions API).
+# Minimal permissions for workflows and jobs. `actions/cache` and
+# `setup-node`'s `cache: yarn` use the runner's built-in cache service,
+# which is authenticated independently of the `actions:` permission;
+# `contents: read` is sufficient for every job below.
 permissions:
   contents: read
-  actions: write
 
 # Cancel in-progress runs for the same branch when a new run is started
 concurrency:
@@ -33,15 +35,17 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       # without this, setup-node errors on mismatched yarn versions
       - run: corepack enable
 
       - name: Use Node.js
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 22.x
+          node-version-file: .node-version
           cache: yarn
 
       - name: Install dependencies
@@ -52,8 +56,22 @@ jobs:
       - name: Run yarn build
         run: yarn build
 
+      # shellcheck ships preinstalled on ubuntu-latest runners. Print
+      # the version so a regression in the image surfaces here rather
+      # than as an unexplained gate flap. `yarn lint` runs `lint:sh`
+      # against the same binary; this step is the install-presence
+      # check.
+      - name: Show shellcheck version
+        run: shellcheck --version
+
       - name: Run yarn lint
         run: yarn lint
+
+      - name: Check composite tsconfig files are up to date
+        run: yarn build:types:check
+
+      - name: Check package uniformity
+        run: node scripts/check-package-uniformity.mjs
 
       # build the API docs to verify it works
       - name: build API docs
@@ -68,7 +86,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [18.x, 20.x, 22.x, 24.x]
+        node-version: [22.x, 24.x]
         platform: [ubuntu-latest, macos-15]
         # windows-latest exhibited flakey tests that are not yet worth the
         # trouble to investigate, and blocked us from upgrading yarn from 1 to
@@ -76,13 +94,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       # without this, setup-node errors on mismatched yarn versions
       - run: corepack enable
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: yarn
@@ -118,76 +138,26 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: mv -fv "$WORKDIR" "$ORIGINAL_WORKDIR"
 
-  test-async-hooks:
-    name: test-async-hooks
-
-    runs-on: ${{ matrix.platform }}
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version:
-          # '16.1' last version before some significant promise hooks changes
-          # '16.5' last version before unconditional promise fast-path
-          # '16.6' first version after unconditional promise fast-path
-          - '18'
-          # '20.6' not viable due to https://github.com/nodejs/node/issues/49497
-          # '20.3' to '20.6' not viable due to https://github.com/nodejs/node/pull/49211
-          # '20.7' first SES-viable version
-          # '20.9' first LTS of 20
-          - '20'
-        platform:
-          - ubuntu-latest
-
-    # begin macro
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-
-      # without this, setup-node errors on mismatched yarn versions
-      - run: corepack enable
-
-      - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6
-        with:
-          node-version: ${{ matrix.node-version }}
-          cache: yarn
-
-      # end macro
-
-      - name: Install dependencies
-        run: yarn install --immutable
-
-      - name: Run yarn build
-        run: yarn build
-
-      - name: Run yarn test (@endo/init)
-        working-directory: packages/init
-        run: yarn test
-
   cover:
     name: cover
 
     # begin macro
 
-    runs-on: ${{ matrix.platform }}
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: [18.x, 20.x, 24.x]
-        platform: [ubuntu-latest]
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       # without this, setup-node errors on mismatched yarn versions
       - run: corepack enable
 
-      - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6
+      - name: Use Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version-file: .node-version
           cache: yarn
 
       - name: Install dependencies
@@ -210,18 +180,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [18.x, 20.x, 24.x]
+        node-version: [22.x, 24.x]
         platform: [ubuntu-latest]
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       # without this, setup-node errors on mismatched yarn versions
       - run: corepack enable
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: yarn
@@ -242,23 +214,21 @@ jobs:
 
     # begin macro
 
-    runs-on: ${{ matrix.platform }}
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [ubuntu-latest]
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       # without this, setup-node errors on mismatched yarn versions
       - run: corepack enable
 
-      - name: Use Node.js 22.x
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6
+      - name: Use Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 22.x
+          node-version-file: .node-version
           cache: yarn
 
       - name: Install dependencies
@@ -279,15 +249,17 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       # without this, setup-node errors on mismatched yarn versions
       - run: corepack enable
 
-      - name: Use Node.js 22.x
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6
+      - name: Use Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 22.x
+          node-version-file: .node-version
           cache: yarn
 
       - name: Install dependencies
@@ -295,7 +267,7 @@ jobs:
 
       - name: Detect workflow changes
         id: paths
-        uses: dorny/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36 # v3
+        uses: dorny/paths-filter@d1c1ffe0248fe513906c8e24db8ea791d46f8590 # v3.0.3
         with:
           filters: |
             workflows:
@@ -310,24 +282,21 @@ jobs:
 
     # begin macro
 
-    runs-on: ${{ matrix.platform }}
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: [18.x, 20.x, 24.x]
-        platform: [ubuntu-latest]
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       # without this, setup-node errors on mismatched yarn versions
       - run: corepack enable
 
-      - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6
+      - name: Use Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version-file: .node-version
           cache: yarn
 
       - name: Install dependencies
@@ -338,45 +307,48 @@ jobs:
       - name: build
         run: yarn run build
 
-      - name: pack
-        run: yarn workspaces foreach --all --topological exec yarn pack
-
-      # Prepack (without cleanup per package) to ensure that type resolution in
-      # dependent packages continues to work when the typedefs are generated by
-      # their upstream packages. This helps avoid a situation in which the types
-      # only resolve because of the state of the local filesystem, and fails
-      # when imported in an NPM node_modules tree.
-      - name: Prepack packages
-        run: yarn lerna run --reject-cycles --concurrency 1 prepack
+      # Smoke-test the publish flow end to end. Boots a disposable
+      # Verdaccio registry, runs `yarn release:npm` against it, then
+      # installs a representative subset of the published tarballs into
+      # a fresh consumer and exercises them under SES lockdown. This
+      # replaces the previous `yarn workspaces foreach exec npm pack`
+      # step (which could not have worked after the ts-node-pack
+      # refactor because the .ts-using packages no longer have prepack
+      # hooks to turn their sources into publishable JS) and also
+      # subsumes the "Prepack packages" type-resolution check: the
+      # consumer imports under SES prove that declarations resolve
+      # cross-package from their published tarball state, not from
+      # whatever source tree happens to be on disk.
+      - name: Smoke-test publish
+        run: yarn smoketest:publish
 
   test-xs:
     name: test-xs
 
     # begin macro
 
-    runs-on: ${{ matrix.platform }}
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: [20.x]
-        # may include release tags and hashes:
-        moddable-version: [5.0.0]
-        platform: [ubuntu-latest]
+    runs-on: ubuntu-latest
+
+    # may include release tags and hashes
+    env:
+      MODDABLE_VERSION: 5.0.0
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           path: endo
+          persist-credentials: false
 
       # without this, setup-node errors on mismatched yarn versions
       - run: corepack enable
         working-directory: endo
 
-      - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6
+      # The tests run on the XS engine; Node is just driving the harness.
+      - name: Use Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version-file: endo/.node-version
           cache: yarn
           cache-dependency-path: endo/yarn.lock
 
@@ -396,16 +368,16 @@ jobs:
 
       - name: Restore XS binary cache
         id: restore-xs
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: bin/xst
-          key: xst-lin64-${{ matrix.moddable-version }}
+          key: xst-lin64-${{ env.MODDABLE_VERSION }}
 
       - name: Choose XS download or build
         if: steps.restore-xs.outputs.cache-hit != 'true'
         id: check-release
         run: |
-          if curl -f -s -o /dev/null -I -L https://api.github.com/repos/Moddable-OpenSource/moddable/releases/tags/${{ matrix.moddable-version }}
+          if curl -f -s -o /dev/null -I -L "https://api.github.com/repos/Moddable-OpenSource/moddable/releases/tags/${MODDABLE_VERSION}"
           then
             echo release=download
           else
@@ -415,18 +387,19 @@ jobs:
       - name: Download XS
         if: steps.check-release.outputs.release == 'download'
         run: |
-          wget "https://github.com/Moddable-OpenSource/moddable/releases/download/${{ matrix.moddable-version }}/xst-lin64.zip"
+          wget "https://github.com/Moddable-OpenSource/moddable/releases/download/${MODDABLE_VERSION}/xst-lin64.zip"
           unzip xst-lin64.zip -d bin
           mkdir -p bin
           chmod 755 bin/xst
 
       - name: Checkout XS
         if: steps.check-release.outputs.release == 'build'
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           repository: moddable-OpenSource/moddable
-          ref: ${{ matrix.moddable-version }}
+          ref: ${{ env.MODDABLE_VERSION }}
           path: moddable
+          persist-credentials: false
 
       - name: Build XS
         if: steps.check-release.outputs.release == 'build'
@@ -449,25 +422,27 @@ jobs:
 
     steps:
       - name: Checkout Endo
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           path: endo
+          persist-credentials: false
 
       - name: Checkout OCapN Test Suite
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           # https://github.com/ocapn/ocapn-test-suite/ (main branch)
           repository: ocapn/ocapn-test-suite
           ref: 74db78f08a40efba1e2b975d809374ff0e7acf60
           path: ocapn-test-suite
+          persist-credentials: false
 
       - run: corepack enable
         working-directory: endo
 
-      - name: Use Node.js 20.x
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6
+      - name: Use Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 20.x
+          node-version-file: endo/.node-version
           cache: yarn
           cache-dependency-path: endo/yarn.lock
 
