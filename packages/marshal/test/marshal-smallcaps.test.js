@@ -21,7 +21,7 @@ const {
 } = Object;
 
 // Unknown error names decode as generic Errors.
-// TODO: Remove after dropping support for pre-AggregateError implementations.
+// TODO(#1763): Remove after dropping support for pre-AggregateError implementations (ses next major).
 const supportsAggregateError = typeof AggregateError !== 'undefined';
 const decodedAggregateErrorCtor = supportsAggregateError
   ? AggregateError
@@ -267,7 +267,7 @@ test('smallcaps unserialize recognized SuppressedError extensions', t => {
   t.false('suppressed' in unkErr);
 });
 
-// TODO: Remove after dropping support for pre-SuppressedError implementations.
+// TODO(#1763): Remove after dropping support for pre-SuppressedError implementations (ses next major).
 const testIfSuppressedError =
   typeof SuppressedError !== 'undefined' ? test : test.skip;
 

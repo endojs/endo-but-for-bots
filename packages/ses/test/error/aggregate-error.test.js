@@ -5,7 +5,7 @@ const { getOwnPropertyDescriptor } = Object;
 
 lockdown();
 
-// TODO: Remove after dropping support for pre-AggregateError implementations.
+// TODO(#1763): Remove after dropping support for pre-AggregateError implementations (ses next major).
 const testIfAggregateError =
   typeof AggregateError !== 'undefined' ? test : test.skip;
 
@@ -51,7 +51,7 @@ testIfAggregateError('Promise.any aggregate error', async t => {
   }
 });
 
-// TODO: Remove after dropping support for pre-SuppressedError implementations.
+// TODO(#1763): Remove after dropping support for pre-SuppressedError implementations (ses next major).
 const testIfSuppressedError =
   typeof SuppressedError !== 'undefined' ? test : test.skip;
 

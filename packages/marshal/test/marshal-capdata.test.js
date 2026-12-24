@@ -14,7 +14,7 @@ const {
 } = Object;
 
 // Unknown error names decode as generic Errors.
-// TODO: Remove after dropping support for pre-AggregateError implementations.
+// TODO(#1763): Remove after dropping support for pre-AggregateError implementations (ses next major).
 const supportsAggregateError = typeof AggregateError !== 'undefined';
 const decodedAggregateErrorCtor = supportsAggregateError
   ? AggregateError

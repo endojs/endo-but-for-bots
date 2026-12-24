@@ -8,7 +8,7 @@ const { getPrototypeOf, isFrozen, getOwnPropertyDescriptor } = Object;
 
 lockdown();
 
-// TODO: Remove after dropping support for pre-SuppressedError implementations.
+// TODO(#1763): Remove after dropping support for pre-SuppressedError implementations (ses next major).
 const testIfSuppressedError =
   typeof SuppressedError !== 'undefined' ? test : test.skip;
 
