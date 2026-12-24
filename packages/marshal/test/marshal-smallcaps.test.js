@@ -21,7 +21,7 @@ const {
 } = Object;
 
 // Unknown error names decode as generic Errors.
-// TODO: Remove after dropping support for pre-AggregateError implementations.
+// TODO(#1763): Remove after dropping support for pre-AggregateError implementations (ses next major).
 const supportsAggregateError = typeof AggregateError !== 'undefined';
 const decodedAggregateErrorCtor = supportsAggregateError
   ? AggregateError
@@ -229,6 +229,70 @@ testIfAggregateError('smallcaps unserialize recognized error extensions', t => {
   t.false('extraProp' in unkErr);
   t.is(getPrototypeOf(refErr.cause), URIError.prototype);
   t.is(getPrototypeOf(refErr.errors[0]), URIError.prototype);
+});
+
+// On platforms prior to SuppressedError, a SuppressedError decodes as a
+// plain Error that still carries its `error` and `suppressed`.
+const decodedSuppressedErrorCtor =
+  typeof SuppressedError !== 'undefined' ? SuppressedError : Error;
+
+test('smallcaps unserialize recognized SuppressedError extensions', t => {
+  const { unserialize } = makeTestMarshal();
+  const uns = body => unserialize({ body, slots: [] });
+
+  const errEnc = '{"#error":"msg","name":"URIError"}';
+
+  const supErr = uns(
+    `#{"#error":"msg","name":"SuppressedError","extraProp":"foo","error":${errEnc},"suppressed":${errEnc}}`,
+  );
+  t.is(getPrototypeOf(supErr), decodedSuppressedErrorCtor.prototype); // direct instance of
+  t.false('extraProp' in supErr);
+  t.is(getPrototypeOf(supErr.error), URIError.prototype);
+  t.is(getPrototypeOf(supErr.suppressed), URIError.prototype);
+
+  const refErr = uns(
+    `#{"#error":"msg","name":"ReferenceError","extraProp":"foo","error":${errEnc},"suppressed":${errEnc}}`,
+  );
+  t.is(getPrototypeOf(refErr), ReferenceError.prototype); // direct instance of
+  t.false('extraProp' in refErr);
+  t.is(getPrototypeOf(refErr.error), URIError.prototype);
+  t.is(getPrototypeOf(refErr.suppressed), URIError.prototype);
+
+  const unkErr = uns(
+    `#{"#error":"msg","name":"UnknownError","extraProp":"foo","error":"bar","suppressed":"baz"}`,
+  );
+  t.is(getPrototypeOf(unkErr), Error.prototype); // direct instance of
+  t.false('extraProp' in unkErr);
+  t.false('error' in unkErr);
+  t.false('suppressed' in unkErr);
+});
+
+// TODO(#1763): Remove after dropping support for pre-SuppressedError implementations (ses next major).
+const testIfSuppressedError =
+  typeof SuppressedError !== 'undefined' ? test : test.skip;
+
+// The encoder does not yet send `error` and `suppressed` (see marshal.js),
+// so a SuppressedError decodes with both `undefined`, and must still be a
+// passable error.
+testIfSuppressedError('SuppressedError round trips to a passable error', t => {
+  for (const serializeBodyFormat of /** @type {const} */ ([
+    'capdata',
+    'smallcaps',
+  ])) {
+    const { toCapData, fromCapData } = makeMarshal(undefined, undefined, {
+      serializeBodyFormat,
+      errorTagging: 'off',
+    });
+    const original = harden(SuppressedError(Error('e'), URIError('s'), 'msg'));
+    const decoded = fromCapData(toCapData(original));
+    t.is(
+      getPrototypeOf(decoded),
+      SuppressedError.prototype,
+      serializeBodyFormat,
+    );
+    t.is(decoded.message, 'msg');
+    t.is(passStyleOf(decoded), 'error', serializeBodyFormat);
+  }
 });
 
 test('smallcaps mal-formed @qclass', t => {

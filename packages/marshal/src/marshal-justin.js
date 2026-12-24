@@ -397,13 +397,21 @@ const decodeToJustin = (encoding, shouldIndent = false, slots = []) => {
             message,
             cause = undefined,
             errors = undefined,
+            error = undefined,
+            suppressed = undefined,
           } = rawTree;
           cause === undefined ||
             Fail`error cause not yet implemented in marshal-justin`;
           name !== `AggregateError` ||
             Fail`AggregateError not yet implemented in marshal-justin`;
+          name !== `SuppressedError` ||
+            Fail`SuppressedError not yet implemented in marshal-justin`;
           errors === undefined ||
             Fail`error errors not yet implemented in marshal-justin`;
+          error === undefined ||
+            Fail`error error not yet implemented in marshal-justin`;
+          suppressed === undefined ||
+            Fail`error suppressed not yet implemented in marshal-justin`;
           return out.next(`${name}(${quote(message)})`);
         }
 

@@ -14,7 +14,7 @@ import {
 import { Far } from '../src/make-far.js';
 import { makeTagged } from '../src/makeTagged.js';
 
-const { defineProperty } = Object;
+const { defineProperty, getPrototypeOf } = Object;
 
 test('style of extended errors', t => {
   const e1 = Error('e1');
@@ -38,7 +38,60 @@ test('style of extended errors', t => {
     const a4 = harden(AggregateError([e2, u3], 'a4', { cause: e1 }));
     t.is(passStyleOf(a4), 'error');
   }
+  if (typeof SuppressedError !== 'undefined') {
+    // Conditional, to accommodate platforms prior to SuppressedError
+    const a4 = harden(SuppressedError(e2, u3, 'a4'));
+    t.is(passStyleOf(a4), 'error');
+  }
 });
+
+test('toPassableError keeps SuppressedError error and suppressed', t => {
+  const e1 = Error('e1');
+  const u2 = URIError('u2');
+  const s3 =
+    typeof SuppressedError !== 'undefined'
+      ? SuppressedError(e1, u2, 's3')
+      : makeError('s3', undefined, {
+          error: e1,
+          suppressed: u2,
+          sanitize: false,
+        });
+  defineProperty(s3, 'foo', { value: Far('Foo', {}) });
+  const s4 = toPassableError(s3);
+  t.not(s4, s3);
+  t.true(isPassable(s4));
+  t.is(getPrototypeOf(s4), getPrototypeOf(s3));
+  t.false('foo' in s4);
+  t.is(s4.error, e1);
+  t.is(s4.suppressed, u2);
+});
+
+// TODO(#1763): Remove after dropping support for pre-SuppressedError implementations (ses next major).
+const testIfSuppressedError =
+  typeof SuppressedError !== 'undefined' ? test : test.skip;
+
+// A SuppressedError always has its own `error` and `suppressed`, which may
+// hold any thrown value, `undefined` included.
+testIfSuppressedError('SuppressedError with undefined error, suppressed', t => {
+  const s1 = harden(SuppressedError(undefined, undefined, 's1'));
+  t.is(passStyleOf(s1), 'error');
+  const s2 = harden(SuppressedError(Error('e2'), undefined, 's2'));
+  t.is(passStyleOf(s2), 'error');
+});
+
+testIfSuppressedError(
+  'toPassableError coerces SuppressedError non-errors',
+  t => {
+    const s3 = SuppressedError('not an error', 4, 's3');
+    t.false(isPassable(s3));
+    const s4 = toPassableError(s3);
+    t.true(isPassable(s4));
+    t.is(getPrototypeOf(s4), SuppressedError.prototype);
+    t.is(s4.message, 's3');
+    t.is(s4.error, undefined);
+    t.is(s4.suppressed, undefined);
+  },
+);
 
 test('toPassableError, toThrowable', t => {
   const e = makeError('test error', undefined, {

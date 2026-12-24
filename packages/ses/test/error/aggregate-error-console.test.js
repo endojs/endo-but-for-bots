@@ -4,7 +4,7 @@ import { throwsAndLogs } from './_throws-and-logs.js';
 
 lockdown();
 
-// TODO: Remove after dropping support for pre-AggregateError implementations.
+// TODO(#1763): Remove after dropping support for pre-AggregateError implementations (ses next major).
 const testIfAggregateError =
   typeof AggregateError !== 'undefined' ? test : test.skip;
 
@@ -42,6 +42,49 @@ testIfAggregateError('aggregate error console', t => {
       ['groupEnd'],
       ['groupEnd'],
       ['log', 'Caught', '(AggregateError#1)'],
+    ],
+    { wrapWithCausal: true },
+  );
+});
+
+// TODO(#1763): Remove after dropping support for pre-SuppressedError implementations (ses next major).
+const testIfSuppressedError =
+  typeof SuppressedError !== 'undefined' ? test : test.skip;
+
+testIfSuppressedError('suppressed error console', t => {
+  const e3 = Error('e3');
+  const e2 = Error('e2', { cause: e3 });
+  const u4 = URIError('u4', { cause: e2 });
+
+  const s1 = SuppressedError(e2, u4, 's1');
+  throwsAndLogs(
+    t,
+    () => {
+      console.log('log1', s1);
+      throw s1;
+    },
+    /s1/,
+    [
+      ['log', 'log1', '(SuppressedError#1)'],
+      ['log', 'SuppressedError#1:', 's1'],
+      ['log', 'stack of SuppressedError\n'],
+      ['log', 'SuppressedError#1 error:', '(Error#2)'],
+      ['log', 'SuppressedError#1 suppressed:', '(URIError#3)'],
+      ['group', 'Nested 2 errors under SuppressedError#1'],
+      ['log', 'Error#2:', 'e2'],
+      ['log', 'stack of Error\n'],
+      ['log', 'Error#2 cause:', '(Error#4)'],
+      ['group', 'Nested error under Error#2'],
+      ['log', 'Error#4:', 'e3'],
+      ['log', 'stack of Error\n'],
+      ['groupEnd'],
+      ['log', 'URIError#3:', 'u4'],
+      ['log', 'stack of URIError\n'],
+      ['log', 'URIError#3 cause:', '(Error#2)'],
+      ['group', 'Nested error under URIError#3'],
+      ['groupEnd'],
+      ['groupEnd'],
+      ['log', 'Caught', '(SuppressedError#1)'],
     ],
     { wrapWithCausal: true },
   );

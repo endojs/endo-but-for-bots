@@ -9,7 +9,7 @@ import '../../index.js';
 
 lockdown();
 
-// TODO: Remove after dropping support for pre-AggregateError implementations.
+// TODO(#1763): Remove after dropping support for pre-AggregateError implementations (ses next major).
 const testIfAggregateError =
   typeof AggregateError !== 'undefined' ? test : test.skip;
 
@@ -21,4 +21,18 @@ testIfAggregateError('aggregate error console demo', t => {
   const a1 = AggregateError([e3, u4], 'a1', { cause: e2 });
   console.log('log1', a1);
   t.is(a1.cause, e2);
+});
+
+// TODO(#1763): Remove after dropping support for pre-SuppressedError implementations (ses next major).
+const testIfSuppressedError =
+  typeof SuppressedError !== 'undefined' ? test : test.skip;
+
+testIfSuppressedError('suppressed error console demo', t => {
+  const e3 = Error('e3');
+  const e2 = Error('e2', { cause: e3 });
+  const u4 = URIError('u4', { cause: e2 });
+
+  const s1 = SuppressedError(e2, u4, 's1');
+  console.log('log1', s1);
+  t.is(s1.error, e2);
 });

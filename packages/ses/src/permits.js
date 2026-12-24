@@ -89,9 +89,11 @@ export const universalPropertyNames = {
   AggregateError: 'AggregateError',
 
   // https://github.com/tc39/proposal-explicit-resource-management
-  // TODO DisposableStack, AsyncDisposableStack
-  // DisposableStack: 'DisposableStack',
-  // AsyncDisposableStack: 'AsyncDisposableStack',
+  AsyncDisposableStack: 'AsyncDisposableStack',
+  // https://github.com/tc39/proposal-explicit-resource-management
+  DisposableStack: 'DisposableStack',
+  // https://github.com/tc39/proposal-explicit-resource-management
+  SuppressedError: 'SuppressedError',
 
   // https://tc39.es/proposal-shadowrealm/
   // TODO ShadowRealm
@@ -274,11 +276,18 @@ const NativeErrors = [
   // Commented out to accommodate platforms prior to AggregateError.
   // Instead, conditional push below.
   // AggregateError,
+  // Likewise https://github.com/tc39/proposal-explicit-resource-management
+  // SuppressedError,
 ];
 
 if (typeof AggregateError !== 'undefined') {
   // Conditional, to accommodate platforms prior to AggregateError
   arrayPush(NativeErrors, AggregateError);
+}
+
+if (typeof SuppressedError !== 'undefined') {
+  // Conditional, to accommodate platforms prior to SuppressedError
+  arrayPush(NativeErrors, SuppressedError);
 }
 
 export { NativeErrors };
@@ -633,7 +642,11 @@ export const permitted = {
   '%SharedSymbol%': {
     // Properties of the Symbol Constructor
     '[[Proto]]': '%FunctionPrototype%',
+    // https://github.com/tc39/proposal-explicit-resource-management
+    asyncDispose: 'symbol',
     asyncIterator: 'symbol',
+    // https://github.com/tc39/proposal-explicit-resource-management
+    dispose: 'symbol',
     for: fn,
     hasInstance: 'symbol',
     isConcatSpreadable: 'symbol',
@@ -649,10 +662,6 @@ export const permitted = {
     toPrimitive: 'symbol',
     toStringTag: 'symbol',
     unscopables: 'symbol',
-    // https://github.com/tc39/proposal-explicit-resource-management
-    asyncDispose: 'symbol',
-    // https://github.com/tc39/proposal-explicit-resource-management
-    dispose: 'symbol',
     // Seen at core-js https://github.com/zloirock/core-js#ecmascript-symbol
     useSimple: false,
     // Seen at core-js https://github.com/zloirock/core-js#ecmascript-symbol
@@ -724,10 +733,8 @@ export const permitted = {
   URIError: NativeError('%URIErrorPrototype%'),
   // https://github.com/endojs/endo/issues/550
   AggregateError: NativeError('%AggregateErrorPrototype%'),
-
-  // TODO SuppressedError
   // https://github.com/tc39/proposal-explicit-resource-management
-  // SuppressedError: NativeError('%SuppressedErrorPrototype%'),
+  SuppressedError: NativeError('%SuppressedErrorPrototype%'),
 
   '%EvalErrorPrototype%': NativeErrorPrototype('EvalError'),
   '%RangeErrorPrototype%': NativeErrorPrototype('RangeError'),
@@ -736,14 +743,14 @@ export const permitted = {
   '%TypeErrorPrototype%': NativeErrorPrototype('TypeError'),
   '%URIErrorPrototype%': NativeErrorPrototype('URIError'),
   // https://github.com/endojs/endo/issues/550
+  // An AggregateError's `errors`, like any error's `cause`, is an own data
+  // property of each instance, not a property of its prototype, so it has
+  // no permit here.
   '%AggregateErrorPrototype%': NativeErrorPrototype('AggregateError'),
-  // TODO AggregateError .errors
-
-  // TODO SuppressedError
   // https://github.com/tc39/proposal-explicit-resource-management
-  // '%SuppressedErrorPrototype%': NativeErrorPrototype('SuppressedError'),
-  // TODO SuppressedError .error
-  // TODO SuppressedError .suppressed
+  // Likewise, a SuppressedError's `error` and `suppressed` are own data
+  // properties of each instance, so they have no permit here.
+  '%SuppressedErrorPrototype%': NativeErrorPrototype('SuppressedError'),
 
   // *** Numbers and Dates
 
@@ -1519,6 +1526,44 @@ export const permitted = {
   SharedArrayBuffer: false, // UNSAFE and purposely suppressed.
   '%SharedArrayBufferPrototype%': false, // UNSAFE and purposely suppressed.
 
+  // https://github.com/tc39/proposal-explicit-resource-management
+  DisposableStack: {
+    '[[Proto]]': '%FunctionPrototype%',
+    prototype: '%DisposableStackPrototype%',
+  },
+
+  // https://github.com/tc39/proposal-explicit-resource-management
+  '%DisposableStackPrototype%': {
+    constructor: 'DisposableStack',
+    adopt: fn,
+    defer: fn,
+    dispose: fn,
+    disposed: getter,
+    move: fn,
+    use: fn,
+    '@@dispose': fn,
+    '@@toStringTag': 'string',
+  },
+
+  // https://github.com/tc39/proposal-explicit-resource-management
+  AsyncDisposableStack: {
+    '[[Proto]]': '%FunctionPrototype%',
+    prototype: '%AsyncDisposableStackPrototype%',
+  },
+
+  // https://github.com/tc39/proposal-explicit-resource-management
+  '%AsyncDisposableStackPrototype%': {
+    constructor: 'AsyncDisposableStack',
+    adopt: fn,
+    defer: fn,
+    disposeAsync: fn,
+    disposed: getter,
+    move: fn,
+    use: fn,
+    '@@asyncDispose': fn,
+    '@@toStringTag': 'string',
+  },
+
   DataView: {
     // Properties of the DataView Constructor
     '[[Proto]]': '%FunctionPrototype%',
@@ -1605,8 +1650,7 @@ export const permitted = {
     // https://github.com/tc39/proposal-async-iterator-helpers
     toAsync: fn,
     // https://github.com/tc39/proposal-explicit-resource-management
-    // See https://github.com/Moddable-OpenSource/moddable/issues/523#issuecomment-1942904505
-    '@@dispose': false,
+    '@@dispose': fn,
   },
 
   // https://github.com/tc39/proposal-iterator-helpers
@@ -1650,8 +1694,7 @@ export const permitted = {
     find: fn,
     '@@toStringTag': 'string',
     // https://github.com/tc39/proposal-explicit-resource-management
-    // See https://github.com/Moddable-OpenSource/moddable/issues/523#issuecomment-1942904505
-    '@@asyncDispose': false,
+    '@@asyncDispose': fn,
   },
 
   // https://github.com/tc39/proposal-async-iterator-helpers

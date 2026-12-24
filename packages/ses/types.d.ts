@@ -246,6 +246,25 @@ export interface AssertMakeErrorOptions {
   errors?: Error[];
 
   /**
+   * Normally only used when the ErrorConstuctor is `SuppressedError`, to
+   * represent the error thrown while disposing, which suppressed an earlier
+   * error. But `makeError` allows it on any error.
+   * This is represented by a public `error` data property on the error,
+   * not a hidden annotation.
+   */
+  error?: Error;
+
+  /**
+   * Normally only used when the ErrorConstuctor is `SuppressedError`, to
+   * represent the earlier error, thrown from the disposal context's body or
+   * an earlier disposer, that the `error` suppressed.
+   * But `makeError` allows it on any error.
+   * This is represented by a public `suppressed` data property on the error,
+   * not a hidden annotation.
+   */
+  suppressed?: Error;
+
+  /**
    * Defaults to true. If true, `makeError` will apply `sanitizeError`
    * to the error before returning it. See the comments on
    * {@link sanitizeError}.
@@ -321,7 +340,8 @@ export type AssertTypeof = AssertTypeofBigint &
  */
 export type GenericErrorConstructor =
   | ErrorConstructor
-  | AggregateErrorConstructor;
+  | AggregateErrorConstructor
+  | SuppressedErrorConstructor;
 
 /**
  * To make an `assert` which terminates some larger unit of computation

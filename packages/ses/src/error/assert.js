@@ -36,6 +36,7 @@ import {
   weakmapHas,
   weakmapSet,
   AggregateError,
+  SuppressedError,
   getOwnPropertyDescriptors,
   ownKeys,
   create,
@@ -299,8 +300,9 @@ const tagError = (err, optErrorName = err.name) => {
  *
  * However, `sanitizeError` will not, for example, `harden`
  * (i.e., deeply freeze)
- * or ensure that the `cause` or `errors` property satisfy the `Passable`
- * constraints. The purpose of `sanitizeError` is only to protect against
+ * or ensure that the `cause`, `errors`, `error`, or `suppressed` properties
+ * satisfy the `Passable` constraints.
+ * The purpose of `sanitizeError` is only to protect against
  * mischief the host may have already added to the error as created,
  * not to ensure that the error is actually Passable. For that,
  * see `toPassableError` in `@endo/pass-style`.
@@ -312,8 +314,10 @@ export const sanitizeError = error => {
   const {
     name: _nameDesc,
     message: _messageDesc,
-    errors: _errorsDesc = undefined,
     cause: _causeDesc = undefined,
+    errors: _errorsDesc = undefined,
+    error: _errorDesc = undefined,
+    suppressed: _suppressedDesc = undefined,
     stack: _stackDesc = undefined,
     code: codeDesc = undefined,
     ...restDescs
@@ -355,6 +359,8 @@ const makeError = (
     errorName = undefined,
     cause = undefined,
     errors = undefined,
+    error = undefined,
+    suppressed = undefined,
     sanitize = true,
     code = undefined,
   } = {},
@@ -389,17 +395,42 @@ const makeError = (
   }
   const messageString = getMessageString(hiddenDetails);
   const opts = cause && { cause };
-  let error;
+  let err;
   if (typeof AggregateError !== 'undefined' && errCtor === AggregateError) {
-    error = AggregateError(errors || [], messageString, opts);
+    err = AggregateError(errors || [], messageString, opts);
+  } else if (
+    typeof SuppressedError !== 'undefined' &&
+    errCtor === SuppressedError
+  ) {
+    // The SuppressedError constructor takes no options bag, so `cause`
+    // is added below like any other extension it does not install itself.
+    err = SuppressedError(error, suppressed, messageString);
   } else {
     const ErrorCtor = /** @type {ErrorConstructor} */ (errCtor);
-    error = ErrorCtor(messageString, opts);
-    // Since we need to tolerate `errors` on an AggregateError, we may as well
-    // tolerate it on all errors.
-    if (errors !== undefined) {
-      defineProperty(error, 'errors', {
-        value: errors,
+    err = ErrorCtor(messageString, opts);
+  }
+  // Each native error constructor installs only some of the extension
+  // properties: `cause` from its options, `errors` on an AggregateError,
+  // `error` and `suppressed` on a SuppressedError. Since we need to tolerate
+  // each of these on the errors that carry them natively, we may as well
+  // tolerate them on all errors, so that an error whose constructor is
+  // unknown or absent on this platform (for example, a SuppressedError
+  // unmarshalled where there is no SuppressedError) keeps them. Each is added
+  // as the native constructors add theirs: an own, non-enumerable,
+  // writable, configurable data property.
+  /** @type {Array<[string, unknown]>} */
+  const extensions = [
+    ['cause', cause],
+    ['errors', errors],
+    ['error', error],
+    ['suppressed', suppressed],
+  ];
+  for (const [name, value] of extensions) {
+    // `cause` keeps the truthiness test of `opts` above.
+    const present = name === 'cause' ? !!value : value !== undefined;
+    if (present && !hasOwn(err, name)) {
+      defineProperty(err, name, {
+        value,
         writable: true,
         enumerable: false,
         configurable: true,
@@ -407,26 +438,26 @@ const makeError = (
     }
   }
   if (code !== undefined) {
-    defineProperty(error, 'code', {
+    defineProperty(err, 'code', {
       value: code,
       writable: true,
       enumerable: false,
       configurable: true,
     });
   }
-  weakmapSet(hiddenMessageLogArgs, error, getLogArgs(hiddenDetails));
+  weakmapSet(hiddenMessageLogArgs, err, getLogArgs(hiddenDetails));
   if (errorName !== undefined) {
-    tagError(error, errorName);
+    tagError(err, errorName);
   }
   if (sanitize) {
-    sanitizeError(error);
+    sanitizeError(err);
   }
   // Externally, the return type below is InstanceType<T> where T extends
   // GenericErrorConstructor. Internally, it's
   // InstanceType<GenericErrorConstructor> for simplicity of implementation.
 
-  //  The next line is a particularly fruitful place to put a breakpoint.
-  return error;
+  // The next line is a particularly fruitful place to put a breakpoint.
+  return err;
 };
 freeze(makeError);
 

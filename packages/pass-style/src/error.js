@@ -173,6 +173,8 @@ const errorConstructors = new Map(
     // To accommodate platforms prior to AggregateError, we comment out the
     // following line and instead conditionally add it to the map below.
     // ['AggregateError', AggregateError],
+    // Likewise https://github.com/tc39/proposal-explicit-resource-management
+    // ['SuppressedError', SuppressedError],
   ]),
 );
 
@@ -181,9 +183,15 @@ if (typeof AggregateError !== 'undefined') {
   errorConstructors.set('AggregateError', AggregateError);
 }
 
+if (typeof SuppressedError !== 'undefined') {
+  // Conditional, to accommodate platforms prior to SuppressedError
+  errorConstructors.set('SuppressedError', SuppressedError);
+}
+
 /**
  * Because the error constructor returned by this function might be
- * `AggregateError`, which has different construction parameters
+ * `AggregateError` or `SuppressedError`,
+ * each of which has different construction parameters
  * from the other error constructors, do not use it directly to try
  * to make an error instance. Rather, use `makeError` which encapsulates
  * this non-uniformity.
@@ -274,6 +282,17 @@ export const confirmRecursivelyPassableErrorPropertyDesc = (
     case 'cause': {
       // eslint-disable-next-line no-use-before-define
       return confirmRecursivelyPassableError(value, passStyleOfRecur, reject);
+    }
+    case 'error':
+    case 'suppressed': {
+      // A SuppressedError always has its own `error` and `suppressed`, even
+      // when they are `undefined`, as when `makeError` or `unmarshal` makes
+      // one without them. So `undefined` is tolerated here, unlike `cause`.
+      return (
+        value === undefined ||
+        // eslint-disable-next-line no-use-before-define
+        confirmRecursivelyPassableError(value, passStyleOfRecur, reject)
+      );
     }
     case 'errors': {
       if (!Array.isArray(value) || passStyleOfRecur(value) !== 'copyArray') {
