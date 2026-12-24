@@ -9,7 +9,7 @@ import path from 'path';
 import os from 'os';
 
 import { E } from '@endo/eventual-send';
-import { makePromiseKit } from '@endo/promise-kit';
+import { makeCancelKit } from '@endo/cancel';
 
 import { waitForExit, waitForMessage, waitForSpawn } from '@endo/platform/proc';
 
@@ -20,11 +20,10 @@ import {
   whereEndoCache,
 } from '@endo/where';
 import { makeEndoClient } from './src/client.js';
+import { socketLockPath } from './src/socket-lock.js';
 
 // Reexports:
 export { makeEndoClient } from './src/client.js';
-export { makeRefReader, makeRefIterator } from './src/ref-reader.js';
-export { makeReaderRef, makeIteratorRef } from './src/reader-ref.js';
 
 const removePath = async removalPath => {
   return fs.promises
@@ -52,17 +51,53 @@ const info = {
   temp,
 };
 
+const keepStdEnv = new Set([
+  'ARCH',
+  'EGID',
+  'EUID',
+  'HOME',
+  'HOSTNAME',
+  'LANG',
+  'LOCALE',
+  'OSTYPE',
+  'PATH',
+  'PWD',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'TZ',
+  'USER',
+  // Dynamic-loader and TLS-trust variables. The daemon re-spawns itself and
+  // forks workers that load native addons (better-sqlite3, node-datachannel)
+  // and, for unconfined caplets, foreign binaries (e.g. moonshine's manylinux
+  // wheels via nix-ld). Those need the ambient loader search path / nix-ld
+  // config and CA bundle to survive the env filter, or they fail to resolve
+  // their shared libraries at runtime. Only present when the host sets them.
+  'LD_LIBRARY_PATH',
+  'NIX_LD',
+  'NIX_LD_LIBRARY_PATH',
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR',
+]);
+
 /**
  * Used to filter ambient env when building background daemon env.
  *
  * @param {string} key
  */
 const allowEnvPass = key => {
-  // TODO probably better to use a more restrictive whitelist
   return (
-    key.startsWith('LOCKDOWN_') || key.startsWith('ENDO_')
-    // || key.startsWith('XDG_') // NOTE should not be necessary, as these are already systemd-injected
-    // || key === 'ONLY_WELL_FORMED_STRINGS_PASSABLE' // TODO need?
+    keepStdEnv.has(key) ||
+    key.startsWith('ENDO_') ||
+    key.startsWith('LOCKDOWN_') ||
+    key.startsWith('XDG_') ||
+    // A hosted daemon runs rootless Podman and the 9P mounter from ENDO_EXTRA
+    // setup scripts; these carry the container store, image, and mount
+    // configuration those subprocesses resolve from the environment.
+    key.startsWith('CLAUDE_') ||
+    key.startsWith('NINEP_') ||
+    key === 'CONTAINER_HOST' ||
+    key === 'CONTAINERS_CONF'
   );
 };
 
@@ -78,6 +113,19 @@ const filterEnv = (env = process.env) => {
     .map(([key, value = '']) => [key, value]);
 };
 
+/**
+ * @typedef {{
+ *   statePath: string,
+ *   ephemeralStatePath: string,
+ *   sockPath: string,
+ *   cachePath: string,
+ *   address: string,
+ *   gcEnabled: boolean,
+ *   registryUrl?: string,
+ * }} Config
+ */
+
+/** @type {Config} */
 const defaultConfig = {
   statePath: whereEndoState(process.platform, process.env, info),
   ephemeralStatePath: whereEndoEphemeralState(
@@ -89,9 +137,8 @@ const defaultConfig = {
   cachePath: whereEndoCache(process.platform, process.env, info),
   address: process.env.ENDO_ADDR || '127.0.0.1:8920',
   gcEnabled: process.env.ENDO_GC === '1',
+  registryUrl: process.env.ENDO_REGISTRY_URL || 'https://registry.npmjs.org',
 };
-/** @typedef {typeof defaultConfig} Config */
-
 /**
  * @param {Config} config
  */
@@ -102,6 +149,7 @@ const configToEnv = config => ({
   ENDO_CACHE_PATH: config.cachePath,
   ENDO_ADDR: config.address,
   ENDO_GC: config.gcEnabled ? '1' : '',
+  ENDO_REGISTRY_URL: config.registryUrl || defaultConfig.registryUrl,
 });
 
 /**
@@ -117,6 +165,7 @@ const configFromEnv = env => {
     ENDO_CACHE_PATH: cachePath = defaultConfig.cachePath,
     ENDO_ADDR: address = defaultConfig.address,
     ENDO_GC: gcEnabledStr,
+    ENDO_REGISTRY_URL: registryUrl = defaultConfig.registryUrl,
   } = env;
   return {
     statePath,
@@ -125,11 +174,12 @@ const configFromEnv = env => {
     cachePath,
     address,
     gcEnabled: gcEnabledStr === '1',
+    registryUrl,
   };
 };
 
 export const terminate = async (config = defaultConfig) => {
-  const { resolve: cancel, promise: cancelled } = makePromiseKit();
+  const { cancelled, cancel } = makeCancelKit();
   const { getBootstrap, closed } = await makeEndoClient(
     'harbinger',
     config.sockPath,
@@ -141,7 +191,6 @@ export const terminate = async (config = defaultConfig) => {
   await E(bootstrap)
     .terminate()
     .catch(() => {});
-  // @ts-expect-error zero-argument promise resolve
   cancel();
   await closed.catch(() => {});
 };
@@ -238,7 +287,7 @@ const runEngo = async (detached, config) => {
   const logPath = path.join(config.statePath, 'endo.log');
 
   const endoGoDaemonPath = url.fileURLToPath(
-    new URL('src/daemon-go.js', import.meta.url),
+    new URL('src/manager-go.js', import.meta.url),
   );
 
   const env = {
@@ -298,7 +347,7 @@ const runEndo = async (detached, config) => {
 
   const daemonPath =
     process.env.ENDO_DAEMON_PATH ||
-    url.fileURLToPath(new URL('src/daemon-node.js', import.meta.url));
+    url.fileURLToPath(new URL('src/manager-node.js', import.meta.url));
 
   // TODO modify node-powers to just rely on ENDO_* passed like engo by configToEnv
   const daemonArgs = [
@@ -355,9 +404,9 @@ const runEndo = async (detached, config) => {
   if (typeof message === 'object' && message !== null && 'type' in message) {
     if (message.type === 'ready') {
       // This message corresponds to process.send({ type: 'ready' }) in
-      // src/daemon-node-powers.js and indicates the daemon is ready to receive
+      // src/manager-node-powers.js and indicates the daemon is ready to receive
       // clients.
-      console.debug('endo daemon ready', message);
+      console.error('endo daemon ready', message);
     } else if (
       message.type === 'error' &&
       'message' in message &&
@@ -607,7 +656,7 @@ const readPidFile = async pidPath => {
 /** @type {EndProcPolicy} */
 const defaultEndProcPolicy = harden([
   { kill: 'SIGTERM' },
-  { wait: 2_000 }, // try SIGTERM for 2s
+  { wait: 2000 }, // try SIGTERM for 2s
   { kill: 'SIGKILL' },
   { wait: 400 }, // try SIGKILL for 0.4s
   { notify: 'warn' }, // or warn of zombie remnant
@@ -717,7 +766,7 @@ const killDaemonProcess = async config => {
   await politeEndProcess(pid, {
     // Wait up to 5s for the process to exit on its own
     // (graceful shutdown from a prior terminate() call).
-    waitBefore: 5_000,
+    waitBefore: 5000,
   });
 };
 
@@ -725,6 +774,9 @@ export const clean = async (config = defaultConfig) => {
   await null;
   if (process.platform !== 'win32') {
     await removePath(config.sockPath).catch(enoentOk);
+    // The marker sits beside the socket, outside the directories `purge`
+    // removes.
+    await removePath(socketLockPath(config.sockPath)).catch(enoentOk);
   }
   const pidPath = path.join(config.ephemeralStatePath, 'endo.pid');
   await fs.promises.rm(pidPath, { force: true }).catch(enoentOk);

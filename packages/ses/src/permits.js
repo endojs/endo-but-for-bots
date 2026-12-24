@@ -6,7 +6,7 @@ import { arrayPush, arrayForEach } from './commons.js';
 /** @import {GenericErrorConstructor} from '../types.js' */
 
 /**
- * Exports {@code permits}, a recursively defined
+ * Exports `permits`, a recursively defined
  * JSON record enumerating all intrinsics and their properties
  * according to ECMA specs.
  *
@@ -102,6 +102,27 @@ export const universalPropertyNames = {
   JSON: 'JSON',
   Reflect: 'Reflect',
 
+  // WHATWG Encoding Standard
+  // https://encoding.spec.whatwg.org/
+  // TextEncoder and TextDecoder are pure transformations between string and
+  // Uint8Array with no static side channels and no exposed iterator
+  // prototype. They are permitted universally; on hosts that do not provide
+  // them (XS), the sampling pass tolerates the absence.
+  TextEncoder: 'TextEncoder',
+  TextDecoder: 'TextDecoder',
+
+  // WHATWG URL Standard
+  // https://url.spec.whatwg.org/
+  // `URLSearchParams` is a pure, powerless data structure with no static
+  // side channels. It is permitted universally; its hidden iterator
+  // prototype is tamed separately (see `%URLSearchParamsIteratorPrototype%`).
+  // `URL` is *not* universal: it carries the createObjectURL` /
+  // `revokeObjectURL` authority, so it takes the `Date`-style split across
+  // `initialGlobalPropertyNames` (`%InitialURL%`) and `sharedGlobalPropertyNames`
+  // (`%SharedURL%`). On hosts that do not provide either (XS), the sampling
+  // pass tolerates the absence.
+  URLSearchParams: 'URLSearchParams',
+
   // *** Annex B
 
   escape: 'escape',
@@ -132,6 +153,15 @@ export const initialGlobalPropertyNames = {
   Error: '%InitialError%',
   RegExp: '%InitialRegExp%',
 
+  // WHATWG URL Standard
+  // https://url.spec.whatwg.org/
+  // The start compartment keeps the host's full `URL`, including the ambient
+  // `createObjectURL` / `revokeObjectURL` blob-registry methods, which a host
+  // application may legitimately need. Shared compartments receive the tamed
+  // `%SharedURL%` instead. `lockdown({ urlBlobTaming: 'remove' })` collapses
+  // the split by binding `%InitialURL%` to `%SharedURL%` as well.
+  URL: '%InitialURL%',
+
   // Omit `Symbol`, because we want the original to appear on the
   // start compartment without passing through the permits mechanism, since
   // we want to preserve all its properties, even if we never heard of them.
@@ -140,6 +170,7 @@ export const initialGlobalPropertyNames = {
   // *** Other Properties of the Global Object
 
   Math: '%InitialMath%',
+  Temporal: '%InitialTemporal%',
 
   // We move these from universalPropertyNames because the NaN side channel
   // means that they are not quite harmless.
@@ -183,9 +214,17 @@ export const sharedGlobalPropertyNames = {
   RegExp: '%SharedRegExp%',
   Symbol: '%SharedSymbol%',
 
+  // WHATWG URL Standard
+  // https://url.spec.whatwg.org/
+  // The tamed `URL`: same prototype as `%InitialURL%` (so `instanceof URL` holds
+  // across the boundary), but `createObjectURL` / `revokeObjectURL` are
+  // omitted.
+  URL: '%SharedURL%',
+
   // *** Other Properties of the Global Object
 
   Math: '%SharedMath%',
+  Temporal: '%SharedTemporal%',
 
   // TODO Temporal
   // https://github.com/tc39/proposal-temporal
@@ -257,20 +296,20 @@ export { NativeErrors };
  *     are also considered blacklisted and are removed.
  * <li>A string value equal to a primitive ("number", "string", etc),
  *     in which case the property is permitted if its value property
- *     is typeof the given type. For example, {@code "Infinity"} leads to
- *     "number" and property values that fail {@code typeof "number"}.
+ *     is typeof the given type. For example, `Infinity` leads to
+ *     "number" and property values that fail `typeof "number"`.
  *     are removed.
  * <li>A string value equal to an intinsic name ("ObjectPrototype",
  *     "Array", etc), in which case the property permitted if its
  *     value property is equal to the value of the corresponfing
- *     intrinsics. For example, {@code Map.prototype} leads to
+ *     intrinsics. For example, `Map.prototype` leads to
  *     "MapPrototype" and the property is removed if its value is
  *     not equal to %MapPrototype%
  * <li>Another record, in which case this property is simply
  *     permitted and that next record represents the disposition of
- *     the object which is its value. For example, {@code "Object"}
- *     leads to another record explaining what properties {@code
- *     "Object"} may have and how each such property should be treated.
+ *     the object which is its value. For example, `Object`
+ *     leads to another record explaining what properties
+ *     `Object` may have and how each such property should be treated.
  *
  * <p>Notes:
  * <li>"[[Proto]]" is used to refer to the "[[Prototype]]" internal
@@ -865,6 +904,99 @@ export const permitted = {
     getYear: fn,
     setYear: fn,
     toGMTString: fn,
+
+    toTemporalInstant: fn,
+  },
+
+  // WHATWG URL Standard
+  // https://url.spec.whatwg.org/
+
+  // `%InitialURL%` is the powered start-compartment binding. It keeps the
+  // ambient blob-registry statics; on hosts that lack them (or under
+  // `urlBlobTaming: 'remove'`, where `%InitialURL%` is bound to `%SharedURL%`)
+  // they are simply absent, which the whitelist pass tolerates.
+  '%InitialURL%': {
+    // Properties of the URL Constructor
+    '[[Proto]]': '%FunctionPrototype%',
+    parse: fn,
+    canParse: fn,
+    // Ambient blob-registry authority the start compartment may keep.
+    createObjectURL: fn,
+    revokeObjectURL: fn,
+    prototype: '%URLPrototype%',
+  },
+
+  // `%SharedURL%` is the tamed binding installed on every compartment created
+  // after lockdown. It omits `createObjectURL` and `revokeObjectURL` so a
+  // shared compartment cannot mint or revoke blob URLs.
+  '%SharedURL%': {
+    // Properties of the URL Constructor
+    '[[Proto]]': '%FunctionPrototype%',
+    parse: fn,
+    canParse: fn,
+    prototype: '%URLPrototype%',
+  },
+
+  '%URLPrototype%': {
+    // `constructor` points at the tamed `%SharedURL%` so no compartment
+    // reaches the powered `%InitialURL%` via `URL.prototype.constructor`, mirroring
+    // how `%DatePrototype%.constructor` points at `%SharedDate%`.
+    constructor: '%SharedURL%',
+    hash: accessor,
+    host: accessor,
+    hostname: accessor,
+    href: accessor,
+    // `origin` and `searchParams` are read-only in the WHATWG standard.
+    origin: getter,
+    password: accessor,
+    pathname: accessor,
+    port: accessor,
+    protocol: accessor,
+    search: accessor,
+    searchParams: getter,
+    username: accessor,
+    toJSON: fn,
+    toString: fn,
+    '@@toStringTag': 'string',
+  },
+
+  URLSearchParams: {
+    // Properties of the URLSearchParams Constructor
+    '[[Proto]]': '%FunctionPrototype%',
+    prototype: '%URLSearchParamsPrototype%',
+  },
+
+  '%URLSearchParamsPrototype%': {
+    constructor: 'URLSearchParams',
+    append: fn,
+    delete: fn,
+    get: fn,
+    getAll: fn,
+    has: fn,
+    set: fn,
+    sort: fn,
+    size: getter,
+    toString: fn,
+    // Each returns an instance of `%URLSearchParamsIteratorPrototype%`, tamed
+    // below.
+    entries: fn,
+    forEach: fn,
+    keys: fn,
+    values: fn,
+    '@@iterator': fn,
+    '@@toStringTag': 'string',
+  },
+
+  // The URLSearchParams iterator prototype has no name on the global; it is
+  // reachable only by walking an instance (see `get-anonymous-intrinsics.js`,
+  // which samples it). Taming it here keeps a compartment holding a single
+  // `URLSearchParams` from mutating every other compartment's iteration.
+  '%URLSearchParamsIteratorPrototype%': {
+    '[[Proto]]': '%IteratorPrototype%',
+    next: fn,
+    // `return` is absent on some hosts (e.g. Node); permitted when present.
+    return: fn,
+    '@@toStringTag': 'string',
   },
 
   // Text Processing
@@ -1253,6 +1385,8 @@ export const permitted = {
     entries: fn,
     forEach: fn,
     get: fn,
+    getOrInsert: fn,
+    getOrInsertComputed: fn,
     has: fn,
     keys: fn,
     set: fn,
@@ -1324,6 +1458,8 @@ export const permitted = {
     constructor: 'WeakMap',
     delete: fn,
     get: fn,
+    getOrInsert: fn,
+    getOrInsertComputed: fn,
     has: fn,
     set: fn,
     '@@toStringTag': 'string',
@@ -1364,30 +1500,6 @@ export const permitted = {
     '@@toStringTag': 'string',
     // See https://github.com/Moddable-OpenSource/moddable/issues/523
     concat: false,
-    // See https://github.com/tc39/proposal-resizablearraybuffer
-    transfer: fn,
-    resize: fn,
-    resizable: getter,
-    maxByteLength: getter,
-    // https://github.com/tc39/proposal-arraybuffer-transfer
-    transferToFixedLength: fn,
-    detached: getter,
-    // https://github.com/endojs/endo/pull/2309#issuecomment-2155513240
-    // to be proposed
-    transferToImmutable: fn,
-    sliceToImmutable: fn,
-    immutable: getter,
-  },
-
-  // If this exists, it is purely an artifact of how we currently shim
-  // `transferToImmutable`. As natively implemented, there would be no
-  // such extra prototype.
-  '%ImmutableArrayBufferPrototype%': {
-    '[[Proto]]': '%ArrayBufferPrototype%',
-    byteLength: getter,
-    slice: fn,
-    // See https://github.com/endojs/endo/tree/master/packages/immutable-arraybuffer#purposeful-violation
-    '@@toStringTag': 'string',
     // See https://github.com/tc39/proposal-resizablearraybuffer
     transfer: fn,
     resize: fn,
@@ -1740,6 +1852,384 @@ export const permitted = {
     revocable: fn,
   },
 
+  '%Temporal.PlainDatePrototype%': {
+    constructor: '%Temporal.PlainDate%',
+    era: accessor,
+    eraYear: accessor,
+    calendarId: accessor,
+    year: accessor,
+    month: accessor,
+    monthCode: accessor,
+    day: accessor,
+    dayOfWeek: accessor,
+    dayOfYear: accessor,
+    weekOfYear: accessor,
+    yearOfWeek: accessor,
+    daysInWeek: accessor,
+    daysInMonth: accessor,
+    daysInYear: accessor,
+    monthsInYear: accessor,
+    inLeapYear: accessor,
+    toPlainYearMonth: fn,
+    toPlainMonthDay: fn,
+    add: fn,
+    subtract: fn,
+    with: fn,
+    withCalendar: fn,
+    until: fn,
+    since: fn,
+    equals: fn,
+    toPlainDateTime: fn,
+    toZonedDateTime: fn,
+    toString: fn,
+    toLocaleString: fn,
+    toJSON: fn,
+    valueOf: fn,
+    '@@toStringTag': 'string',
+  },
+  '%Temporal.PlainDate%': {
+    '[[Proto]]': '%FunctionPrototype%',
+    length: 'number',
+    name: 'string',
+    prototype: '%Temporal.PlainDatePrototype%',
+    from: fn,
+    compare: fn,
+  },
+
+  '%Temporal.PlainTimePrototype%': {
+    constructor: '%Temporal.PlainTime%',
+    hour: accessor,
+    minute: accessor,
+    second: accessor,
+    millisecond: accessor,
+    microsecond: accessor,
+    nanosecond: accessor,
+    add: fn,
+    subtract: fn,
+    with: fn,
+    until: fn,
+    since: fn,
+    round: fn,
+    equals: fn,
+    toLocaleString: fn,
+    toString: fn,
+    toJSON: fn,
+    valueOf: fn,
+    '@@toStringTag': 'string',
+  },
+  '%Temporal.PlainTime%': {
+    '[[Proto]]': '%FunctionPrototype%',
+    length: 'number',
+    name: 'string',
+    prototype: '%Temporal.PlainTimePrototype%',
+    from: fn,
+    compare: fn,
+  },
+
+  '%Temporal.PlainDateTimePrototype%': {
+    constructor: '%Temporal.PlainDateTime%',
+    calendarId: accessor,
+    era: accessor,
+    eraYear: accessor,
+    year: accessor,
+    month: accessor,
+    monthCode: accessor,
+    day: accessor,
+    hour: accessor,
+    minute: accessor,
+    second: accessor,
+    millisecond: accessor,
+    microsecond: accessor,
+    nanosecond: accessor,
+    dayOfWeek: accessor,
+    dayOfYear: accessor,
+    weekOfYear: accessor,
+    yearOfWeek: accessor,
+    daysInWeek: accessor,
+    daysInMonth: accessor,
+    daysInYear: accessor,
+    monthsInYear: accessor,
+    inLeapYear: accessor,
+    with: fn,
+    withCalendar: fn,
+    withPlainTime: fn,
+    add: fn,
+    subtract: fn,
+    until: fn,
+    since: fn,
+    round: fn,
+    equals: fn,
+    toLocaleString: fn,
+    toJSON: fn,
+    toString: fn,
+    valueOf: fn,
+    toZonedDateTime: fn,
+    toPlainDate: fn,
+    toPlainTime: fn,
+    '@@toStringTag': 'string',
+  },
+  '%Temporal.PlainDateTime%': {
+    '[[Proto]]': '%FunctionPrototype%',
+    length: 'number',
+    name: 'string',
+    prototype: '%Temporal.PlainDateTimePrototype%',
+    from: fn,
+    compare: fn,
+  },
+
+  '%Temporal.ZonedDateTimePrototype%': {
+    constructor: '%Temporal.ZonedDateTime%',
+    timeZoneId: accessor,
+    calendarId: accessor,
+    era: accessor,
+    eraYear: accessor,
+    year: accessor,
+    month: accessor,
+    monthCode: accessor,
+    day: accessor,
+    hour: accessor,
+    minute: accessor,
+    second: accessor,
+    millisecond: accessor,
+    microsecond: accessor,
+    nanosecond: accessor,
+    epochMilliseconds: accessor,
+    epochNanoseconds: accessor,
+    dayOfWeek: accessor,
+    dayOfYear: accessor,
+    weekOfYear: accessor,
+    yearOfWeek: accessor,
+    hoursInDay: accessor,
+    daysInWeek: accessor,
+    daysInMonth: accessor,
+    daysInYear: accessor,
+    monthsInYear: accessor,
+    inLeapYear: accessor,
+    offsetNanoseconds: accessor,
+    offset: accessor,
+    with: fn,
+    withCalendar: fn,
+    withPlainTime: fn,
+    withTimeZone: fn,
+    add: fn,
+    subtract: fn,
+    until: fn,
+    since: fn,
+    round: fn,
+    equals: fn,
+    toLocaleString: fn,
+    toString: fn,
+    toJSON: fn,
+    valueOf: fn,
+    startOfDay: fn,
+    getTimeZoneTransition: fn,
+    toInstant: fn,
+    toPlainDate: fn,
+    toPlainTime: fn,
+    toPlainDateTime: fn,
+    '@@toStringTag': 'string',
+  },
+  '%Temporal.ZonedDateTime%': {
+    '[[Proto]]': '%FunctionPrototype%',
+    length: 'number',
+    name: 'string',
+    prototype: '%Temporal.ZonedDateTimePrototype%',
+    from: fn,
+    compare: fn,
+  },
+
+  '%Temporal.DurationPrototype%': {
+    constructor: '%Temporal.Duration%',
+    years: accessor,
+    months: accessor,
+    weeks: accessor,
+    days: accessor,
+    hours: accessor,
+    minutes: accessor,
+    seconds: accessor,
+    milliseconds: accessor,
+    microseconds: accessor,
+    nanoseconds: accessor,
+    sign: accessor,
+    blank: accessor,
+    with: fn,
+    negated: fn,
+    abs: fn,
+    add: fn,
+    subtract: fn,
+    round: fn,
+    total: fn,
+    toLocaleString: fn,
+    toString: fn,
+    toJSON: fn,
+    valueOf: fn,
+    '@@toStringTag': 'string',
+  },
+  '%Temporal.Duration%': {
+    '[[Proto]]': '%FunctionPrototype%',
+    length: 'number',
+    name: 'string',
+    prototype: '%Temporal.DurationPrototype%',
+    from: fn,
+    compare: fn,
+  },
+
+  '%Temporal.InstantPrototype%': {
+    constructor: '%Temporal.Instant%',
+    epochMilliseconds: accessor,
+    epochNanoseconds: accessor,
+    add: fn,
+    subtract: fn,
+    until: fn,
+    since: fn,
+    round: fn,
+    equals: fn,
+    toLocaleString: fn,
+    toString: fn,
+    toJSON: fn,
+    valueOf: fn,
+    toZonedDateTimeISO: fn,
+    '@@toStringTag': 'string',
+  },
+  '%Temporal.Instant%': {
+    '[[Proto]]': '%FunctionPrototype%',
+    length: 'number',
+    name: 'string',
+    prototype: '%Temporal.InstantPrototype%',
+    from: fn,
+    fromEpochMilliseconds: fn,
+    fromEpochNanoseconds: fn,
+    compare: fn,
+  },
+
+  '%Temporal.PlainYearMonthPrototype%': {
+    constructor: '%Temporal.PlainYearMonth%',
+    calendarId: accessor,
+    era: accessor,
+    eraYear: accessor,
+    year: accessor,
+    month: accessor,
+    monthCode: accessor,
+    daysInYear: accessor,
+    daysInMonth: accessor,
+    monthsInYear: accessor,
+    inLeapYear: accessor,
+    with: fn,
+    add: fn,
+    subtract: fn,
+    until: fn,
+    since: fn,
+    equals: fn,
+    toLocaleString: fn,
+    toString: fn,
+    toJSON: fn,
+    valueOf: fn,
+    toPlainDate: fn,
+    '@@toStringTag': 'string',
+  },
+  '%Temporal.PlainYearMonth%': {
+    '[[Proto]]': '%FunctionPrototype%',
+    length: 'number',
+    name: 'string',
+    prototype: '%Temporal.PlainYearMonthPrototype%',
+    from: fn,
+    compare: fn,
+  },
+
+  '%Temporal.PlainMonthDayPrototype%': {
+    constructor: '%Temporal.PlainMonthDay%',
+    calendarId: accessor,
+    monthCode: accessor,
+    day: accessor,
+    with: fn,
+    equals: fn,
+    toLocaleString: fn,
+    toString: fn,
+    toJSON: fn,
+    valueOf: fn,
+    toPlainDate: fn,
+    '@@toStringTag': 'string',
+  },
+  '%Temporal.PlainMonthDay%': {
+    '[[Proto]]': '%FunctionPrototype%',
+    length: 'number',
+    name: 'string',
+    prototype: '%Temporal.PlainMonthDayPrototype%',
+    from: fn,
+  },
+
+  '%Temporal.Now%': {
+    instant: fn,
+    timeZoneId: fn,
+    plainDateTimeISO: fn,
+    zonedDateTimeISO: fn,
+    plainDateISO: fn,
+    plainTimeISO: fn,
+    '@@toStringTag': 'string',
+  },
+
+  '%InitialTemporal%': {
+    Now: '%Temporal.Now%',
+    PlainDate: '%Temporal.PlainDate%',
+    PlainTime: '%Temporal.PlainTime%',
+    PlainDateTime: '%Temporal.PlainDateTime%',
+    ZonedDateTime: '%Temporal.ZonedDateTime%',
+    Duration: '%Temporal.Duration%',
+    Instant: '%Temporal.Instant%',
+    PlainYearMonth: '%Temporal.PlainYearMonth%',
+    PlainMonthDay: '%Temporal.PlainMonthDay%',
+    '@@toStringTag': 'string',
+  },
+  '%SharedTemporal%': {
+    PlainDate: '%Temporal.PlainDate%',
+    PlainTime: '%Temporal.PlainTime%',
+    PlainDateTime: '%Temporal.PlainDateTime%',
+    ZonedDateTime: '%Temporal.ZonedDateTime%',
+    Duration: '%Temporal.Duration%',
+    Instant: '%Temporal.Instant%',
+    PlainYearMonth: '%Temporal.PlainYearMonth%',
+    PlainMonthDay: '%Temporal.PlainMonthDay%',
+    '@@toStringTag': 'string',
+  },
+
+  // WHATWG Encoding Standard
+  // https://encoding.spec.whatwg.org/
+
+  TextEncoder: {
+    // Properties of the TextEncoder Constructor
+    '[[Proto]]': '%FunctionPrototype%',
+    prototype: '%TextEncoderPrototype%',
+  },
+
+  '%TextEncoderPrototype%': {
+    constructor: 'TextEncoder',
+    encode: fn,
+    encodeInto: fn,
+    encoding: getter,
+    '@@toStringTag': 'string',
+
+    // Non-standard property used by Node.js
+    'RegisteredSymbol(nodejs.util.inspect.custom)': false,
+  },
+
+  TextDecoder: {
+    // Properties of the TextDecoder Constructor
+    '[[Proto]]': '%FunctionPrototype%',
+    prototype: '%TextDecoderPrototype%',
+  },
+
+  '%TextDecoderPrototype%': {
+    constructor: 'TextDecoder',
+    decode: fn,
+    encoding: getter,
+    fatal: getter,
+    ignoreBOM: getter,
+    '@@toStringTag': 'string',
+
+    // Non-standard property used by Node.js
+    'RegisteredSymbol(nodejs.util.inspect.custom)': false,
+  },
+
   // Appendix B
 
   // Annex B: Additional Properties of the Global Object
@@ -1770,6 +2260,7 @@ export const permitted = {
     load: asyncFn,
     importNow: fn,
     module: fn,
+    __noNamespaceBox__: getter,
     '@@toStringTag': 'string',
   },
 

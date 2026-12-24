@@ -1,5 +1,4 @@
 // @ts-nocheck
-/* global process, setTimeout */
 
 // Establish a perimeter:
 // eslint-disable-next-line import/order
@@ -9,10 +8,24 @@ import test from 'ava';
 import url from 'url';
 import path from 'path';
 import fs from 'fs';
-import { E, Far } from '@endo/far';
+import * as crypto from 'node:crypto';
+import * as popen from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { E } from '@endo/eventual-send';
+import { Far } from '@endo/pass-style';
 import { makePromiseKit } from '@endo/promise-kit';
-import { start, stop, purge, makeEndoClient, makeReaderRef } from '../index.js';
+import { encodeHex } from '@endo/hex';
+import { decodeBase64 } from '@endo/base64';
+import { bytesReaderFromIterator } from '@endo/exo-stream/bytes-reader-from-iterator.js';
+import { start, stop, purge, makeEndoClient } from '../index.js';
 import { parseId } from '../src/formula-identifier.js';
+import { makeDaemon } from '../src/manager.js';
+import {
+  gunzip,
+  makeCryptoPowers,
+  makeDaemonicPowers,
+  makeFilePowers,
+} from '../src/manager-node-powers.js';
 
 const { raw } = String;
 
@@ -86,6 +99,19 @@ const prepareConfig = async t => {
     ...makeConfig('tmp', getConfigDirectoryName(t.title, t.context.length)),
     gcEnabled: true,
   };
+  if (process.platform !== 'win32') {
+    // Unix sockets have a short path limit even when the checkout is nested.
+    const socketDirectory = await fs.promises.mkdtemp(
+      path.join(tmpdir(), 'endo-gc-'),
+    );
+    t.teardown(async () => {
+      // AVA runs this before afterEach.always: leave the socket available
+      // until the graceful shutdown request has been sent.
+      await stop(config);
+      await fs.promises.rm(socketDirectory, { recursive: true, force: true });
+    });
+    config.sockPath = path.join(socketDirectory, 'endo.sock');
+  }
 
   await purge(config);
   await start(config);
@@ -123,8 +149,12 @@ test.afterEach.always(async t => {
   }
 });
 
-const contentPathOf = (statePath, sha256) =>
-  path.join(statePath, 'store-sha256', sha256);
+// Both blobs and trees report the content hash with sha256() as
+// base64; the content store keys files by the hex digest, so convert via
+// storeKeyOf wherever the store address is needed.
+const storeKeyOf = hashBase64 => encodeHex(decodeBase64(hashBase64));
+const contentPathOf = (statePath, hashBase64) =>
+  path.join(statePath, 'store-sha256', storeKeyOf(hashBase64));
 
 const mountPathOf = (statePath, formulaNumber) =>
   path.join(statePath, 'mounts', formulaNumber);
@@ -133,7 +163,9 @@ test('content-store blob is reclaimed when its only formula is collected', async
   const { cancelled, config } = await prepareConfig(t);
   const { host } = await makeHost(config, cancelled);
 
-  const readerRef = makeReaderRef([new TextEncoder().encode('blob-content')]);
+  const readerRef = bytesReaderFromIterator([
+    new TextEncoder().encode('blob-content'),
+  ]);
   const blob = await E(host).storeBlob(readerRef, 'lonely-blob');
   const sha256 = await E(blob).sha256();
 
@@ -154,8 +186,14 @@ test('content-store blob survives when a sibling formula still references the sa
 
   const bytes = new TextEncoder().encode('shared-content');
 
-  const blobA = await E(host).storeBlob(makeReaderRef([bytes]), 'twin-a');
-  const blobB = await E(host).storeBlob(makeReaderRef([bytes]), 'twin-b');
+  const blobA = await E(host).storeBlob(
+    bytesReaderFromIterator([bytes]),
+    'twin-a',
+  );
+  const blobB = await E(host).storeBlob(
+    bytesReaderFromIterator([bytes]),
+    'twin-b',
+  );
 
   const shaA = await E(blobA).sha256();
   const shaB = await E(blobB).sha256();
@@ -223,10 +261,9 @@ test('content-store blob from a readable-tree formula is reclaimed when the tree
       if (name !== 'only.txt') {
         throw new TypeError(`Unknown name: ${JSON.stringify(name)}`);
       }
-      return Far('TestBlob', {
-        streamBase64: () =>
-          makeReaderRef([new TextEncoder().encode('tree-only-content')]),
-      });
+      return bytesReaderFromIterator([
+        new TextEncoder().encode('tree-only-content'),
+      ]);
     },
     has: async (/** @type {string} */ name) => name === 'only.txt',
   });
@@ -234,6 +271,10 @@ test('content-store blob from a readable-tree formula is reclaimed when the tree
   await E(host).storeTree(remoteTree, 'lonely-tree');
   const tree = await E(host).lookup(['lonely-tree']);
   const sha256 = await E(tree).sha256();
+
+  const size = /** @type {bigint} */ (await E(tree).size());
+  t.is(typeof size, 'bigint');
+  t.true(size > 0n);
 
   const filePath = contentPathOf(config.statePath, sha256);
   t.true(fs.existsSync(filePath), 'tree root JSON written to content store');
@@ -267,9 +308,7 @@ const makeRemoteBlobTree = (blobs, subtrees = {}) => {
     lookup: async (/** @type {string} */ name) => {
       if (Object.prototype.hasOwnProperty.call(blobs, name)) {
         const bytes = blobs[name];
-        return Far('TestBlob', {
-          streamBase64: () => makeReaderRef([bytes]),
-        });
+        return bytesReaderFromIterator([bytes]);
       }
       if (Object.prototype.hasOwnProperty.call(subtrees, name)) {
         return subtrees[name];
@@ -282,6 +321,140 @@ const makeRemoteBlobTree = (blobs, subtrees = {}) => {
 
 const storeDirEntries = statePath =>
   fs.readdirSync(path.join(statePath, 'store-sha256'));
+
+for (const retainSurvivor of [false, true]) {
+  test.serial(
+    `tree cleanup retries child after root removal, new survivor: ${retainSurvivor}`,
+    async t => {
+      t.timeout(15_000);
+      const temporary = await fs.promises.mkdtemp(
+        path.join(tmpdir(), 'endo-content-retry-'),
+      );
+      t.teardown(() =>
+        fs.promises.rm(temporary, { recursive: true, force: true }),
+      );
+      const cancelled = makePromiseKit();
+      void cancelled.promise.catch(() => {});
+      t.teardown(() => cancelled.reject(Error('Test finished')));
+      const statePath = path.join(temporary, 'state');
+      const powers = await makeDaemonicPowers({
+        config: {
+          statePath,
+          ephemeralStatePath: path.join(temporary, 'ephemeral'),
+          cachePath: path.join(temporary, 'cache'),
+          sockPath: path.join(temporary, 'socket'),
+        },
+        cancelled: cancelled.promise,
+        fs,
+        popen,
+        url,
+        filePowers: makeFilePowers({ fs, path }),
+        cryptoPowers: makeCryptoPowers(crypto),
+        registryPowers: {
+          fetch: async () => {
+            throw Error('Unexpected network');
+          },
+          gunzip,
+          createHash: crypto.createHash,
+        },
+      });
+      await powers.persistence.initializePersistence();
+      const content = powers.persistence.makeContentStore();
+      const attempts = new Map();
+      let childHash;
+      let failChild = true;
+      const daemon = await makeDaemon(
+        {
+          ...powers,
+          control: {
+            makeWorker: async (
+              _id,
+              _facet,
+              workerCancelled,
+              forceCancelled,
+            ) => {
+              void forceCancelled.catch(() => {});
+              return {
+                workerDaemonFacet: Far('UnusedWorker', { terminate: () => {} }),
+                workerTerminated: workerCancelled.catch(() => {}),
+              };
+            },
+          },
+          persistence: harden({
+            ...powers.persistence,
+            makeContentStore: () =>
+              harden({
+                ...content,
+                remove: async hash => {
+                  attempts.set(hash, (attempts.get(hash) || 0) + 1);
+                  if (hash === childHash && failChild) {
+                    throw Error('Injected child removal failure');
+                  }
+                  return content.remove(hash);
+                },
+              }),
+          }),
+        },
+        'content-collection-retry-test',
+        cancelled.reject,
+        cancelled.promise,
+        {},
+        { gcEnabled: true },
+      );
+      t.teardown(() => daemon.cancelGracePeriod(Error('Test finished')));
+      const host = await E(daemon.endoBootstrap).host();
+      const bytes = new TextEncoder().encode(
+        'retained-child-after-root-removal',
+      );
+      await E(host).storeTree(
+        makeRemoteBlobTree({ 'child.txt': bytes }),
+        'victim',
+      );
+      const tree = await E(host).lookup(['victim']);
+      const rootHash = storeKeyOf(await E(tree).sha256());
+      const entries = await content.fetch(rootHash).json();
+      [[, , childHash]] = entries;
+      t.is(typeof childHash, 'string');
+      await t.throwsAsync(E(host).remove('victim'), {
+        message: /Collected storage cleanup failed/,
+      });
+      t.false(await content.has(rootHash), 'root deletion succeeded');
+      t.true(await content.has(childHash), 'failed child remains');
+      t.is(attempts.get(rootHash), 1);
+      t.is(attempts.get(childHash), 1);
+
+      if (retainSurvivor) {
+        // Keep the fault active through intermediate graph drains until the
+        // newly published formula protects the old child candidate.
+        await E(host).storeBlob(bytesReaderFromIterator([bytes]), 'survivor');
+      }
+      failChild = false;
+      const childAttempts = attempts.get(childHash);
+      await E(host).makeDirectory('retry-trigger');
+      await E(host).remove('retry-trigger');
+      t.is(
+        attempts.get(rootHash),
+        1,
+        'successful root removal is not replayed',
+      );
+      if (retainSurvivor) {
+        t.is(attempts.get(childHash), childAttempts, 'survivor prevents retry');
+        t.true(await content.has(childHash));
+        const survivor = await E(host).lookup(['survivor']);
+        t.is(await E(survivor).text(), new TextDecoder().decode(bytes));
+        await E(host).remove('survivor');
+        t.false(await content.has(childHash), 'last owner can reclaim child');
+      } else {
+        t.is(attempts.get(childHash), childAttempts + 1);
+        t.false(
+          await content.has(childHash),
+          'original child candidate retried',
+        );
+      }
+      t.deepEqual(storeDirEntries(statePath), []);
+    },
+  );
+}
 
 test('readable-tree collection reclaims transitively-referenced child blob hashes', async t => {
   const { cancelled, config } = await prepareConfig(t);
@@ -301,10 +474,11 @@ test('readable-tree collection reclaims transitively-referenced child blob hashe
   // so the assertion can name the leaked candidates explicitly.
   const beforeEntries = storeDirEntries(config.statePath);
   t.true(
-    beforeEntries.includes(rootSha256),
+    beforeEntries.includes(storeKeyOf(rootSha256)),
     'tree root JSON present before collection',
   );
-  const leafHashesBefore = beforeEntries.filter(name => name !== rootSha256);
+  const rootKey = storeKeyOf(rootSha256);
+  const leafHashesBefore = beforeEntries.filter(name => name !== rootKey);
   t.is(
     leafHashesBefore.length,
     2,
@@ -337,7 +511,7 @@ test('readable-tree collection preserves a child blob hash that a surviving read
   // and as a leaf inside a readable-tree.  checkinTree dedupes on
   // sha256, so both formulas reference the same content-store hash.
   const sharedBlob = await E(host).storeBlob(
-    makeReaderRef([sharedBytes]),
+    bytesReaderFromIterator([sharedBytes]),
     'shared-leaf-blob',
   );
   const sharedSha256 = await E(sharedBlob).sha256();
@@ -353,11 +527,11 @@ test('readable-tree collection preserves a child blob hash that a surviving read
 
   const beforeEntries = storeDirEntries(config.statePath);
   t.true(
-    beforeEntries.includes(rootSha256),
+    beforeEntries.includes(storeKeyOf(rootSha256)),
     'tree root JSON present before collection',
   );
   t.true(
-    beforeEntries.includes(sharedSha256),
+    beforeEntries.includes(storeKeyOf(sharedSha256)),
     'shared blob hash present before collection',
   );
 
@@ -378,7 +552,7 @@ test('readable-tree collection preserves a child blob hash that a surviving read
   const afterEntries = storeDirEntries(config.statePath);
   t.deepEqual(
     afterEntries,
-    [sharedSha256],
+    [storeKeyOf(sharedSha256)],
     'only the shared blob hash remains; tree-only entries reclaimed',
   );
 
@@ -408,7 +582,7 @@ test('readable-tree collection walks nested subtrees and reclaims grandchild has
   // top.txt blob, grand.txt blob.
   const beforeEntries = storeDirEntries(config.statePath);
   t.true(
-    beforeEntries.includes(rootSha256),
+    beforeEntries.includes(storeKeyOf(rootSha256)),
     'outer tree root JSON present before collection',
   );
   t.is(

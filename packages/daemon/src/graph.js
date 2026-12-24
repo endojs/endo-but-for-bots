@@ -1,6 +1,7 @@
 // @ts-check
 
-/** @import { Formula, FormulaIdentifier } from './types.js' */
+/** @import { FormulaIdentifier } from './types.js' */
+/** @import { FormulaMetadata } from './formula-cache.js' */
 
 /**
  * @typedef {object} LabeledEdge
@@ -14,6 +15,12 @@
  * @property {FormulaIdentifier} [referencedBy] - source group representative
  * @property {string[]} [labels] - edge labels from source
  * @property {'root'} [type] - present if this is a root group
+ * @property {string[]} [formulaTypes] - per-member formula type
+ *   (e.g. `pet-store`, `eval`, `endo`), in the same order as
+ *   `groupMembers`. Populated by the daemon's resolver pass; the
+ *   graph layer itself does not know formula types, so this field
+ *   is absent on raw segments and present after the daemon's
+ *   `listRetentionPaths` rewrite.
  */
 
 /** @typedef {RetentionPathSegment[]} RetentionPath */
@@ -42,7 +49,7 @@
  * it is collected immediately.
  *
  * @param {object} args
- * @param {(formula: Formula) => Array<[string, FormulaIdentifier]>} args.extractLabeledDeps
+ * @param {(formula: FormulaMetadata) => Array<[string, FormulaIdentifier]>} args.extractLabeledDeps
  * @param {(id: FormulaIdentifier) => boolean} args.isLocalId
  * @param {(collectedIds: FormulaIdentifier[]) => void} args.onCollect
  */
@@ -473,7 +480,7 @@ export const makeFormulaGraph = ({
    * group-level edges, and unions related formulas.
    *
    * @param {FormulaIdentifier} id
-   * @param {Formula} formula
+   * @param {FormulaMetadata} formula
    */
   const onFormulaAdded = (id, formula) => {
     // Suppress collection during formula addition. Unions performed

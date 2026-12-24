@@ -1,5 +1,85 @@
 # @endo/compartment-mapper
 
+## 2.4.0
+
+### Minor Changes
+
+- [#3221](https://github.com/endojs/endo/pull/3221) [`e054d1a`](https://github.com/endojs/endo/commit/e054d1a92032c40593388e7839c1e538e4b1a107) Thanks [@boneskull](https://github.com/boneskull)! - Expose `findUnknownCanonicalNames()` from new export `@endo/compartment-mapper/policy.js`.
+
+- [#3338](https://github.com/endojs/endo/pull/3338) [`34da8b4`](https://github.com/endojs/endo/commit/34da8b493807d92901fb834bab8158f2db397d34) Thanks [@boneskull](https://github.com/boneskull)! - Added support for dynamic `import()` of absolute paths (POSIX/Win32). Added support for absolute Win32 paths to dynamic `require()`.
+
+  Dynamic `import()` of absolute paths in a POSIX environment requires a `ReadPowers` object containing an `isAbsolute` function (`IsAbsoluteFn`). A `pathToFileURL` function (`PathToFileURLFn`) is strongly recommended.
+
+  For absolute path support in a Windows environment (for both dynamic `import()` and `require()`), a `ReadPowers` object _must_ supply `isAbsolute` and `pathToFileURL`.
+
+  Dynamic `require()` support for absolute paths retains the current baseline `ReadPowers` object requirements; see [`README.md`](https://github.com/endojs/endo/blob/master/packages/compartment-mapper/README.md) for details.
+
+- [#3220](https://github.com/endojs/endo/pull/3220) [`be222ee`](https://github.com/endojs/endo/commit/be222ee40d1e552a52ca11af91ab5895a2dbe979) Thanks [@boneskull](https://github.com/boneskull)! - Expose Babel-based CJS parser, `parse-cjs-babel`. Expose shared functionality for wrapping CJS functors with `__dirname`, `__filename`, etc. Add support for dynamic `import()` (`parse-cjs-babel` only). Fix incorrect typings of `PackageDataHook`'s parameter.
+
+### Patch Changes
+
+- [#3247](https://github.com/endojs/endo/pull/3247) [`73e03aa`](https://github.com/endojs/endo/commit/73e03aa5bc461cd6eef3fc59dee50ab33ee174cf) Thanks [@boneskull](https://github.com/boneskull)! - Fixes `CompartmentDescriptor` so that it is generic on the `PackagePolicy`; externally-defined `ParseFn`s can now refer to the specific contents of a custom `PackagePolicy` present in a `CompartmentDescriptor`.
+
+  Introduces `ParseSourceMapHook`; differentiated from `@endo/module-source`'s `SourceMapHook`.
+
+  Fixes type of `PolicyItem`; eliminates confusion between `void` (no extra union members) and `any` (`SomePackagePolicy`).
+
+- Updated dependencies [[`4da9a99`](https://github.com/endojs/endo/commit/4da9a9959e4376c5760a3232e978a4f8fe4ac6b7), [`eeefaa0`](https://github.com/endojs/endo/commit/eeefaa0100625d6ef7b712e7b79b2223d9e30a85), [`d47d74f`](https://github.com/endojs/endo/commit/d47d74f3139e737de932b3cb59b2b62d4c055299), [`a85b212`](https://github.com/endojs/endo/commit/a85b212344b2a1e2329e55852e11c590828fc450), [`8906393`](https://github.com/endojs/endo/commit/8906393c2a856ae883f2f67485449e45b7b40cea), [`c69eb03`](https://github.com/endojs/endo/commit/c69eb033e5db48c681e6ab39445142732871bb80), [`dfdfa08`](https://github.com/endojs/endo/commit/dfdfa085df47078b2f8e7d89d04bd92634651cda), [`71cbdb9`](https://github.com/endojs/endo/commit/71cbdb989afcc4b5633f8b3981ae8254109d8d2d), [`bfa149b`](https://github.com/endojs/endo/commit/bfa149b4f18c6ad1cf1fed3e91cbaddf1e61b39d)]:
+  - ses@2.3.0
+  - @endo/module-source@1.5.0
+
+## 2.3.0
+
+### Minor Changes
+
+- [#2422](https://github.com/endojs/endo/pull/2422) [`fe6be07`](https://github.com/endojs/endo/commit/fe6be074317c8afedc28139683e148a952377062) Thanks [@kriskowal](https://github.com/kriskowal)! - Add support for host module exits in bundled compartments.
+
+  `ses` exports a new `StrictModuleDescriptor` type that consists only of the
+  `NamespaceModuleDescriptor` and `SourceModuleDescriptor` shapes mutually
+  supported by SES and XS.
+
+  `compartment-mapper` lets arbitrary module descriptors pass through
+  `importHook` when no policy is in effect for that edge (the
+  policy-enforcement runtime was previously limited to virtual module sources).
+  It also implicitly treats any module specifier with a URL-scheme prefix
+  (like `node:fs`) as an exit module when bundling, removing the need for an
+  additional bundler flag in the common case.
+
+  `import-bundle` threads the `importHook` option through to the underlying
+  compartment so that bundled applications can route exits to host-provided
+  implementations at import time.
+  Host-provided modules must be hardened and pure to avoid being a
+  side-channel or man-in-the-middle attack surface between guests.
+
+### Patch Changes
+
+- [#3186](https://github.com/endojs/endo/pull/3186) [`d5e2498`](https://github.com/endojs/endo/commit/d5e2498260b4cd899b1929b5273aaa65929cea36) Thanks [@boneskull](https://github.com/boneskull)! - Fixes poorly-defined support for asynchronous parsers.
+
+- Updated dependencies [[`3dee3aa`](https://github.com/endojs/endo/commit/3dee3aa7100a09e3b2c2e2e6ca75e34db91da9ea), [`889be5e`](https://github.com/endojs/endo/commit/889be5eda934c439e97df81104d35945c4f519e2), [`fe6be07`](https://github.com/endojs/endo/commit/fe6be074317c8afedc28139683e148a952377062)]:
+  - @endo/hex@1.1.1
+  - ses@2.2.0
+
+## 2.2.0
+
+### Minor Changes
+
+- [#3150](https://github.com/endojs/endo/pull/3150) [`75253ad`](https://github.com/endojs/endo/commit/75253ad65745c308e3171d0345860c5b36d9c5e4) Thanks [@boneskull](https://github.com/boneskull)! - This adds a new option, `additionalLocations`, to `mapNodeModules`. This option enables addition of arbitrary packages to the resulting Compartment Map. It enables execution of packages which need to dynamically load files from Compartments which would otherwise not appear in the map. Specific use-cases include tooling like Webpack and ESLint.
+
+### Patch Changes
+
+- [#2901](https://github.com/endojs/endo/pull/2901) [`69ca27c`](https://github.com/endojs/endo/commit/69ca27c20c39101e9fa622876d9e3ba71ef2b3d6) Thanks [@kriskowal](https://github.com/kriskowal)! - Sweep `makeFunctorFromMap` in `bundle.js` and `bundle-lite.js` to use
+  optional chaining and nullish coalescing for the alias lookup now that
+  [#1514](https://github.com/endojs/endo/issues/1514) has completed. The "unable to locate module" diagnostic now
+  distinguishes the alias-resolved case from the direct-key case, naming
+  both the alias's resolved key and the original import key when the
+  miss occurs via an alias.
+
+- [#3201](https://github.com/endojs/endo/pull/3201) [`67ed1ce`](https://github.com/endojs/endo/commit/67ed1ce31b70126201756f7a3a54e1450a709665) Thanks [@boneskull](https://github.com/boneskull)! - Compatibility fix for passthrough-style wildcards in subpath exports.
+
+- Updated dependencies [[`ad7a177`](https://github.com/endojs/endo/commit/ad7a177e84b08c74526ceb9b0ea15f3c81c06158), [`f2aa55a`](https://github.com/endojs/endo/commit/f2aa55a7d0ab3abfa7279e3973277faa7cdd791f), [`fa0b6a9`](https://github.com/endojs/endo/commit/fa0b6a9ad57c0791b314d233b7962ca860977216), [`459347b`](https://github.com/endojs/endo/commit/459347b34b8b5d5adfac9def8cee035b6cfa42d7)]:
+  - @endo/hex@1.1.0
+  - ses@2.1.0
+
 ## 2.1.0
 
 ### Minor Changes

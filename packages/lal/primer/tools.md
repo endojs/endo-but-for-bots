@@ -55,6 +55,16 @@
   capability (ReadableTree, WritableTree, etc.)
 - `writeText(petNameOrPath, fileName, content)` — Write text
   content to a capability (WritableTree, etc.)
+- `editText(petNameOrPath, fileName, edits)` — Apply unique-match text
+  replacements and return a unified diff
+- `glob(petNameOrPath, pattern, followSymlinks?)` — Find paths recursively
+  within a search-capable filesystem capability (`*` is segment-local and `**`
+  crosses segments; `?` is literal). `**` reports a directory symlink but does
+  not descend through it; name the path in a segment to reach through one, or
+  set `followSymlinks` to sweep through all of them
+- `grep(petNameOrPath, pattern, glob?, maxResults?, followSymlinks?)` — Search
+  file contents with a flagless ECMAScript regular expression, optionally
+  restricting the file set with a glob
 
 ## Code Evaluation
 
@@ -75,6 +85,8 @@ IMPORTANT: Always prefer direct tool calls over `evaluate()` or
   capability
 - Use `writeText("capName", "file.txt", content)` to write text
   to a capability
+- Use `glob("capName", "src/**/*.js")` and
+  `grep("capName", "TODO", "src/**/*.js")` to search a mounted workspace
 - Use `lookup()` to inspect values
 - Use `has()` to check existence
 - Use `inspect()` to discover a capability's methods and

@@ -1,0 +1,12 @@
+{
+  "extends": [
+    "./tsconfig.json",
+    "../../tsconfig-build-options.json"
+  ],
+  "exclude": [
+    "test/",
+    "src/fs/search-types-index.d.ts",
+    "src/fs/types-index.d.ts",
+    "src/fs/extended/backend-types-index.js"
+  ]
+}

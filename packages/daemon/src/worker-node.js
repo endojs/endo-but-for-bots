@@ -8,18 +8,24 @@ import '@endo/init';
 import fs from 'fs';
 import url from 'url';
 
-import { makePromiseKit } from '@endo/promise-kit';
+import { makeCancelKit } from '@endo/cancel';
 import { main } from './worker.js';
 import { makePowers } from './worker-node-powers.js';
-
-/** @import { PromiseKit } from '@endo/promise-kit' */
+import { installShutdownSignals } from './shutdown-signals.js';
 
 const powers = makePowers({ fs, url });
 
-const { promise: cancelled, reject: cancel } =
-  /** @type {PromiseKit<never>} */ (makePromiseKit());
+const { cancelled, cancel } = makeCancelKit();
 
-process.once('SIGINT', () => cancel(new Error('SIGINT')));
+// Handle SIGTERM as well as SIGINT so a supervisor or operator can stop a
+// worker without escalating to SIGKILL, and force-exit if the graceful cancel
+// fails to drain within the grace period. Exit too if orphaned by a dead
+// manager (under ENDO_EXIT_WHEN_ORPHANED).
+installShutdownSignals({
+  cancel,
+  graceMs: Number(process.env.ENDO_WORKER_SHUTDOWN_GRACE_MS) || 3000,
+  exitWhenOrphaned: process.env.ENDO_EXIT_WHEN_ORPHANED === '1',
+});
 
 // @ts-ignore Yes, we can assign to exitCode, typedoc.
 process.exitCode = 1;

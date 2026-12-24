@@ -5,8 +5,14 @@ import harden from '@endo/harden';
 import { E } from '@endo/eventual-send';
 import { makeExo } from '@endo/exo';
 import { makePromiseKit } from '@endo/promise-kit';
-import { q } from '@endo/errors';
+import { Fail, q } from '@endo/errors';
 import { mustMatch, M } from '@endo/patterns';
+import { makeMarshal } from '@endo/marshal';
+
+import {
+  cancelPendingIterator,
+  makeCancelableIterator,
+} from './cancelable-iterator.js';
 import { makeChangeTopic } from './pubsub.js';
 import {
   assertFormulaNumber,
@@ -17,8 +23,8 @@ import {
 import {
   assertName,
   assertNames,
-  assertPetNamePath,
   namePathFrom,
+  petNamePathFrom,
 } from './pet-name.js';
 import { makeDeferredTasks } from './deferred-tasks.js';
 import { makeSerialJobs } from './serial-jobs.js';
@@ -32,17 +38,52 @@ import {
 
 /** @import { ERef } from '@endo/eventual-send' */
 /** @import { PromiseKit } from '@endo/promise-kit' */
-/** @import { DaemonCore, DeferredTasks, DefineRequest, Envelope, EnvelopedMessage, FormulaIdentifier, FormulaNumber, Form, Handle, Mail, MakeMailbox, MarshalDeferredTaskParams, MessageFormula, Name, NameHub, NameOrPath, NamePath, PetName, Provide, Request, Responder, StampedMessage, Topic, ValueMessage } from './types.js' */
+/** @import { DaemonCore, DeferredTasks, DefineRequest, Envelope, EnvelopedMessage, FormulaIdentifier, FormulaNumber, Form, FormField, Handle, Mail, MakeMailbox, MarshalDeferredTaskParams, MessageFormula, Name, NameHub, NameOrPath, NamePath, PetName, Provide, Request, Responder, StampedMessage, StoredFormFields, Topic, ValueMessage } from './types.js' */
 
 /** @type {PetName} */
 const NEXT_MESSAGE_NUMBER_NAME = /** @type {PetName} */ ('next-number');
 const messageNumberNamePattern = /^(0|[1-9][0-9]*)$/;
 
 /**
+ * `submitOnce` keeps each attempt in the mailbox store under
+ * `attempt-<attempt>`, bound to the formula of the value message it sends,
+ * and binds `answered-<attempt>` to the same formula once the form's sender
+ * has received it. An attempt is a caller's retry key: 1 to 128 letters,
+ * digits, `-` or `_`.
+ */
+const ATTEMPT_NAME_PREFIX = 'attempt-';
+const ANSWERED_NAME_PREFIX = 'answered-';
+const attemptPattern = /^[A-Za-z0-9_-]{1,128}$/;
+const attemptNamePattern = /^(attempt|answered)-([A-Za-z0-9_-]{1,128})$/;
+
+/**
+ * The most attempts a mailbox keeps for one form. Attempts are kept until the
+ * member dismisses the form they answer, so this bounds what one undismissed
+ * form can hold. A further new attempt for that form is refused; a known
+ * attempt still answers.
+ */
+export const MAX_ATTEMPTS_PER_FORM = 64;
+
+/**
+ * @param {unknown} attempt
+ * @returns {asserts attempt is string}
+ */
+const assertAttempt = attempt => {
+  if (typeof attempt !== 'string' || !attemptPattern.test(attempt)) {
+    throw new Error(
+      `Invalid attempt ${q(attempt)}: expected 1 to 128 letters, digits, "-" or "_"`,
+    );
+  }
+};
+
+/**
  * @param {string} name
  */
 export const assertMailboxStoreName = name => {
   if (name === NEXT_MESSAGE_NUMBER_NAME) {
+    return;
+  }
+  if (attemptNamePattern.test(name)) {
     return;
   }
   if (!messageNumberNamePattern.test(name)) {
@@ -81,6 +122,57 @@ const coerceMessageNumber = value => {
   return undefined;
 };
 
+/**
+ * Incarnate every formula retained by the pin directories of the mailbox's
+ * agent. Hosts have one pin directory. Guests have a guest-visible directory
+ * and a host-only directory.
+ *
+ * @param {object} args
+ * @param {FormulaIdentifier} args.selfId
+ * @param {DaemonCore['getFormulaForId']} args.getFormulaForId
+ * @param {Provide} args.provide
+ */
+export const reincarnateMailboxPins = async ({
+  selfId,
+  getFormulaForId,
+  provide,
+}) => {
+  const handleFormula = await getFormulaForId(selfId);
+  if (handleFormula.type !== 'handle') {
+    throw new Error(`Mailbox self identifier is not a handle: ${q(selfId)}`);
+  }
+  const agentFormula = await getFormulaForId(handleFormula.agent);
+  /** @type {FormulaIdentifier[]} */
+  let pinDirectoryIds;
+  if (agentFormula.type === 'host') {
+    pinDirectoryIds = [agentFormula.pins];
+  } else if (agentFormula.type === 'guest') {
+    pinDirectoryIds = [agentFormula.guestPins, agentFormula.hostPins].filter(
+      id => id !== undefined,
+    );
+  } else {
+    throw new Error(
+      `Mailbox handle does not belong to an agent: ${q(handleFormula.agent)}`,
+    );
+  }
+
+  // Reincarnation is best-effort: a single retained formula that fails to
+  // incarnate (a stale pin, a worker that cannot respawn, a directory entry
+  // reaped out from under the pin) must not reject the delivery on whose crank
+  // this runs, because the message is already durably persisted by the time we
+  // reach here and the caller would otherwise observe an already-committed
+  // delivery as a failure while the live message-received notification is
+  // silently dropped. Tolerate per-pin failures with Promise.allSettled,
+  // matching the established revivePins/reviveNetworks idiom in manager.js.
+  await Promise.allSettled(
+    pinDirectoryIds.map(async pinDirectoryId => {
+      const pins = await provide(pinDirectoryId, 'directory');
+      const retainedValues = await E(pins).listValues();
+      await Promise.allSettled(retainedValues);
+    }),
+  );
+};
+
 const MESSAGE_SPECIAL_NAMES = new Set([
   '@from',
   '@to',
@@ -110,6 +202,57 @@ const assertUniqueEdgeNames = edgeNames => {
     seen.add(edgeName);
   }
 };
+
+/**
+ * Form fields carry `@endo/patterns` patterns, which are CopyTagged values
+ * whose tag lives on `Symbol.toStringTag`. Message formulas are persisted with
+ * `JSON.stringify` (`manager-database.js`), and JSON has no representation for
+ * a symbol key, so a field stored raw comes back as its payload alone:
+ * `M.boolean()` becomes the plain record `{ payload: 'boolean' }` and
+ * `M.string()` becomes `{ payload: [] }`. That is not a slack pattern, it is an
+ * unsatisfiable one — `submit` matches the answer against it, and no boolean is
+ * a record — so every field carrying an explicit pattern was permanently
+ * unanswerable from the first restart onwards. Only a field with no pattern
+ * survived, because `submit` builds its `M.string()` fallback fresh.
+ *
+ * Encode the fields as smallcaps capdata instead, the same JSON-safe
+ * representation `MarshalFormula` already uses to keep a passable in storage.
+ */
+const fieldsMarshaller = makeMarshal(undefined, undefined, {
+  serializeBodyFormat: 'smallcaps',
+});
+
+/**
+ * @param {FormField[]} fields
+ * @returns {StoredFormFields}
+ */
+const encodeFormFields = fields => {
+  const { body, slots } = fieldsMarshaller.toCapData(harden(fields));
+  // A field is a declaration — name, label, default, pattern — so it has no
+  // capabilities to reference. Refusing slots keeps it that way, rather than
+  // writing identifiers we could not resolve on the way back out.
+  slots.length === 0 ||
+    Fail`Form fields must be pure data, got ${q(slots.length)} slot(s)`;
+  return harden({ body, slots: [] });
+};
+
+/**
+ * Forms persisted before fields were encoded hold the raw array. Those keep
+ * the flattened patterns they were written with — nothing can recover a tag
+ * that was never stored — so they are passed through as they are found, and no
+ * migration is needed.
+ *
+ * @param {FormField[] | StoredFormFields} fields
+ * @returns {FormField[]}
+ */
+const decodeFormFields = fields =>
+  Array.isArray(fields)
+    ? // Backward compatibility: a form written before 56d2c7d5c
+      // ("fix(daemon)!: persist form fields as capdata so patterns survive a
+      // restart"), the commit that introduced the capdata shape below.
+      // Removable once no mailbox predates it.
+      harden(fields)
+    : /** @type {FormField[]} */ (fieldsMarshaller.fromCapData(harden(fields)));
 
 const makeEnvelope = () => makeExo('Envelope', EnvelopeInterface, {});
 
@@ -180,9 +323,34 @@ export const makeMailboxMaker = ({
     /** @type {WeakMap<{}, EnvelopedMessage>} */
     const outbox = new WeakMap();
 
+    /**
+     * Ephemeral outbox for edits in flight.  Mirrors `outbox`: the sender
+     * populates an entry keyed by a fresh envelope, the recipient calls
+     * `openEdit` on the sender's handle to retrieve the edit payload.
+     * @type {WeakMap<{}, EnvelopedMessage & { done: boolean }>}
+     */
+    const editOutbox = new WeakMap();
+
+    /**
+     * In-memory revision log per message number.  Each entry is the
+     * envelope as accepted, the `done` flag at the time of that revision,
+     * and the ISO date assigned when it was applied.
+     * @type {Map<bigint, Array<{ envelope: EnvelopedMessage, done: boolean, date: string }>>}
+     */
+    const revisionsByNumber = new Map();
+
     /** @type {Topic<StampedMessage>} */
     const messagesTopic = makeChangeTopic();
     const mailboxStoreJobs = makeSerialJobs();
+    /** Serializes `submitOnce`, so two calls with one attempt send once. */
+    const attemptJobs = makeSerialJobs();
+    /**
+     * The attempts this mailbox keeps, by the message id of the form each
+     * answers. Loaded from the mailbox store's `attempt-*` and `answered-*`
+     * names.
+     * @type {Map<string, Set<string>>}
+     */
+    const attemptsByForm = new Map();
     let nextMessageNumber = 0n;
 
     /** @type {Mail['listMessages']} */
@@ -194,15 +362,27 @@ export const makeMailboxMaker = ({
     };
 
     /** @type {Mail['followMessages']} */
-    const followMessages = async function* currentAndSubsequentMessages() {
-      const subsequentRequests = messagesTopic.subscribe();
-      for (const message of messages.values()) {
-        yield await externalizeMessage(message);
-      }
-      for await (const message of subsequentRequests) {
-        yield await externalizeMessage(message);
-      }
-    };
+    const followMessages = () =>
+      makeCancelableIterator(
+        async function* currentAndSubsequentMessages(setCancelPending) {
+          const subsequentRequests = messagesTopic.subscribe();
+          try {
+            const cancellation = setCancelPending(() =>
+              cancelPendingIterator(subsequentRequests),
+            );
+            if (cancellation !== undefined) await cancellation;
+            for (const message of messages.values()) {
+              yield await externalizeMessage(message);
+            }
+            for await (const message of subsequentRequests) {
+              yield await externalizeMessage(message);
+            }
+          } finally {
+            await subsequentRequests.return(undefined);
+          }
+          return undefined;
+        },
+      );
 
     /**
      * @param {string} description
@@ -276,9 +456,13 @@ export const makeMailboxMaker = ({
     /**
      * @param {EnvelopedMessage} envelope
      * @param {string} date
+     * @param {boolean} done
      * @returns {MessageFormula}
      */
-    const makeMessageFormula = (envelope, date) => {
+    const makeMessageFormula = (envelope, date, done) => {
+      if (typeof done !== 'boolean') {
+        throw new Error('makeMessageFormula requires a boolean `done`');
+      }
       const { type, messageId, replyTo, from, to } = envelope;
       const replyToRecord = replyTo === undefined ? {} : { replyTo };
       const envelopeRecord = {
@@ -287,6 +471,7 @@ export const makeMailboxMaker = ({
         messageId,
         from,
         to,
+        done,
         ...replyToRecord,
       };
 
@@ -324,7 +509,7 @@ export const makeMailboxMaker = ({
           type: 'message',
           ...envelopeRecord,
           description: envelope.description,
-          fields: envelope.fields,
+          fields: encodeFormFields(envelope.fields),
         });
       }
 
@@ -421,7 +606,26 @@ export const makeMailboxMaker = ({
               String(messageNumber)
             );
             await mailboxStore.remove(messageNumberName);
+            const dismissed = messages.get(messageNumber);
             messages.delete(messageNumber);
+            if (dismissed !== undefined && dismissed.type === 'form') {
+              // A dismissed form takes the attempts that answered it.
+              const attempts = attemptsByForm.get(dismissed.messageId);
+              if (attempts !== undefined) {
+                attemptsByForm.delete(dismissed.messageId);
+                for (const attempt of attempts) {
+                  for (const prefix of [
+                    ATTEMPT_NAME_PREFIX,
+                    ANSWERED_NAME_PREFIX,
+                  ]) {
+                    const name = /** @type {PetName} */ (`${prefix}${attempt}`);
+                    if (mailboxStore.identifyLocal(name) !== undefined) {
+                      await mailboxStore.remove(name);
+                    }
+                  }
+                }
+              }
+            }
             dismissal.resolve();
           });
           return undefined;
@@ -444,6 +648,9 @@ export const makeMailboxMaker = ({
       /** @type {PromiseKit<void>} */
       const dismissal = makePromiseKit();
       const dismisser = makeDismisser(messageNumber, dismissal);
+      const done =
+        /** @type {MessageFormula & { done?: boolean }} */ (formula).done ??
+        true;
 
       if (formula.messageType === 'request') {
         if (
@@ -471,6 +678,7 @@ export const makeMailboxMaker = ({
           ...(formula.replyTo !== undefined && { replyTo: formula.replyTo }),
           number: messageNumber,
           date: formula.date,
+          done,
           dismissed: dismissal.promise,
           dismisser,
         });
@@ -504,6 +712,7 @@ export const makeMailboxMaker = ({
           ...(formula.replyTo !== undefined && { replyTo: formula.replyTo }),
           number: messageNumber,
           date: formula.date,
+          done,
           dismissed: dismissal.promise,
           dismisser,
         });
@@ -523,6 +732,7 @@ export const makeMailboxMaker = ({
           ...(formula.replyTo !== undefined && { replyTo: formula.replyTo }),
           number: messageNumber,
           date: formula.date,
+          done,
           dismissed: dismissal.promise,
           dismisser,
         });
@@ -537,11 +747,12 @@ export const makeMailboxMaker = ({
           from: formula.from,
           to: formula.to,
           description: formula.description,
-          fields: formula.fields,
+          fields: decodeFormFields(formula.fields),
           messageId: formula.messageId,
           ...(formula.replyTo !== undefined && { replyTo: formula.replyTo }),
           number: messageNumber,
           date: formula.date,
+          done,
           dismissed: dismissal.promise,
           dismisser,
         });
@@ -560,6 +771,7 @@ export const makeMailboxMaker = ({
           replyTo: formula.replyTo,
           number: messageNumber,
           date: formula.date,
+          done,
           dismissed: dismissal.promise,
           dismisser,
         });
@@ -666,6 +878,39 @@ export const makeMailboxMaker = ({
         }
       });
 
+      const attemptNames = mailboxStore
+        .list()
+        .filter(name => attemptNamePattern.test(name));
+      const attemptRecords = await Promise.allSettled(
+        attemptNames.map(async name => {
+          const id = mailboxStore.identifyLocal(/** @type {PetName} */ (name));
+          if (id === undefined) {
+            return undefined;
+          }
+          const formula = await getFormulaForId(
+            /** @type {FormulaIdentifier} */ (id),
+          );
+          if (formula.type !== 'message' || formula.replyTo === undefined) {
+            return undefined;
+          }
+          const match = /** @type {RegExpExecArray} */ (
+            attemptNamePattern.exec(name)
+          );
+          return { attempt: match[2], replyTo: formula.replyTo };
+        }),
+      );
+      for (const entry of attemptRecords) {
+        if (entry.status === 'fulfilled' && entry.value !== undefined) {
+          const { attempt, replyTo } = entry.value;
+          let attempts = attemptsByForm.get(replyTo);
+          if (attempts === undefined) {
+            attempts = new Set();
+            attemptsByForm.set(replyTo, attempts);
+          }
+          attempts.add(attempt);
+        }
+      }
+
       if (
         storedNextNumber === undefined ||
         storedNextNumber !== computedNextNumber
@@ -694,9 +939,24 @@ export const makeMailboxMaker = ({
     const deliver = async envelope => {
       await mailboxStoreJobs.enqueue(async () => {
         assertMessageEnvelope(envelope);
+        // Delivery is idempotent by sender and message id: a sender that
+        // re-posts a message after a crash (`submitOnce`) must not leave a
+        // second copy. Message ids are random 256-bit numbers, so a match
+        // is a redelivery.
+        for (const held of messages.values()) {
+          if (
+            held.messageId === envelope.messageId &&
+            held.from === envelope.from
+          ) {
+            return;
+          }
+        }
         const messageNumber = nextMessageNumber;
         const date = new Date().toISOString();
-        const formula = makeMessageFormula(envelope, date);
+        const done =
+          /** @type {EnvelopedMessage & { done?: boolean }} */ (envelope)
+            .done ?? true;
+        const formula = makeMessageFormula(envelope, date, done);
         await persistMessage(messageNumber, formula);
 
         nextMessageNumber += 1n;
@@ -710,11 +970,37 @@ export const makeMailboxMaker = ({
           ...envelope,
           number: messageNumber,
           date,
+          done,
           dismissed: dismissal.promise,
           dismisser,
         });
 
         messages.set(messageNumber, message);
+        revisionsByNumber.set(
+          messageNumber,
+          harden([{ envelope: harden({ ...envelope, done }), done, date }]),
+        );
+        // Re-provide the mailbox's retained pins on every delivery, not once
+        // per restart. This is deliberate and load-bearing: the durability
+        // guarantee this feature adds is that a pinned agent-side responder
+        // resurrects on the *next message* after its worker was canceled
+        // mid-life (see the "survives worker cancellation" integration test),
+        // not only after a whole-daemon restart. A worker can die at any point
+        // in the mailbox's lifetime with no restart to reset a once-per-process
+        // gate, so the revive must run on each delivery to catch it before the
+        // message-received notification is published to a now-dead reader.
+        // The steady-state cost is bounded: `provide` memoizes live formulas
+        // via `controllerForId`, so re-providing an already-incarnated pin is
+        // cheap; the residual per-delivery work is one atomic `listValues`
+        // snapshot, acceptable for the small pin sets a mailbox accumulates.
+        // (Amortizing to once-per-restart was
+        // considered and rejected: it silently defeats mid-life worker-cancel
+        // resurrection.)
+        await reincarnateMailboxPins({
+          selfId,
+          getFormulaForId,
+          provide,
+        });
         messagesTopic.publisher.next(message);
       });
     };
@@ -969,8 +1255,7 @@ export const makeMailboxMaker = ({
     /** @type {Mail['adopt']} */
     const adopt = async (messageNumber, edgeName, petNameOrPath) => {
       assertName(edgeName);
-      const petNamePath = namePathFrom(petNameOrPath);
-      assertPetNamePath(petNamePath);
+      const { namePath: petNamePath } = petNamePathFrom(petNameOrPath);
       const normalizedMessageNumber = mustParseBigint(messageNumber, 'message');
       const message = messages.get(normalizedMessageNumber);
       if (message === undefined) {
@@ -1013,9 +1298,14 @@ export const makeMailboxMaker = ({
     /** @type {Mail['request']} */
     const request = async (toNameOrPath, description, responseName) => {
       const toPath = namePathFrom(toNameOrPath);
+      // The response is stored under responseName, so it is a store
+      // target (pet-name leaf); coerce+validate once and reuse.
+      const responseNamePath =
+        responseName !== undefined
+          ? petNamePathFrom(responseName).namePath
+          : undefined;
       await null;
-      if (responseName !== undefined) {
-        const responseNamePath = namePathFrom(responseName);
+      if (responseNamePath !== undefined) {
         const resolutionId = await E(directory).identify(...responseNamePath);
         if (resolutionId !== undefined) {
           context.thisDiesIfThatDies(
@@ -1057,8 +1347,7 @@ export const makeMailboxMaker = ({
       context.thisDiesIfThatDies(resolutionId);
       const responseP = provide(resolutionId);
 
-      if (responseName !== undefined) {
-        const responseNamePath = namePathFrom(responseName);
+      if (responseNamePath !== undefined) {
         await E(directory).storeIdentifier(responseNamePath, resolutionId);
       }
 
@@ -1223,13 +1512,14 @@ export const makeMailboxMaker = ({
       });
     };
 
-    /** @type {Mail['submit']} */
-    const submit = async (messageNumber, values) => {
-      const {
-        fields,
-        messageId: formMessageId,
-        guestHandleId,
-      } = getForm(messageNumber);
+    /**
+     * Check `values` against the form's fields, with the form's defaults
+     * applied, and marshal them. The caller must unpin the returned id.
+     *
+     * @param {FormField[]} fields
+     * @param {Record<string, unknown>} values
+     */
+    const marshalFormValues = async (fields, values) => {
       const defaults = Object.fromEntries(
         fields.map(({ name, default: defaultValue }) => [name, defaultValue]),
       );
@@ -1243,11 +1533,7 @@ export const makeMailboxMaker = ({
           throw new Error(`Missing value for field ${q(name)}`);
         }
         const effectivePattern = pattern !== undefined ? pattern : M.string();
-        mustMatch(
-          values[name],
-          /** @type {import('@endo/patterns').Pattern} */ (effectivePattern),
-          `field ${q(name)}`,
-        );
+        mustMatch(values[name], effectivePattern, `field ${q(name)}`);
       }
 
       // Marshal the values record.
@@ -1258,22 +1544,47 @@ export const makeMailboxMaker = ({
         marshalTasks,
         pinTransient,
       );
+      return marshalledId;
+    };
 
+    /**
+     * Build a value message envelope answering a form, addressed back to the
+     * form's sender.
+     *
+     * @param {FormulaNumber} formMessageId
+     * @param {string} guestHandleId
+     * @param {FormulaIdentifier} valueId
+     */
+    const makeFormAnswer = async (formMessageId, guestHandleId, valueId) => {
+      const valueMessageId = /** @type {FormulaNumber} */ (
+        await randomHex256()
+      );
+      /** @type {ValueMessage & { from: FormulaIdentifier, to: FormulaIdentifier }} */
+      const valueEnvelope = harden({
+        type: /** @type {const} */ ('value'),
+        from: /** @type {FormulaIdentifier} */ (selfId),
+        to: /** @type {FormulaIdentifier} */ (guestHandleId),
+        messageId: valueMessageId,
+        replyTo: formMessageId,
+        valueId,
+      });
+      return valueEnvelope;
+    };
+
+    /** @type {Mail['submit']} */
+    const submit = async (messageNumber, values) => {
+      const {
+        fields,
+        messageId: formMessageId,
+        guestHandleId,
+      } = getForm(messageNumber);
+      const marshalledId = await marshalFormValues(fields, values);
       try {
-        // Build a value message envelope addressed back to the form sender.
-        const valueMessageId = /** @type {FormulaNumber} */ (
-          await randomHex256()
+        const valueEnvelope = await makeFormAnswer(
+          formMessageId,
+          guestHandleId,
+          marshalledId,
         );
-        /** @type {ValueMessage & { from: FormulaIdentifier, to: FormulaIdentifier }} */
-        const valueEnvelope = harden({
-          type: /** @type {const} */ ('value'),
-          from: /** @type {FormulaIdentifier} */ (selfId),
-          to: /** @type {FormulaIdentifier} */ (guestHandleId),
-          messageId: valueMessageId,
-          replyTo: formMessageId,
-          valueId: marshalledId,
-        });
-
         const recipientHandle = await provideHandle(
           /** @type {FormulaIdentifier} */ (guestHandleId),
         );
@@ -1281,6 +1592,173 @@ export const makeMailboxMaker = ({
       } finally {
         unpinTransient(marshalledId);
       }
+    };
+
+    /**
+     * Deliver a kept form answer to the form's sender, record that it was
+     * delivered, then write this mailbox's sent copy.
+     *
+     * @param {ValueMessage & { from: FormulaIdentifier, to: FormulaIdentifier }} valueEnvelope
+     * @param {FormulaIdentifier} attemptId
+     * @param {PetName} answeredName
+     */
+    const deliverAnswer = async (valueEnvelope, attemptId, answeredName) => {
+      const recipientHandle = await provideHandle(valueEnvelope.to);
+      const envelope = makeEnvelope();
+      outbox.set(envelope, valueEnvelope);
+      await E(recipientHandle).receive(envelope, selfId);
+      await mailboxStoreJobs.enqueue(() =>
+        mailboxStore.storeIdentifier(answeredName, attemptId),
+      );
+      await deliver(valueEnvelope);
+    };
+
+    /**
+     * Answer a `submitOnce` call whose attempt this mailbox already keeps.
+     *
+     * @param {string | number | bigint} messageNumber
+     * @param {string} attempt
+     * @param {FormulaIdentifier} knownId
+     * @param {PetName} answeredName
+     */
+    const answerKnownAttempt = async (
+      messageNumber,
+      attempt,
+      knownId,
+      answeredName,
+    ) => {
+      const kept = /** @type {MessageFormula} */ (
+        await getFormulaForId(knownId)
+      );
+      const normalizedNumber = coerceMessageNumber(messageNumber);
+      const asked =
+        normalizedNumber === undefined
+          ? undefined
+          : messages.get(normalizedNumber);
+      if (
+        asked !== undefined &&
+        asked.type === 'form' &&
+        asked.messageId !== kept.replyTo
+      ) {
+        throw new Error(`Attempt ${q(attempt)} already answered another form`);
+      }
+      /** @type {ValueMessage & { from: FormulaIdentifier, to: FormulaIdentifier }} */
+      const keptEnvelope = harden({
+        type: /** @type {const} */ ('value'),
+        from: /** @type {FormulaIdentifier} */ (kept.from),
+        to: /** @type {FormulaIdentifier} */ (kept.to),
+        messageId: /** @type {FormulaNumber} */ (kept.messageId),
+        replyTo: /** @type {FormulaNumber} */ (kept.replyTo),
+        valueId: /** @type {FormulaIdentifier} */ (kept.valueId),
+      });
+      if (mailboxStore.identifyLocal(answeredName) === undefined) {
+        await deliverAnswer(keptEnvelope, knownId, answeredName);
+      } else {
+        // The sender has it: at most restore this mailbox's sent copy.
+        await deliver(keptEnvelope);
+      }
+      return harden({
+        messageId: keptEnvelope.messageId,
+        attempt,
+        first: false,
+      });
+    };
+
+    /**
+     * Send a form answer at most once per attempt.
+     *
+     * The attempt is kept in this mailbox's store as `attempt-<attempt>`,
+     * bound to the formula of the value message, durably, before anything is
+     * delivered. Once the form's sender has received the message, the store
+     * also binds `answered-<attempt>` to it, before this mailbox writes its
+     * sent copy. A call with a known attempt sends no new message and answers
+     * with the first call's message id:
+     *
+     * - `answered-<attempt>` is held: the form's sender has the answer. Nothing
+     *   is sent to it; only a missing sent copy is written.
+     * - Only `attempt-<attempt>` is held: the first call was cut short before
+     *   the sender's delivery was recorded. The same message (same id, same
+     *   values) is delivered again. Delivery is idempotent by sender and
+     *   message id while the recipient holds the message.
+     *
+     * Attempts are kept until the member dismisses the form they answer, at
+     * most `MAX_ATTEMPTS_PER_FORM` for one form.
+     *
+     * @type {Mail['submitOnce']}
+     */
+    const submitOnce = (messageNumber, values, attempt) => {
+      assertAttempt(attempt);
+      const attemptName = /** @type {PetName} */ (
+        `${ATTEMPT_NAME_PREFIX}${attempt}`
+      );
+      const answeredName = /** @type {PetName} */ (
+        `${ANSWERED_NAME_PREFIX}${attempt}`
+      );
+      return attemptJobs.enqueue(async () => {
+        const knownId = /** @type {FormulaIdentifier | undefined} */ (
+          mailboxStore.identifyLocal(attemptName)
+        );
+        if (knownId !== undefined) {
+          return answerKnownAttempt(
+            messageNumber,
+            attempt,
+            knownId,
+            answeredName,
+          );
+        }
+
+        const {
+          fields,
+          messageId: formMessageId,
+          guestHandleId,
+        } = getForm(messageNumber);
+        const formAttempts = attemptsByForm.get(formMessageId);
+        if (
+          formAttempts !== undefined &&
+          formAttempts.size >= MAX_ATTEMPTS_PER_FORM
+        ) {
+          throw new Error(
+            `Form ${q(messageNumber)} already holds ${MAX_ATTEMPTS_PER_FORM} attempts; dismiss it or retry a known attempt`,
+          );
+        }
+        const marshalledId = await marshalFormValues(fields, values);
+        try {
+          const valueEnvelope = await makeFormAnswer(
+            formMessageId,
+            guestHandleId,
+            marshalledId,
+          );
+          // Keep the attempt, durably, before anything is delivered.
+          const attemptFormula = makeMessageFormula(
+            valueEnvelope,
+            new Date().toISOString(),
+            true,
+          );
+          const attemptId = await mailboxStoreJobs.enqueue(async () => {
+            const { id } = await formulateMessage(attemptFormula, pinTransient);
+            try {
+              await mailboxStore.storeIdentifier(attemptName, id);
+            } finally {
+              unpinTransient(id);
+            }
+            let attempts = attemptsByForm.get(formMessageId);
+            if (attempts === undefined) {
+              attempts = new Set();
+              attemptsByForm.set(formMessageId, attempts);
+            }
+            attempts.add(attempt);
+            return id;
+          });
+          await deliverAnswer(valueEnvelope, attemptId, answeredName);
+          return harden({
+            messageId: valueEnvelope.messageId,
+            attempt,
+            first: true,
+          });
+        } finally {
+          unpinTransient(marshalledId);
+        }
+      });
     };
 
     /** @type {Mail['sendValue']} */
@@ -1358,9 +1836,234 @@ export const makeMailboxMaker = ({
       await deliver(message);
     };
 
+    /**
+     * Apply an edit envelope to an existing local message record.
+     * @param {bigint} messageNumber
+     * @param {EnvelopedMessage & { done: boolean }} editEnvelope
+     * @returns {Promise<void>}
+     */
+    const applyEdit = async (messageNumber, editEnvelope) => {
+      await mailboxStoreJobs.enqueue(async () => {
+        const existing = messages.get(messageNumber);
+        if (existing === undefined) {
+          throw new Error(`No such message with number ${q(messageNumber)}`);
+        }
+        if (existing.type !== editEnvelope.type) {
+          throw new Error(
+            `Cannot change message type on edit of ${q(messageNumber)} (was ${q(existing.type)}, got ${q(editEnvelope.type)})`,
+          );
+        }
+        if (existing.from !== editEnvelope.from) {
+          throw new Error(
+            `Edit for message ${q(messageNumber)} has mismatched sender`,
+          );
+        }
+        if (existing.messageId !== editEnvelope.messageId) {
+          throw new Error(
+            `Edit for message ${q(messageNumber)} has mismatched messageId`,
+          );
+        }
+        const date = new Date().toISOString();
+        const formula = makeMessageFormula(
+          editEnvelope,
+          date,
+          editEnvelope.done,
+        );
+        await persistMessage(messageNumber, formula);
+
+        const revised = harden({
+          ...editEnvelope,
+          number: messageNumber,
+          date,
+          done: editEnvelope.done,
+          dismissed: existing.dismissed,
+          dismisser: existing.dismisser,
+        });
+        messages.set(messageNumber, revised);
+
+        const prior = revisionsByNumber.get(messageNumber) ?? harden([]);
+        revisionsByNumber.set(
+          messageNumber,
+          harden([
+            ...prior,
+            {
+              envelope: harden({ ...editEnvelope }),
+              done: editEnvelope.done,
+              date,
+            },
+          ]),
+        );
+
+        messagesTopic.publisher.next(revised);
+      });
+    };
+
+    /**
+     * @param {import('./types.js').FormulaNumber} messageId
+     * @param {FormulaIdentifier} fromId
+     * @returns {bigint | undefined}
+     */
+    const findMessageNumberByMessageId = (messageId, fromId) => {
+      for (const [number, message] of messages) {
+        if (message.messageId === messageId && message.from === fromId) {
+          return number;
+        }
+      }
+      return undefined;
+    };
+
+    /**
+     * @param {Envelope} envelope
+     */
+    const openEdit = envelope => {
+      const edit = editOutbox.get(envelope);
+      if (edit === undefined) {
+        throw new Error('Mail fraud: unrecognized edit parcel');
+      }
+      return edit;
+    };
+
+    /**
+     * Receive an edit from the alleged sender.
+     * @param {ERef<Envelope>} envelope
+     * @param {string} allegedFromId
+     */
+    const receiveEdit = async (envelope, allegedFromId) => {
+      assertValidId(allegedFromId);
+      const senderId = allegedFromId;
+      const sender = provide(senderId, 'handle');
+      const edit = await E(/** @type {any} */ (sender)).openEdit(envelope);
+      if (senderId !== edit.from) {
+        throw new Error(
+          'Mail fraud: alleged sender does not recognize edit parcel',
+        );
+      }
+      const messageNumber = findMessageNumberByMessageId(
+        edit.messageId,
+        senderId,
+      );
+      if (messageNumber === undefined) {
+        throw new Error(`No message with id ${q(edit.messageId)} from sender`);
+      }
+      await applyEdit(messageNumber, edit);
+    };
+
+    /** @type {Mail['editMessage']} */
+    const editMessage = async (
+      messageNumber,
+      strings,
+      edgeNames,
+      petNamesOrPaths,
+      options = {},
+    ) => {
+      const normalizedMessageNumber = mustParseBigint(messageNumber, 'message');
+      const current = messages.get(normalizedMessageNumber);
+      if (current === undefined) {
+        throw new Error(`No such message with number ${q(messageNumber)}`);
+      }
+      if (current.from !== selfId) {
+        throw new Error(
+          `Only the original sender may edit message ${q(messageNumber)}`,
+        );
+      }
+      if (current.type !== 'package') {
+        throw new Error(
+          `editMessage currently supports only package messages (message ${q(messageNumber)} is ${q(current.type)})`,
+        );
+      }
+      assertNames(edgeNames);
+      assertUniqueEdgeNames(edgeNames);
+      if (!Array.isArray(strings)) {
+        throw new Error('editMessage requires an array of strings');
+      }
+      if (petNamesOrPaths.length !== edgeNames.length) {
+        throw new Error(
+          `Edit must have one edge name (${q(
+            edgeNames.length,
+          )}) for every pet name (${q(petNamesOrPaths.length)})`,
+        );
+      }
+      if (strings.length < petNamesOrPaths.length) {
+        throw new Error(
+          `Edit must have one string before every value delivered`,
+        );
+      }
+      const { done: doneOption = true } = options;
+      if (typeof doneOption !== 'boolean') {
+        throw new Error('editMessage "done" option must be a boolean');
+      }
+
+      const ids = await Promise.all(
+        petNamesOrPaths.map(async petNameOrPath => {
+          const petPath = namePathFrom(petNameOrPath);
+          const id = await E(directory).identify(...petPath);
+          if (id === undefined) {
+            throw new Error(`Unknown pet name ${q(petNameOrPath)}`);
+          }
+          assertValidId(id);
+          return /** @type {FormulaIdentifier} */ (id);
+        }),
+      );
+
+      /** @type {EnvelopedMessage & { done: boolean }} */
+      const editEnvelope = harden({
+        type: /** @type {const} */ ('package'),
+        strings,
+        names: edgeNames,
+        ids,
+        messageId: /** @type {import('./types.js').FormulaNumber} */ (
+          current.messageId
+        ),
+        ...(current.replyTo !== undefined && {
+          replyTo: /** @type {import('./types.js').FormulaNumber} */ (
+            current.replyTo
+          ),
+        }),
+        from: selfId,
+        to: /** @type {FormulaIdentifier} */ (current.to),
+        done: doneOption,
+      });
+
+      await applyEdit(normalizedMessageNumber, editEnvelope);
+
+      if (current.to !== current.from) {
+        const recipient = await provideHandle(
+          /** @type {FormulaIdentifier} */ (current.to),
+        );
+        const editParcel = makeEnvelope();
+        editOutbox.set(editParcel, editEnvelope);
+        await E(/** @type {any} */ (recipient)).receiveEdit(editParcel, selfId);
+      }
+    };
+
+    /** @type {Mail['messageHistory']} */
+    const messageHistory = async messageNumber => {
+      const normalizedMessageNumber = mustParseBigint(messageNumber, 'message');
+      if (!messages.has(normalizedMessageNumber)) {
+        throw new Error(`No such message with number ${q(messageNumber)}`);
+      }
+      const revisions = revisionsByNumber.get(normalizedMessageNumber) ?? [];
+      const externalized = await Promise.all(
+        revisions.map(async revision => {
+          const externalizedEnvelope = await externalizeMessage(
+            /** @type {any} */ (revision.envelope),
+          );
+          return harden({
+            envelope: externalizedEnvelope,
+            done: revision.done,
+            date: revision.date,
+            timestamp: Date.parse(revision.date),
+          });
+        }),
+      );
+      return harden(externalized);
+    };
+
     const handle = makeExo('Handle', HandleInterface, {
       receive,
       open,
+      receiveEdit,
+      openEdit,
     });
 
     await loadMailboxState();
@@ -1384,8 +2087,11 @@ export const makeMailboxMaker = ({
       getDefineRequest,
       getForm,
       submit,
+      submitOnce,
       sendValue,
       deliverValueById,
+      editMessage,
+      messageHistory,
     });
   };
 

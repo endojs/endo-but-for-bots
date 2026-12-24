@@ -1,0 +1,65 @@
+{
+  "name": "@endo/preact-container",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mount untrusted Preact component code in a contained tree: a sanitizing renderer (components never see DOM nodes or raw events) plus a compartment wrapper",
+  "keywords": [
+    "preact",
+    "container",
+    "confine",
+    "sandbox",
+    "ses",
+    "compartment",
+    "endo"
+  ],
+  "author": "Endo contributors",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/endojs/endo.git",
+    "directory": "packages/preact-container"
+  },
+  "bugs": {
+    "url": "https://github.com/endojs/endo/issues"
+  },
+  "type": "module",
+  "exports": {
+    "./renderer": {
+      "types": "./src/renderer.d.ts",
+      "default": "./src/renderer.js"
+    },
+    "./compartment": {
+      "types": "./src/compartment.d.ts",
+      "default": "./src/compartment.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "exit 0",
+    "lint": "yarn lint:eslint",
+    "lint-fix": "yarn lint:eslint --fix",
+    "lint:eslint": "eslint .",
+    "test": "playwright install chromium && vitest run",
+    "test:browser": "vitest run"
+  },
+  "peerDependencies": {
+    "preact": "^10.0.0 || ^11.0.0"
+  },
+  "devDependencies": {
+    "@lavamoat/lavatube": "^1.0.0",
+    "@vitest/browser": "^4.1.11",
+    "@vitest/browser-playwright": "^4.1.11",
+    "eslint": "catalog:dev",
+    "playwright": "^1.64.1",
+    "preact": "^11.1.1",
+    "ses": "workspace:^",
+    "vite": "^8.0.16",
+    "vitest": "^4.1.11"
+  },
+  "files": [
+    "src",
+    "LICENSE*",
+    "NOTICE*",
+    "SECURITY*"
+  ]
+}

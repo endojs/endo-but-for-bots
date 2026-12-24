@@ -1,5 +1,50 @@
 # @endo/patterns
 
+## 2.1.0
+
+### Minor Changes
+
+- [#3287](https://github.com/endojs/endo/pull/3287) [`d54fad3`](https://github.com/endojs/endo/commit/d54fad3f9a036dbc16ba611c184857cfb0460b4a) Thanks [@boneskull](https://github.com/boneskull)! - Bump version for publishing only.
+
+### Patch Changes
+
+- Updated dependencies [[`4da9a99`](https://github.com/endojs/endo/commit/4da9a9959e4376c5760a3232e978a4f8fe4ac6b7)]:
+  - @endo/pass-style@1.8.2
+
+## 1.9.1
+
+### Patch Changes
+
+- [#3265](https://github.com/endojs/endo/pull/3265) [`45d06cd`](https://github.com/endojs/endo/commit/45d06cd1624241b371c3ccc2076138c42ee7bd80) Thanks [@kriskowal](https://github.com/kriskowal)! - Add `compareRankRemotablesTied` and `compareAntiRankRemotablesTied`,
+  which behave like `compareRank` and `compareAntiRank` except that they
+  treat all remotables as tied for the same rank instead of short-circuiting
+  the comparison on encountering a remotable. Make the `compare` parameter
+  optional on `isRankSorted`, `assertRankSorted`, `sortByRank`,
+  `getIndexCover`, `unionRankCovers`, and `intersectRankCovers`,
+  defaulting to `compareRankRemotablesTied`.
+
+  The following parameter orders change so the optional comparator lands
+  at the end:
+  - `getIndexCover(sorted, compare, rankCover)` →
+    `getIndexCover(sorted, rankCover, compare?)`
+  - `unionRankCovers(compare, covers)` →
+    `unionRankCovers(covers, compare?)`
+  - `intersectRankCovers(compare, covers)` →
+    `intersectRankCovers(covers, compare?)`
+
+  These are breaking changes to helpers that have no known external
+  callers within the Endo monorepo. Within the monorepo, the only
+  callers of `unionRankCovers` and `intersectRankCovers` are in
+  `@endo/patterns`'s `patternMatchers.js`, which has been updated to
+  match the new parameter order.
+
+  Salvaged from https://github.com/endojs/endo/pull/2871 so that the
+  codec-admission core of that PR (now in [#3226](https://github.com/endojs/endo/issues/3226)) can land independently
+  of this rank-comparison refactor.
+
+- Updated dependencies [[`45d06cd`](https://github.com/endojs/endo/commit/45d06cd1624241b371c3ccc2076138c42ee7bd80)]:
+  - @endo/marshal@1.10.0
+
 ## 1.9.0
 
 ### Minor Changes

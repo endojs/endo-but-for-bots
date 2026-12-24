@@ -13,13 +13,7 @@ export type SomeObject = Record<PropertyKey, any>;
  * value}.
  */
 export type Primitive =
-  | null
-  | undefined
-  | string
-  | number
-  | boolean
-  | symbol
-  | bigint;
+  null | undefined | string | number | boolean | symbol | bigint;
 
 /**
  * Allows creating a union type by combining primitive types and literal types
@@ -38,8 +32,7 @@ export type Primitive =
  * @see {@link https://www.npmjs.com/package/type-fest}
  */
 export type LiteralUnion<LiteralType, PrimitiveType extends Primitive> =
-  | LiteralType
-  | (PrimitiveType & Record<never, never>);
+  LiteralType | (PrimitiveType & Record<never, never>);
 
 /**
  * Generic type guard function that checks if a value of type `T` is also of type `U`.
@@ -77,3 +70,11 @@ export type UnionToIntersection<U> = (
  * Makes a nicer tooltip for `T` in IDEs (most of the time).
  */
 export type Simplify<T> = { [K in keyof T]: T[K] } & {};
+
+/**
+ * `true` when the type parameter is a wide `any`
+ *
+ * `0 extends 1 & T` is true for `T = any` and false for `void` and specific literals
+ * @see {@link https://github.com/microsoft/TypeScript/issues/30029}
+ */
+export type IsAny<T> = 0 extends 1 & T ? true : false;

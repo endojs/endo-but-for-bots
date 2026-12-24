@@ -3,8 +3,31 @@
 | | |
 |---|---|
 | **Created** | 2026-03-11 |
+| **Updated** | 2026-07-20 |
 | **Author** | Kris Kowal (prompted) |
-| **Status** | Not Started |
+| **Status** | **Complete** |
+
+## Status
+
+**Complete** (design proposed 2026-03-13; implementation merged to
+`llm` via PR #133 on 2026-07-13).
+
+Implemented on branch `feat/chat-pending-commands` (commits 677e51a3c,
+5b2490dcd, 9317a2db4), forwarded under the bot as
+[PR #133](https://github.com/endojs/endo-but-for-bots/pull/133)
+(re-opened from #43), and merged to `llm` on 2026-07-13 (merge commit
+`82c81afa1`). The region component landed as
+`packages/spaces-util/src/pending-commands.js`; `packages/chat/chat.js`
+and `packages/chat/index.css` carry the `#pending-commands-region`
+mount point, with coverage in
+`packages/chat/test/component/chat-bar.test.js`.
+
+### Roadmap calibration (per `git blame` on `llm`)
+
+- Design phase: 2026-03-13 (single commit `60a63bc40`, "Designs
+  update"; this commit added the design doc on `llm`).
+- Implementation phase: merged to `llm` via PR #133 on 2026-07-13
+  (merge commit `82c81afa1`), after awaiting merge since 2026-03-13.
 
 ## What is the Problem Being Solved?
 

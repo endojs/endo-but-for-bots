@@ -1,5 +1,4 @@
 // @ts-check
-/* global process, setTimeout */
 /* eslint-disable no-await-in-loop */
 
 /**
@@ -7,7 +6,8 @@
  * replies in the channel (not to inbox).
  *
  * Requires a running LLM — reads config from packages/lal/.env or
- * the environment.  NOT part of the automated suite; run manually:
+ * the environment. Excluded from the default `yarn test` glob in
+ * packages/fae/package.json; run manually:
  *
  *   cd packages/fae && npx ava test/channel-mention.test.js --timeout=120s
  */
@@ -19,11 +19,12 @@ import url from 'url';
 import path from 'path';
 import fs from 'fs';
 
-import { E } from '@endo/far';
+import { E } from '@endo/eventual-send';
 import { makePromiseKit } from '@endo/promise-kit';
-import { makeRefIterator } from '@endo/daemon/ref-reader.js';
+import { iterateReader } from '@endo/exo-stream/iterate-reader.js';
 
 import { start, stop, purge, makeEndoClient } from '@endo/daemon';
+import { provideAuthSecret } from '../src/credentials.js';
 
 const dirname = url.fileURLToPath(new URL('..', import.meta.url)).toString();
 const { raw } = String;
@@ -152,7 +153,7 @@ test.afterEach.always(
  */
 const waitForChannelMessage = async (channelRef, predicate, ms = 90_000) => {
   const messagesRef = await E(channelRef).followMessages();
-  const iter = makeRefIterator(messagesRef);
+  const iter = iterateReader(messagesRef);
   const deadline = Date.now() + ms;
 
   while (Date.now() < deadline) {
@@ -207,11 +208,19 @@ test.serial('agent replies to channel mention (not inbox)', async t => {
 
   // 2. Set up LLM provider config as a stored value
   t.log('Storing LLM provider config...');
+  const credential = llmConfig.authToken
+    ? await provideAuthSecret({
+        hostAgent: host,
+        name: 'channel-test-auth',
+        description: 'Manual channel test credential',
+        token: llmConfig.authToken,
+      })
+    : undefined;
   await E(host).storeValue(
     harden({
       host: llmConfig.host,
       model: llmConfig.model,
-      authToken: llmConfig.authToken,
+      ...(credential ? { authSecretName: credential.secretName } : {}),
     }),
     'llm-provider',
   );

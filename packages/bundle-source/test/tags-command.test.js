@@ -1,4 +1,3 @@
-/* global Buffer */
 import test from '@endo/ses-ava/prepare-endo.js';
 
 import { spawn } from 'child_process';
@@ -12,7 +11,7 @@ const bundleSource = async (...args) => {
   const bundleBytes = await new Promise((resolve, reject) => {
     const errorChunks = [];
     const outputChunks = [];
-    const child = spawn('node', ['bin/bundle-source', ...args], {
+    const child = spawn('node', ['bin/bundle-source.cjs', ...args], {
       cwd,
       stdio: ['inherit', 'pipe', 'pipe'],
     });

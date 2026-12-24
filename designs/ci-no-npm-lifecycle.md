@@ -3,8 +3,31 @@
 | | |
 |---|---|
 | **Created** | 2026-04-23 |
+| **Updated** | 2026-05-18 |
 | **Author** | Kris Kowal (prompted) |
-| **Status** | Not Started |
+| **Status** | **Complete** |
+
+## Status
+
+**Complete** (shipped 2026-05-14 via PR #126, commit `ddbc8ad7e` on
+`llm`).
+
+Implemented on `llm` via PR
+[#126](https://github.com/endojs/endo-but-for-bots/pull/126).
+`.yarnrc.yml` pins `enableScripts: false` workspace-wide and the GitHub
+Actions workflows install with `yarn install --immutable`, which inherits
+the pin. A master-base mirror of this change is staged upstream as PR
+[#250](https://github.com/endojs/endo-but-for-bots/pull/250) and is
+independent of llm completion.
+
+### Roadmap calibration (per `git blame` on `llm`)
+
+- Active development: 2026-04-29 → 2026-05-14 (16 days, calendar).
+- Design phase: 2026-04-29 (single commit `102a94bc9`, batch of seven
+  proposals).
+- Implementation phase: 2026-05-14 (single squash-merge commit
+  `ddbc8ad7e`); the bulk of the elapsed window was queue / review wait
+  rather than active authoring.
 
 ## What is the Problem Being Solved?
 
@@ -147,7 +170,7 @@ Every workflow in `.github/workflows/` at time of writing:
 | `release.yml` | `yarn` (bare) | Change to `yarn install --immutable` and add env var |
 | `familiar-release.yml` (build-artifacts, make) | `yarn install --immutable` then named `yarn workspace @endo/chat build`, `yarn workspace @endo/familiar bundle`, `yarn workspace @endo/familiar make` | OK — exemplary; add env var for defense in depth |
 | `browser-test.yml` | Root: `yarn install` (bare); `browser-test/`: `npm ci --ignore-scripts` | Root bare `yarn install` inherits repo config; tighten to `--immutable` and add env var.  `browser-test/` is already correct and `browser-test/.npmrc` sets `ignore-scripts=true` |
-| `depcheck.yml` | No dependency install — runs `scripts/check-dependency-cycles.sh` and `sudo apt install graphviz` | OK — no change needed |
+| `depcheck.yml` | `yarn install --immutable --mode=skip-build`, then `scripts/check-dependency-cycles.sh` | OK — sets the env var; `--mode=skip-build` skips builds as well |
 | `typedoc-gh-pages.yml` | `yarn install` (bare) | Change to `yarn install --immutable` and add env var |
 | `update-action-pins.yml` | `yarn install --immutable` | OK — add env var |
 | `update-action-pins-major.yml` | `yarn install --immutable` | OK — add env var |
@@ -296,8 +319,8 @@ explicit workflow steps.
 
 ## What to research before writing
 
-- Read `/home/kris/designer/CLAUDE.md` for project conventions.
-- Read `/home/kris/designer/designs/CLAUDE.md` for the design-doc format
+- Read `/home/kris/designer/AGENTS.md` for project conventions.
+- Read `/home/kris/designer/designs/AGENTS.md` for the design-doc format
   (metadata table, sections, `## Prompt` capturing the original prompt).
 - Read `/home/kris/designer/designs/README.md` for how designs are
   organized and to match tone.
@@ -343,7 +366,7 @@ explicit workflow steps.
   lint.
 - Design decisions, dependencies (none expected), known gaps,
   `## Prompt`.
-- Follow CLAUDE.md Markdown Style Guide: wrap 80-100 cols, one sentence
+- Follow AGENTS.md Markdown Style Guide: wrap 80-100 cols, one sentence
   per line.
 - Do NOT edit `designs/README.md`; I will synchronize it after all
   seven design docs land.

@@ -12,6 +12,7 @@
 
 import 'ses';
 import test from 'ava';
+import assert from 'node:assert';
 import { ZipReader } from '@endo/zip';
 import { scaffold, readPowers } from './scaffold.js';
 import { importLocation, makeArchive } from '../index.js';
@@ -21,10 +22,11 @@ import {
   assertConditionalDefault,
   assertPrecedence,
   assertImportsEdgeCasesDev,
+  assertOwnExportPatterns,
 } from './_subpath-patterns-assertions.js';
 
 const fixture = new URL(
-  'fixtures-package-imports-exports/node_modules/app/main.js',
+  'fixtures-package-imports-exports/node_modules/app/assert-main.js',
   import.meta.url,
 ).toString();
 
@@ -53,7 +55,7 @@ test('patterns are stripped from archived compartment-map.json', async t => {
   });
   const reader = new ZipReader(archive);
   const compartmentMapBytes = reader.files.get('compartment-map.json');
-  t.truthy(compartmentMapBytes, 'archive contains compartment-map.json');
+  assert(compartmentMapBytes, 'archive contains compartment-map.json');
   const compartmentMap = JSON.parse(
     new TextDecoder().decode(compartmentMapBytes.content),
   );
@@ -169,6 +171,35 @@ test('exports edge cases: ./ key skipped, nested subpath with name != "."', asyn
   );
   t.is(namespace.main, 'exports-edge-cases-main');
   t.is(namespace.nested, 'nested-esm');
+});
+
+test('exports edge cases: avoid recursive matching', async t => {
+  const exportsEdgeCasesFixture = new URL(
+    'fixtures-package-imports-exports/node_modules/exports-edge-cases-app-cjs/main.js',
+    import.meta.url,
+  ).toString();
+  const { namespace } = await importLocation(
+    readPowers,
+    exportsEdgeCasesFixture,
+    {
+      conditions: new Set(['require']),
+    },
+  );
+  t.is(namespace.main, 'exports-edge-cases-main-cjs');
+});
+
+test("exports edge cases: a package's own export patterns cannot rewrite its internal specifiers", async t => {
+  // Unlike `exports-edge-cases-lib`, this pattern does not match its own
+  // output, but would otherwise load the wrong module.
+  const ownExportPatternsFixture = new URL(
+    'fixtures-package-imports-exports/node_modules/own-export-patterns-app/main.js',
+    import.meta.url,
+  ).toString();
+  const { namespace } = await importLocation(
+    readPowers,
+    ownExportPatternsFixture,
+  );
+  assertOwnExportPatterns(t, namespace);
 });
 
 test('non-object exports field causes an exception', async t => {

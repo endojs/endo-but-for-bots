@@ -3,6 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "description": "WebSocket relay server for Endo daemon peer-to-peer connections",
+  "author": "Endo contributors",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/endojs/endo.git",
+    "directory": "packages/relay-server"
+  },
+  "bugs": {
+    "url": "https://github.com/endojs/endo/issues"
+  },
   "type": "module",
   "main": "./src/index.js",
   "exports": {
@@ -20,15 +30,10 @@
     "test": "exit 0"
   },
   "dependencies": {
-    "@noble/curves": "^1.8.1",
-    "ws": "^8.13.0"
+    "@noble/curves": "^2.4.0",
+    "ws": "^8.22.0"
   },
   "files": [
     "src"
-  ],
-  "eslintConfig": {
-    "extends": [
-      "plugin:@endo/internal"
-    ]
-  }
+  ]
 }

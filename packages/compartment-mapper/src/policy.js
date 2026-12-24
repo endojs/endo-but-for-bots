@@ -1,3 +1,4 @@
+/* eslint-disable no-shadow-restricted-names */
 /**
  * Provides mechanisms for interacting with Compartment Map runtime policies.
  *
@@ -19,7 +20,11 @@
  *   ModuleConfiguration,
  *   CanonicalName,
  * } from './types.js'
- * @import {ThirdPartyStaticModuleInterface} from 'ses'
+ * @import {
+ *   ModuleDescriptor,
+ *   SourceModuleDescriptor,
+ *   VirtualModuleSource,
+ * } from 'ses'
  */
 
 import {
@@ -254,10 +259,16 @@ export const makeDeferredAttenuatorsProvider = (
         }
         attenuatorSpecifier = defaultAttenuator;
       }
-      const { namespace } = await compartments[ATTENUATORS_COMPARTMENT].import(
+      const attenuatorsCompartment = compartments[ATTENUATORS_COMPARTMENT];
+      const result = await attenuatorsCompartment.import(
         /** @type {string} */ (attenuatorSpecifier),
       );
-      return namespace;
+      // A compartment constructed with `__noNamespaceBox__: true` returns the
+      // bare namespace from `import` rather than a boxed `{ namespace }`.
+      return /** @type {Attenuator} */ (
+        // eslint-disable-next-line no-underscore-dangle
+        attenuatorsCompartment.__noNamespaceBox__ ? result : result.namespace
+      );
     };
   }
 
@@ -483,17 +494,18 @@ export const enforcePackagePolicyByCanonicalName = (
 };
 
 /**
- * Attenuates a module
+ * Attenuates a virtual module source.
+ *
  * @param {object} options
  * @param {DeferredAttenuatorsProvider} options.attenuators
  * @param {AttenuationDefinition} options.attenuationDefinition
- * @param {ThirdPartyStaticModuleInterface} options.originalModuleRecord
- * @returns {Promise<ThirdPartyStaticModuleInterface>}
+ * @param {VirtualModuleSource} options.moduleSource
+ * @returns {Promise<VirtualModuleSource>}
  */
-async function attenuateModule({
+async function attenuateVirtualModuleSource({
   attenuators,
   attenuationDefinition,
-  originalModuleRecord,
+  moduleSource,
 }) {
   const attenuate = await importAttenuatorForDefinition(
     attenuationDefinition,
@@ -504,15 +516,17 @@ async function attenuateModule({
   // An async attenuator maker could be introduced here to return a synchronous attenuator.
   // For async attenuators see PR https://github.com/endojs/endo/pull/1535
 
+  // Freeze the returned virtual module source so the attenuator boundary does
+  // not hand callers a mutable wrapper they could tamper with after the fact.
   return freeze(
-    /** @type {ThirdPartyStaticModuleInterface} */ ({
-      imports: originalModuleRecord.imports,
+    /** @type {VirtualModuleSource} */ ({
+      imports: moduleSource.imports,
       // It seems ok to declare the exports but then let the attenuator trim the values.
       // Seems ok for attenuation to leave them undefined - accessing them is malicious behavior.
-      exports: originalModuleRecord.exports,
+      exports: moduleSource.exports,
       execute: (moduleExports, compartment, resolvedImports) => {
         const ns = {};
-        originalModuleRecord.execute(ns, compartment, resolvedImports);
+        moduleSource.execute(ns, compartment, resolvedImports);
         const attenuated = attenuate(ns);
         moduleExports.default = attenuated;
         assign(moduleExports, attenuated);
@@ -522,26 +536,85 @@ async function attenuateModule({
 }
 
 /**
+ * Attenuates a module descriptor whose source is a virtual module source.
+ * Other shapes (including NamespaceModuleDescriptor, which is part of
+ * StrictModuleDescriptor but has no source to attenuate) pass through
+ * unchanged at the call site; this function throws when given a descriptor
+ * the attenuator cannot wrap.
+ *
+ * @param {object} options
+ * @param {DeferredAttenuatorsProvider} options.attenuators
+ * @param {AttenuationDefinition} options.attenuationDefinition
+ * @param {VirtualModuleSource | SourceModuleDescriptor} options.moduleDescriptor
+ * @returns {Promise<SourceModuleDescriptor>}
+ */
+async function attenuateModule({
+  attenuators,
+  attenuationDefinition,
+  moduleDescriptor,
+}) {
+  await null;
+  if ('source' in moduleDescriptor) {
+    const { source: moduleSource } = moduleDescriptor;
+    if (
+      typeof moduleSource !== 'string' &&
+      'imports' in moduleSource &&
+      'exports' in moduleSource &&
+      'execute' in moduleSource
+    ) {
+      return freeze(
+        /** @type {SourceModuleDescriptor} */ ({
+          source: await attenuateVirtualModuleSource({
+            attenuators,
+            attenuationDefinition,
+            moduleSource,
+          }),
+        }),
+      );
+    }
+  } else if (
+    'imports' in moduleDescriptor &&
+    'exports' in moduleDescriptor &&
+    'execute' in moduleDescriptor
+  ) {
+    return freeze(
+      /** @type {SourceModuleDescriptor} */ ({
+        source: await attenuateVirtualModuleSource({
+          attenuators,
+          attenuationDefinition,
+          moduleSource: moduleDescriptor,
+        }),
+      }),
+    );
+  }
+  throw new Error(
+    `attenuateModule received a non-attenuatable module descriptor: ${q(
+      moduleDescriptor,
+    )}`,
+  );
+}
+
+/**
  * Throws if importing of the specifier is not allowed by the policy
  *
  * @param {string} specifier - exit module name
- * @param {ThirdPartyStaticModuleInterface} originalModuleRecord - reference to the exit module
- * @param {PackagePolicy|undefined} policy - local compartment policy
+ * @param {ModuleDescriptor} moduleDescriptor - reference to the exit module
+ * @param {PackagePolicy | undefined} policy - local compartment policy
  * @param {DeferredAttenuatorsProvider} attenuators - a key-value where attenuations can be found
- * @returns {Promise<ThirdPartyStaticModuleInterface>} - the attenuated module
+ * @returns {Promise<ModuleDescriptor>} - the attenuated module descriptor
  */
 export const attenuateModuleHook = async (
   specifier,
-  originalModuleRecord,
+  moduleDescriptor,
   policy,
   attenuators,
 ) => {
   if (!policy) {
-    return originalModuleRecord;
+    return moduleDescriptor;
   }
   const policyValue = policyLookupHelper(policy, 'builtins', specifier);
   if (policyValue === true) {
-    return originalModuleRecord;
+    return moduleDescriptor;
   }
 
   if (!policyValue) {
@@ -551,9 +624,119 @@ export const attenuateModuleHook = async (
       )}`,
     );
   }
+  // Only virtual module sources and source-bearing descriptors are
+  // attenuatable. NamespaceModuleDescriptor (the other half of
+  // StrictModuleDescriptor) has no source to wrap. attenuateModule throws
+  // if the descriptor is not one of the wrappable shapes.
+  const attenuatable =
+    /** @type {VirtualModuleSource | SourceModuleDescriptor} */ (
+      moduleDescriptor
+    );
   return attenuateModule({
     attenuators,
     attenuationDefinition: policyValue,
-    originalModuleRecord,
+    moduleDescriptor: attenuatable,
   });
+};
+
+/**
+ * Returns an array of "issue" objects for each unknown canonical name referenced
+ * in `policy`.
+ *
+ * @param {Set<CanonicalName>} canonicalNames Set of all known canonical names
+ * @param {SomePolicy} policy Policy to validate
+ * @returns {Array<{canonicalName: CanonicalName, message: string, path:
+ * string[], suggestion?: CanonicalName}>} Array of "issue" objects
+ */
+export const findUnknownCanonicalNames = (canonicalNames, policy) => {
+  /**
+   * Finds a suggestion for `badName` if it is a suffix of any canonical name in
+   * `canonicalNames`.
+   *
+   * @param {string} badName Unknown canonical name
+   * @returns {CanonicalName | undefined} Canonical name with a suffix of
+   * `>${badName}`, or `undefined` if none found
+   */
+  const findSuggestion = badName => {
+    for (const canonicalName of canonicalNames) {
+      if (canonicalName.endsWith(`>${badName}`)) {
+        return canonicalName;
+      }
+    }
+    return undefined;
+  };
+
+  /**
+   * @type {Array<{canonicalName: CanonicalName, message: string, path:
+   * string[], suggestion?: CanonicalName}>}
+   */
+  const issues = [];
+
+  // check any packages referenced by entry compartment
+  if (typeof policy.entry?.packages === 'object' && policy.entry.packages) {
+    for (const entryPackageName of keys(policy.entry?.packages ?? {})) {
+      if (!canonicalNames.has(entryPackageName)) {
+        const issueMessage = `Resource ${q(entryPackageName)} from entry policy was not found`;
+        const suggestion = findSuggestion(entryPackageName);
+        const issue = {
+          canonicalName: entryPackageName,
+          message: issueMessage,
+          path: ['entry', 'packages', entryPackageName],
+        };
+        if (suggestion) {
+          issue.suggestion = suggestion;
+        }
+        issues.push(issue);
+      }
+    }
+  }
+
+  // drill into resources, checking the resource name (key) first
+  for (const [resourceName, resourcePolicy] of entries(
+    policy.resources ?? {},
+  )) {
+    if (
+      resourceName !== ENTRY_COMPARTMENT &&
+      !canonicalNames.has(resourceName)
+    ) {
+      const issueMessage = `Resource ${q(resourceName)} was not found`;
+      const suggestion = findSuggestion(resourceName);
+      const issue = {
+        canonicalName: resourceName,
+        message: issueMessage,
+        path: ['resources', resourceName],
+      };
+      if (suggestion) {
+        issue.suggestion = suggestion;
+      }
+      issues.push(issue);
+    }
+
+    // check any packages referenced from within a resource
+    if (
+      resourcePolicy?.packages &&
+      typeof resourcePolicy.packages === 'object'
+    ) {
+      for (const packageName of keys(resourcePolicy.packages)) {
+        if (
+          resourceName !== ENTRY_COMPARTMENT &&
+          !canonicalNames.has(packageName)
+        ) {
+          const issueMessage = `Resource ${q(packageName)} from resource ${q(resourceName)} was not found`;
+          const suggestion = findSuggestion(packageName);
+          const issue = {
+            canonicalName: packageName,
+            message: issueMessage,
+            path: ['resources', resourceName, 'packages', packageName],
+          };
+          if (suggestion) {
+            issue.suggestion = suggestion;
+          }
+          issues.push(issue);
+        }
+      }
+    }
+  }
+
+  return issues;
 };

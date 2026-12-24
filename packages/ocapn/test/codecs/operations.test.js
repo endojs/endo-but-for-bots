@@ -7,11 +7,10 @@ import harden from '@endo/harden';
  */
 
 import test from '@endo/ses-ava/test.js';
-import {
-  uint8ArrayToImmutableArrayBuffer,
-  encodeStringToImmutableArrayBuffer,
-  hexToArrayBuffer,
-} from '../../src/buffer-utils.js';
+import { frozenBytes } from '@endo/immutable-arraybuffer';
+import { encodeUtf8 } from '@endo/utf8/encode.js';
+import { decodeHex } from '@endo/hex';
+
 import { makeSelector } from '../../src/selector.js';
 import {
   exampleSigParamBytes,
@@ -20,6 +19,12 @@ import {
   makeCodecTestKit,
   AllCodecs,
 } from './_codecs_util.js';
+
+/**
+ * @param {string} hex
+ * @returns {Uint8Array}
+ */
+const hexToImmutableBuffer = hex => frozenBytes(decodeHex(hex));
 
 /** @type {CodecTestEntry[]} */
 export const table = [
@@ -150,20 +155,14 @@ export const table = [
     makeValue: testKit => ({
       type: 'op:deliver',
       to: testKit.referenceKit.provideRemoteObjectValue(0n),
-      args: [
-        makeSelector('fetch'),
-        encodeStringToImmutableArrayBuffer('swiss-number'),
-      ],
+      args: [makeSelector('fetch'), frozenBytes(encodeUtf8('swiss-number'))],
       answerPosition: 3n,
       resolveMeDesc: testKit.makeLocalObject(5n),
     }),
     makeExpectedValue: testKit => ({
       type: 'op:deliver',
       to: testKit.makeLocalObject(0n),
-      args: [
-        makeSelector('fetch'),
-        encodeStringToImmutableArrayBuffer('swiss-number'),
-      ],
+      args: [makeSelector('fetch'), frozenBytes(encodeUtf8('swiss-number'))],
       answerPosition: 3n,
       resolveMeDesc: testKit.referenceKit.provideRemoteObjectValue(5n),
     }),
@@ -220,7 +219,7 @@ export const table = [
       to: testKit.referenceKit.provideRemoteObjectValue(0n),
       args: [
         makeSelector('fetch'),
-        hexToArrayBuffer(
+        hexToImmutableBuffer(
           '676930324931716768497750694b474b6c654351414f687079335a7459527042',
         ),
       ],
@@ -232,7 +231,7 @@ export const table = [
       to: testKit.makeLocalObject(0n),
       args: [
         makeSelector('fetch'),
-        hexToArrayBuffer(
+        hexToImmutableBuffer(
           '676930324931716768497750694b474b6c654351414f687079335a7459527042',
         ),
       ],
@@ -247,7 +246,7 @@ export const table = [
       to: testKit.referenceKit.provideRemoteObjectValue(0n),
       args: [
         makeSelector('fetch'),
-        hexToArrayBuffer(
+        hexToImmutableBuffer(
           '564d44446431766f4b5761724365324776674c627862564679734e7a52507a78',
         ),
       ],
@@ -259,7 +258,7 @@ export const table = [
       to: testKit.makeLocalObject(0n),
       args: [
         makeSelector('fetch'),
-        hexToArrayBuffer(
+        hexToImmutableBuffer(
           '564d44446431766f4b5761724365324776674c627862564679734e7a52507a78',
         ),
       ],
@@ -291,7 +290,7 @@ export const table = [
       to: testKit.referenceKit.provideRemoteObjectValue(0n),
       args: [
         makeSelector('fetch'),
-        hexToArrayBuffer(
+        hexToImmutableBuffer(
           '494f35386c316c61547968637267444b62457a464f4f33324d4464367a453577',
         ),
       ],
@@ -303,7 +302,7 @@ export const table = [
       to: testKit.makeLocalObject(0n),
       args: [
         makeSelector('fetch'),
-        hexToArrayBuffer(
+        hexToImmutableBuffer(
           '494f35386c316c61547968637267444b62457a464f4f33324d4464367a453577',
         ),
       ],
@@ -320,7 +319,7 @@ export const table = [
         makeSelector('foo'),
         1n,
         false,
-        uint8ArrayToImmutableArrayBuffer(Uint8Array.from([0x62, 0x61, 0x72])),
+        frozenBytes(Uint8Array.from([0x62, 0x61, 0x72])),
         ['baz'],
       ]),
       answerPosition: false,
@@ -333,7 +332,7 @@ export const table = [
         makeSelector('foo'),
         1n,
         false,
-        uint8ArrayToImmutableArrayBuffer(Uint8Array.from([0x62, 0x61, 0x72])),
+        frozenBytes(Uint8Array.from([0x62, 0x61, 0x72])),
         ['baz'],
       ],
       answerPosition: false,

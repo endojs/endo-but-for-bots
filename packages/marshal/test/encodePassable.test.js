@@ -1,5 +1,5 @@
 // @ts-nocheck
-/* eslint-disable no-bitwise, @endo/restrict-comparison-operands */
+/* eslint-disable no-bitwise */
 import test from '@endo/ses-ava/test.js';
 
 import harden from '@endo/harden';
@@ -16,7 +16,7 @@ import {
 import { compareRank, makeFullOrderComparatorKit } from '../src/rankOrder.js';
 import { unsortedSample } from '../tools/marshal-test-data.js';
 
-const { arbPassable } = makeArbitraries(fc, ['byteArray']);
+const { arbPassable } = makeArbitraries(fc);
 
 const statelessEncodePassableLegacy = makeEncodePassable();
 
@@ -119,9 +119,9 @@ const asNumber = new Float64Array(1);
 const asBits = new BigUint64Array(asNumber.buffer);
 const getNaN = (hexEncoding = '0008000000000000') => {
   let bits = BigInt(`0x${hexEncoding}`);
-  bits |= 0x7ff0000000000000n;
-  if (!(bits & 0x0001111111111111n)) {
-    bits |= 0x0008000000000000n;
+  bits |= 0x7ff0_0000_0000_0000n;
+  if (!(bits & 0x0001_1111_1111_1111n)) {
+    bits |= 0x0008_0000_0000_0000n;
   }
   asBits[0] = bits;
   return asNumber[0];
@@ -138,16 +138,16 @@ const goldenPairs = harden([
   [0, 'f8000000000000000'],
   [Infinity, 'ffff0000000000000'],
   [-Infinity, 'f000fffffffffffff'],
-  [-1234567890n, 'n#90:8765432110'],
-  [-123456789n, 'n1:876543211'],
+  [-1_234_567_890n, 'n#90:8765432110'],
+  [-123_456_789n, 'n1:876543211'],
   [-1000n, 'n6:9000'],
   [-999n, 'n7:001'],
   [-1n, 'n9:9'],
   [-0n, 'p1:0'],
   [37n, 'p2:37'],
-  [123456789n, 'p9:123456789'],
-  [1234567890n, 'p~10:1234567890'],
-  [934857932847598725662n, 'p~21:934857932847598725662'],
+  [123_456_789n, 'p9:123456789'],
+  [1_234_567_890n, 'p~10:1234567890'],
+  [934_857_932_847_598_725_662n, 'p~21:934857932847598725662'],
 ]);
 
 test('golden round trips', t => {
@@ -415,7 +415,10 @@ const testBigInt = test.macro(async (t, pickEncode) => {
     fc.property(fc.bigInt(), fc.bigInt(), (x, y) => {
       const ex = encodePassable(x);
       const ey = encodePassable(y);
+      // This test intentionally compares arbitrary BigInts and their encodings.
+      // eslint-disable-next-line @endo/restrict-comparison-operands
       t.is(x < y, ex < ey);
+      // eslint-disable-next-line @endo/restrict-comparison-operands
       t.is(x > y, ex > ey);
     }),
   );

@@ -6,11 +6,23 @@
  */
 
 import harden from '@endo/harden';
-import {
-  decodeImmutableArrayBufferToString,
-  encodeStringToImmutableArrayBuffer,
-} from '../buffer-utils.js';
+import { encodeUtf8 } from '@endo/utf8/encode.js';
+import { thawedBytes, frozenBytes } from '@endo/immutable-arraybuffer';
+
 import { ocapnPassStyleOf } from '../codecs/ocapn-pass-style.js';
+
+// Strict UTF-8 decoder used for record labels carried as bytestrings on
+// the wire.  `fatal: true` rejects malformed sequences rather than
+// silently substituting U+FFFD, matching the historical behavior of
+// the displaced `buffer-utils` helper.
+const labelTextDecoder = new TextDecoder('utf-8', { fatal: true });
+
+/**
+ * @param {Uint8Array} bytes
+ * @returns {string}
+ */
+const decodeBytestringLabel = bytes =>
+  labelTextDecoder.decode(thawedBytes(bytes));
 /**
  * A codec that can read and write values using any OCapN reader/writer.
  * Works with both Syrup and CBOR codecs.
@@ -169,8 +181,8 @@ export const makeExpectedLengthBytestringCodec = (codecName, length) => {
       return bytestring;
     },
     write: (value, syrupWriter) => {
-      if (!(value instanceof ArrayBuffer)) {
-        throw Error(`Expected ArrayBuffer, got ${typeof value}`);
+      if (!(value instanceof Uint8Array)) {
+        throw Error(`Expected Uint8Array, got ${typeof value}`);
       }
       if (value.byteLength !== length) {
         throw Error(`Expected length ${length}, got ${value.byteLength}`);
@@ -199,7 +211,7 @@ export const NumberPrefixCodec = makeCodec('NumberPrefix', {
   write: (value, syrupWriter) => {
     if (typeof value === 'string') {
       syrupWriter.writeString(value);
-    } else if (value instanceof ArrayBuffer) {
+    } else if (value instanceof Uint8Array) {
       syrupWriter.writeBytestring(value);
     } else if (typeof value === 'bigint') {
       syrupWriter.writeInteger(value);
@@ -256,7 +268,6 @@ export const makeSetCodecFromEntryCodec = (codecName, childCodec) => {
       syrupReader.enterSet();
       const result = new Set();
       while (!syrupReader.peekSetEnd()) {
-        // eslint-disable-next-line no-use-before-define
         const value = childCodec.read(syrupReader);
         result.add(value);
       }
@@ -395,7 +406,7 @@ export const makeRecordCodec = (
     }
     const labelString =
       labelInfo.type === 'bytestring'
-        ? decodeImmutableArrayBufferToString(labelInfo.value)
+        ? decodeBytestringLabel(labelInfo.value)
         : labelInfo.value;
     if (labelString !== label) {
       throw Error(
@@ -423,7 +434,7 @@ export const makeRecordCodec = (
     } else if (effectiveLabelType === 'string') {
       syrupWriter.writeString(label);
     } else if (effectiveLabelType === 'bytestring') {
-      syrupWriter.writeBytestring(encodeStringToImmutableArrayBuffer(label));
+      syrupWriter.writeBytestring(frozenBytes(encodeUtf8(label)));
     }
     writeBody(value, syrupWriter);
     syrupWriter.exitRecord();
@@ -701,7 +712,7 @@ export const makeRecordUnionCodec = (codecName, recordTypes) => {
     const labelInfo = syrupReader.readRecordLabel();
     const labelString =
       labelInfo.type === 'bytestring'
-        ? decodeImmutableArrayBufferToString(labelInfo.value)
+        ? decodeBytestringLabel(labelInfo.value)
         : labelInfo.value;
     const recordCodec = recordTable[labelString];
     if (!recordCodec) {

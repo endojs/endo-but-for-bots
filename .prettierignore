@@ -6,9 +6,21 @@ out
 tmp
 /packages/ses-integration-test/transform-tests/output
 /packages/test262-runner/prelude
+/packages/parser-pipeline/test/fixture/*-error.js
 test262
+# Borrowed test262 cases and harness includes (third-party format).
+/packages/hardened262/harness
+/packages/hardened262/test
+/packages/hardened262/tmp
 
 *.html
 *.json
 !typedoc.json
 *.md
+
+/packages/thixotrope/dist-ironhorse/
+/packages/thixotrope/dist-xs/
+
+# Generated Android web assets and Gradle output.
+/packages/floot-android/android/app/src/main/assets/chat/
+/packages/floot-android/android/**/build/

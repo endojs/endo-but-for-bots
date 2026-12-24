@@ -38,7 +38,6 @@
  */
 
 // @ts-check
-/* eslint-disable no-underscore-dangle */
 
 import {
   Map,
@@ -151,6 +150,11 @@ export const CompartmentPrototype = {
   get name() {
     return /** @type {CompartmentFields} */ (weakmapGet(privateFields, this))
       .name;
+  },
+
+  get __noNamespaceBox__() {
+    return /** @type {CompartmentFields} */ (weakmapGet(privateFields, this))
+      .noNamespaceBox;
   },
 
   evaluate(source, options = {}) {
@@ -335,9 +339,9 @@ export const makeCompartmentConstructor = (
   { parentCompartment = undefined, enforceNew = false } = {},
 ) => {
   /**
-   * @param {...CompartmentOptionsArgs|LegacyCompartmentOptionsArgs} args
+   * @this {Compartment}
+   * @param {CompartmentOptionsArgs|LegacyCompartmentOptionsArgs} args
    */
-  /** @this {Compartment} */
   function Compartment(...args) {
     if (enforceNew && new.target === undefined) {
       throw TypeError(

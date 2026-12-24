@@ -2,11 +2,11 @@
   "extends": "../../tsconfig.eslint-base.json",
   "include": [
     "*.js",
-    "*.ts",
-    "src",
-    "test"
-  ],
-  "exclude": [
-    "demo/"
+    "src/**/*.js",
+    "src/exports.d.ts",
+    "src/types.ts",
+    "test",
+    "!**/*.d.ts",
+    "bin/bundle-source.cjs"
   ]
 }

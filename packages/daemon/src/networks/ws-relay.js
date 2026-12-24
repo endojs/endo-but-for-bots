@@ -5,9 +5,11 @@
 import { WebSocket } from 'ws';
 
 import harden from '@endo/harden';
-import { E, Far } from '@endo/far';
+import { E } from '@endo/eventual-send';
+import { Far } from '@endo/pass-style';
 import { makePipe } from '@endo/stream';
 import { makePromiseKit } from '@endo/promise-kit';
+import { encodeUtf8 } from '@endo/utf8/encode.js';
 import { makeNetstringCapTP } from '../connection.js';
 import { fromHex, toHex } from '../hex.js';
 // eslint-disable-next-line import/order
@@ -40,13 +42,19 @@ import {
 const protocol = 'ws-relay+captp0';
 
 const MAX_RECONNECT_DELAY_MS = 30_000;
-const INITIAL_RECONNECT_DELAY_MS = 1_000;
+const INITIAL_RECONNECT_DELAY_MS = 1000;
+const DEFAULT_OPEN_TIMEOUT_MS = 30_000;
+
+/** @param {unknown} reason */
+const formatReason = reason =>
+  reason instanceof Error
+    ? `${reason.name}: ${reason.message}`
+    : String(reason);
 
 /**
  * Build a channel-to-stream adapter. Each multiplexed channel becomes
  * a { reader, writer, sink, closed, resolveClosed } triple suitable
- * for feeding into makeNetstringCapTP, following the same model as
- * libp2p-stream-adapter.js.
+ * for feeding into makeNetstringCapTP.
  *
  * @param {(channelId: number, data: Uint8Array) => void} sendDataFn
  * @param {(channelId: number) => void} sendCloseFn
@@ -100,6 +108,15 @@ export const make = async (
     throw new Error('ws-relay network requires WS_RELAY_DOMAIN in env');
   }
 
+  const configuredOpenTimeoutMs = Number(env.WS_RELAY_OPEN_TIMEOUT_MS);
+  const openTimeoutMs =
+    env.WS_RELAY_OPEN_TIMEOUT_MS === undefined ||
+    env.WS_RELAY_OPEN_TIMEOUT_MS === ''
+      ? DEFAULT_OPEN_TIMEOUT_MS
+      : Number.isFinite(configuredOpenTimeoutMs) && configuredOpenTimeoutMs > 0
+        ? configuredOpenTimeoutMs
+        : DEFAULT_OPEN_TIMEOUT_MS;
+
   const localNodeIdBytes = fromHex(localNodeId);
 
   /**
@@ -127,13 +144,44 @@ export const make = async (
   /** @type {Map<number, { resolve: (v: undefined) => void, reject: (e: Error) => void }>} */
   const pendingOpens = new Map();
 
-  const textEncoder = new TextEncoder();
-
   /** @type {ReturnType<typeof setTimeout> | null} */
   let reconnectTimer = null;
   let stopped = false;
 
   const { promise: stoppedPromise, resolve: resolveStopped } = makePromiseKit();
+
+  /**
+   * @param {Promise<void>} closed
+   * @param {string} label
+   * @param {() => void} onClosed
+   */
+  const trackConnectionClosed = (closed, label, onClosed) => {
+    const observedClosed = closed.then(
+      () => undefined,
+      reason => {
+        if (!stopped) {
+          console.warn(
+            `Endo daemon ${label} over ${protocol} closed with error: ${formatReason(reason)}`,
+          );
+        }
+      },
+    );
+    connectionClosedPromises.add(observedClosed);
+    observedClosed
+      .then(
+        () => {
+          connectionClosedPromises.delete(observedClosed);
+          onClosed();
+        },
+        error => {
+          connectionClosedPromises.delete(observedClosed);
+          console.error(
+            `Endo daemon ${label} close observer failed: ${formatReason(error)}`,
+          );
+        },
+      )
+      .catch(() => {});
+  };
 
   /**
    * @param {number} channelId
@@ -202,9 +250,7 @@ export const make = async (
     );
 
     const closedRace = Promise.race([closed, capTpClosed]);
-    connectionClosedPromises.add(closedRace);
-    closedRace.finally(() => {
-      connectionClosedPromises.delete(closedRace);
+    trackConnectionClosed(closedRace, 'inbound relay connection', () => {
       console.log(
         `Endo daemon closed relay connection ${connectionNumber} over ${protocol} at ${new Date().toISOString()}`,
       );
@@ -319,7 +365,7 @@ export const make = async (
       switch (type) {
         case MSG_CHALLENGE: {
           const { nonce } = decodeChallenge(payload);
-          const domainBytes = textEncoder.encode(relayDomain);
+          const domainBytes = encodeUtf8(relayDomain);
           const challengeData = new Uint8Array(
             domainBytes.length + nonce.length,
           );
@@ -390,7 +436,7 @@ export const make = async (
       currentWs = null;
     }
     closeAllChannels();
-    await Promise.all(Array.from(connectionClosedPromises));
+    await Promise.allSettled(Array.from(connectionClosedPromises));
     resolveStopped(undefined);
   };
 
@@ -449,11 +495,30 @@ export const make = async (
       resolve: resolveOpen,
       reject: rejectOpen,
     } = makePromiseKit();
+    opened.catch(() => {});
     pendingOpens.set(channelId, { resolve: resolveOpen, reject: rejectOpen });
 
-    currentWs.send(encodeOpen(channelId, targetNodeIdBytes));
+    const openTimer = setTimeout(() => {
+      if (!pendingOpens.has(channelId)) {
+        return;
+      }
+      pendingOpens.delete(channelId);
+      sendClose(channelId);
+      rejectOpen(
+        new Error(`Timed out opening relay channel to ${targetNodeId}`),
+      );
+    }, openTimeoutMs);
 
-    await opened;
+    try {
+      currentWs.send(encodeOpen(channelId, targetNodeIdBytes));
+      await opened;
+    } catch (error) {
+      pendingOpens.delete(channelId);
+      sendClose(channelId);
+      throw error;
+    } finally {
+      clearTimeout(openTimer);
+    }
 
     console.log(
       `Endo daemon connected ${connectionNumber} over ${protocol} at ${new Date().toISOString()}`,
@@ -471,9 +536,7 @@ export const make = async (
     );
 
     const closedRace = Promise.race([closed, capTpClosed]);
-    connectionClosedPromises.add(closedRace);
-    closedRace.finally(() => {
-      connectionClosedPromises.delete(closedRace);
+    trackConnectionClosed(closedRace, 'outbound relay connection', () => {
       cancelConnection();
       console.log(
         `Endo daemon closed outbound relay connection ${connectionNumber} over ${protocol} at ${new Date().toISOString()}`,

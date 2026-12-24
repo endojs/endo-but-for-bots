@@ -1,22 +1,23 @@
 // @ts-check
 
-import { E } from '@endo/far';
+import { E } from '@endo/eventual-send';
 import { makeExo } from '@endo/exo';
 import { q } from '@endo/errors';
-import { makeIteratorRef } from './reader-ref.js';
+import { readerFromIterator } from '@endo/exo-stream/reader-from-iterator.js';
+
+import { cancelPendingIterator } from './cancelable-iterator.js';
 import { makePetSitter } from './pet-sitter.js';
 import {
-  assertName,
-  assertNamePath,
-  assertPetName,
   assertPetNamePath,
   namePathFrom,
+  petNamePathFrom,
 } from './pet-name.js';
 import { makeDeferredTasks } from './deferred-tasks.js';
+import { idFromLocator } from './locator.js';
 
-/** @import { Context, DaemonCore, DeferredTasks, EndoGuest, EvalDeferredTaskParams, FormulaIdentifier, MakeDirectoryNode, MakeMailbox, MarshalDeferredTaskParams, Name, NameOrPath, NamePath, NodeNumber, NamesOrPaths, Provide, ReadableBlobDeferredTaskParams, WorkerDeferredTaskParams } from './types.js' */
+/** @import { Context, ContentLoadable, DaemonCore, DeferredTasks, EndoGuest, EvalDeferredTaskParams, FormulaIdentifier, InvitationDeferredTaskParams, MakeDirectoryNode, MakeMailbox, MarshalDeferredTaskParams, Name, NameOrPath, NamePath, NodeNumber, NamesOrPaths, Provide, ReadableBlobDeferredTaskParams, WorkerDeferredTaskParams } from './types.js' */
 import { GuestInterface } from './interfaces.js';
-import { guestHelp, makeHelp } from './help-text.js';
+import { guestHelp, mailHelp, makeHelp } from './help-text.js';
 
 /**
  * @param {object} args
@@ -25,8 +26,12 @@ import { guestHelp, makeHelp } from './help-text.js';
  * @param {DaemonCore['formulateEval']} args.formulateEval
  * @param {DaemonCore['formulateReadableBlob']} args.formulateReadableBlob
  * @param {DaemonCore['formulateMarshalValue']} args.formulateMarshalValue
+ * @param {DaemonCore['formulateInvitation']} args.formulateInvitation
+ * @param {DaemonCore['acceptInvitation']} args.acceptInvitation
  * @param {DaemonCore['getFormulaForId']} args.getFormulaForId
  * @param {DaemonCore['getAllNetworkAddresses']} args.getAllNetworkAddresses
+ * @param {DaemonCore['getAllContentSources']} args.getAllContentSources
+ * @param {ContentLoadable['loadContent']} args.loadContent
  * @param {MakeMailbox} args.makeMailbox
  * @param {MakeDirectoryNode} args.makeDirectoryNode
  * @param {(node: string) => boolean} args.isLocalKey
@@ -39,8 +44,12 @@ export const makeGuestMaker = ({
   formulateEval,
   formulateReadableBlob,
   formulateMarshalValue,
+  formulateInvitation,
+  acceptInvitation,
   getFormulaForId,
   getAllNetworkAddresses,
+  getAllContentSources,
+  loadContent,
   makeMailbox,
   makeDirectoryNode,
   isLocalKey,
@@ -58,6 +67,9 @@ export const makeGuestMaker = ({
    * @param {FormulaIdentifier | undefined} mailHubId
    * @param {FormulaIdentifier} mainWorkerId
    * @param {FormulaIdentifier} networksDirectoryId
+   * @param {FormulaIdentifier} planesDirectoryId
+   * @param {FormulaIdentifier | undefined} guestPinsDirectoryId
+   * @param {FormulaIdentifier | undefined} hostPinsDirectoryId
    * @param {Context} context
    */
   const makeGuest = async (
@@ -71,6 +83,9 @@ export const makeGuestMaker = ({
     mailHubId,
     mainWorkerId,
     networksDirectoryId,
+    planesDirectoryId,
+    guestPinsDirectoryId,
+    hostPinsDirectoryId,
     context,
   ) => {
     context.thisDiesIfThatDies(hostHandleId);
@@ -82,6 +97,13 @@ export const makeGuestMaker = ({
     }
     context.thisDiesIfThatDies(mainWorkerId);
     context.thisDiesIfThatDies(networksDirectoryId);
+    context.thisDiesIfThatDies(planesDirectoryId);
+    if (guestPinsDirectoryId !== undefined) {
+      context.thisDiesIfThatDies(guestPinsDirectoryId);
+    }
+    if (hostPinsDirectoryId !== undefined) {
+      context.thisDiesIfThatDies(hostPinsDirectoryId);
+    }
 
     const baseController = await provideStoreController(petStoreId);
     const mailboxController = await provideStoreController(mailboxStoreId);
@@ -94,15 +116,24 @@ export const makeGuestMaker = ({
       specialNames['@mail'] = mailHubId;
     }
     specialNames['@nets'] = networksDirectoryId;
+    specialNames['@planes'] = planesDirectoryId;
+    // The guest-visible pin directory is distinct from the host-only pin
+    // directory, which is deliberately absent from special names.
+    if (guestPinsDirectoryId !== undefined) {
+      specialNames['@pins'] = guestPinsDirectoryId;
+    }
     const specialStore = makePetSitter(baseController, specialNames);
 
     const getNetworkAddresses = () =>
       getAllNetworkAddresses(networksDirectoryId);
+    const getContentSources = identity =>
+      getAllContentSources(planesDirectoryId, identity);
     const directory = makeDirectoryNode(
       specialStore,
       agentNodeNumber,
       isLocalKey,
       getNetworkAddresses,
+      getContentSources,
     );
     const mailbox = await makeMailbox({
       petStore: specialStore,
@@ -121,8 +152,14 @@ export const makeGuestMaker = ({
       locate,
       reverseLocate,
       list,
+      listValues,
       listIdentifiers,
       listLocators,
+      locateContent,
+      listContent,
+      storeContent,
+      reverseLocateContent,
+      internalizeContentLocator,
       followNameChanges,
       followLocatorNameChanges,
       lookup,
@@ -146,6 +183,15 @@ export const makeGuestMaker = ({
      */
     const lookupById = async id =>
       provide(/** @type {FormulaIdentifier} */ (id));
+
+    /**
+     * Look up a value by an `endo://` locator. Mail attachments are delivered
+     * as locators (the portable, cross-node form), so this is what callers use
+     * to resolve an attachment reference.
+     * @param {string} locator - An `endo://` locator.
+     * @returns {Promise<unknown>} The value for the given locator.
+     */
+    const lookupByLocator = async locator => provide(idFromLocator(locator));
     const {
       listMessages,
       followMessages,
@@ -158,29 +204,38 @@ export const makeGuestMaker = ({
       request,
       send,
       deliver,
+      editMessage,
+      messageHistory,
       define: mailboxDefine,
       form: mailboxForm,
       submit: mailboxSubmit,
+      submitOnce: mailboxSubmitOnce,
       sendValue: mailboxSendValue,
     } = mailbox;
 
     /**
-     * @param {Name | undefined} workerName
+     * @param {NameOrPath | undefined} workerName
      * @param {DeferredTasks<WorkerDeferredTaskParams>['push']} deferTask
      */
-    const prepareWorkerFormulation = (workerName, deferTask) => {
+    const prepareWorkerFormulation = async (workerName, deferTask) => {
       if (workerName === undefined) {
         return undefined;
       }
+      const workerNamePath = namePathFrom(workerName);
+      // A single segment resolves against the guest's own pet store; a
+      // path resolves through the directory.
       const workerId = /** @type {FormulaIdentifier | undefined} */ (
-        specialStore.identifyLocal(workerName)
+        workerNamePath.length === 1
+          ? specialStore.identifyLocal(workerNamePath[0])
+          : await E(directory).identify(...workerNamePath)
       );
       if (workerId === undefined) {
-        assertPetName(workerName);
-        const petName = workerName;
-        deferTask(identifiers => {
-          return specialStore.storeIdentifier(petName, identifiers.workerId);
-        });
+        const { namePath, petName } = assertPetNamePath(workerNamePath);
+        deferTask(identifiers =>
+          namePath.length === 1
+            ? specialStore.storeIdentifier(petName, identifiers.workerId)
+            : E(directory).storeIdentifier(namePath, identifiers.workerId),
+        );
         return undefined;
       }
       return workerId;
@@ -189,7 +244,7 @@ export const makeGuestMaker = ({
     /**
      * Evaluate code directly in a worker, constrained only by reachable
      * capabilities in the guest's namespace.
-     * @param {Name | undefined} workerName
+     * @param {NameOrPath | undefined} workerName
      * @param {string} source
      * @param {Array<string>} codeNames
      * @param {NamesOrPaths} petNamesOrPaths
@@ -203,9 +258,6 @@ export const makeGuestMaker = ({
       petNamesOrPaths,
       resultName,
     ) => {
-      if (workerName !== undefined) {
-        assertName(workerName);
-      }
       if (!Array.isArray(codeNames)) {
         throw new Error('Evaluator requires an array of code names');
       }
@@ -214,10 +266,6 @@ export const makeGuestMaker = ({
           throw new Error(`Invalid endowment name: ${q(codeName)}`);
         }
       }
-      if (resultName !== undefined) {
-        const resultNamePath = namePathFrom(resultName);
-        assertNamePath(resultNamePath);
-      }
       if (petNamesOrPaths.length !== codeNames.length) {
         throw new Error('Evaluator requires one pet name for each code name');
       }
@@ -225,7 +273,7 @@ export const makeGuestMaker = ({
       /** @type {DeferredTasks<EvalDeferredTaskParams>} */
       const tasks = makeDeferredTasks();
 
-      const workerId = prepareWorkerFormulation(workerName, tasks.push);
+      const workerId = await prepareWorkerFormulation(workerName, tasks.push);
 
       /** @type {(FormulaIdentifier | NamePath)[]} */
       const endowmentFormulaIdsOrPaths = petNamesOrPaths.map(petNameOrPath => {
@@ -242,7 +290,7 @@ export const makeGuestMaker = ({
       });
 
       if (resultName !== undefined) {
-        const resultNamePath = namePathFrom(resultName);
+        const { namePath: resultNamePath } = petNamePathFrom(resultName);
         tasks.push(identifiers =>
           E(directory).storeIdentifier(resultNamePath, identifiers.evalId),
         );
@@ -278,6 +326,10 @@ export const makeGuestMaker = ({
     const submit = (messageNumber, values) =>
       mailboxSubmit(messageNumber, values);
 
+    /** @type {EndoGuest['submitOnce']} */
+    const submitOnce = (messageNumber, values, attempt) =>
+      mailboxSubmitOnce(messageNumber, values, attempt);
+
     /** @type {EndoGuest['sendValue']} */
     const sendValue = (messageNumber, petNameOrPath) =>
       mailboxSendValue(messageNumber, petNameOrPath);
@@ -287,7 +339,7 @@ export const makeGuestMaker = ({
       if (petName === undefined) {
         throw new TypeError('storeBlob requires a pet name');
       }
-      const { namePath } = assertPetNamePath(namePathFrom(petName));
+      const { namePath } = petNamePathFrom(petName);
 
       /** @type {DeferredTasks<ReadableBlobDeferredTaskParams>} */
       const tasks = makeDeferredTasks();
@@ -301,8 +353,7 @@ export const makeGuestMaker = ({
 
     /** @type {EndoGuest['storeValue']} */
     const storeValue = async (value, petName) => {
-      const namePath = namePathFrom(petName);
-      assertNamePath(namePath);
+      const { namePath } = petNamePathFrom(petName);
       /** @type {DeferredTasks<MarshalDeferredTaskParams>} */
       const tasks = makeDeferredTasks();
       tasks.push(identifiers =>
@@ -310,6 +361,99 @@ export const makeGuestMaker = ({
       );
       const { id } = await formulateMarshalValue(value, tasks, pinTransient);
       await unpinTransient(id);
+    };
+
+    /**
+     * Mint a single-use invitation owned by this guest. This shares
+     * `EndoHost.invite`'s implementation (`formulateInvitation`): the resulting
+     * invitation's locator `from` names *this guest's* handle, so an acceptor
+     * binds this guest rather than the top host. The invitation id is retained
+     * under `correspondentName` in this guest's own pet store so it survives a
+     * restart,
+     * and acceptance overwrites that slot with the accepted handle (consume
+     * once). Network mediation is supplied internally by the daemon inside the
+     * invitation formula, so this call hands the guest no `getPeerInfo`,
+     * `addPeerInfo`, host facet, peer enumeration, or outbound-dialing surface:
+     * a guest inviter gains no *dialing or peer-registration* authority. Note
+     * this is narrower than "no network authority" — the invitation URL the
+     * guest can then obtain via `locate()` does embed this daemon's advertised
+     * connection-hint addresses (by design; every invitation, host- or
+     * guest-issued, encodes them), so a guest learns and can forward those
+     * addresses even with an empty `@nets`. That disclosure is inherent to
+     * issuing a redeemable invitation and grants no authority to act on the
+     * addresses.
+     * @param {NameOrPath} correspondentName
+     */
+    const invite = async correspondentName => {
+      const { namePath, petName: correspondentPetName } =
+        petNamePathFrom(correspondentName);
+      /** @type {DeferredTasks<InvitationDeferredTaskParams>} */
+      const tasks = makeDeferredTasks();
+      tasks.push(identifiers =>
+        namePath.length === 1
+          ? specialStore.storeIdentifier(
+              correspondentPetName,
+              identifiers.invitationId,
+            )
+          : E(directory).storeIdentifier(namePath, identifiers.invitationId),
+      );
+      const { value } = await formulateInvitation(
+        guestId,
+        handleId,
+        correspondentName,
+        tasks,
+      );
+      return value;
+    };
+
+    /**
+     * Redeem an invitation locator into THIS guest. Acceptance binds the
+     * relationship to the calling guest — no replacement guest is minted on the
+     * acceptor side. The guest accepts *as itself*: its own `@self` handle is
+     * the identity presented to the inviter, and the inviter's handle is bound
+     * reciprocally under `correspondentName`, a pet name this guest chooses in
+     * its own directory (a path nests under a directory that must already
+     * exist). The inviter independently chooses its own pet name for this
+     * guest, so the two names may differ.
+     *
+     * This shares one implementation with `EndoHost.accept` via the daemon-core
+     * `acceptInvitation` helper. Peer registration and remote-agent-key routing
+     * stay behind that helper (and the invitation formula's own daemon-mediated
+     * accept), so a guest acceptor gains no `getPeerInfo`/`addPeerInfo`, host
+     * facet, peer enumeration, or outbound-dialing surface — exactly as a guest
+     * inviter does not. Redeeming a genuine invitation does have a bounded,
+     * additive effect on shared routing: the inviter's daemon is registered as
+     * a peer and its agent key recorded, but only additively (a known peer is
+     * never re-addressed and a mapped agent key never redirected), and the
+     * agent-key write happens only after the invitation is proven, so a forged
+     * locator mutates nothing. Reachability follows this guest's own `@nets`: an
+     * empty `@nets` (the default) still accepts same-daemon peers but leaves the
+     * guest undialable across daemons (the anonymizing-persona default).
+     * @param {string} invitationLocator
+     * @param {NameOrPath} correspondentName
+     */
+    const accept = async (invitationLocator, correspondentName) => {
+      const { namePath } = petNamePathFrom(correspondentName);
+      return acceptInvitation({
+        invitationLocator,
+        acceptingHandleId: handleId,
+        acceptingNetworksDirectoryId: networksDirectoryId,
+        bindCorrespondent: async remoteHandleLocator => {
+          await null;
+          // Snapshot whatever `correspondentName` held before this speculative
+          // bind so a rejected invitation can restore it rather than clobber a
+          // pre-existing correspondent bound under the same name.
+          const priorLocator = await E(directory).locate(...namePath);
+          await E(directory).storeLocator(namePath, remoteHandleLocator);
+          return async () => {
+            if (priorLocator === undefined) {
+              await E(directory).remove(...namePath);
+            } else {
+              await E(directory).storeLocator(namePath, priorLocator);
+            }
+          };
+        },
+      });
     };
 
     /** @type {EndoGuest} */
@@ -321,13 +465,21 @@ export const makeGuestMaker = ({
       locate,
       reverseLocate,
       list,
+      listValues,
       listIdentifiers,
       listLocators,
+      locateContent,
+      listContent,
+      storeContent,
+      reverseLocateContent,
+      internalizeContentLocator,
+      loadContent,
       followLocatorNameChanges,
       followNameChanges,
       lookup,
       maybeLookup,
       lookupById,
+      lookupByLocator,
       reverseLookup,
       storeIdentifier: directoryStoreIdentifier,
       storeLocator: directoryStoreLocator,
@@ -351,6 +503,8 @@ export const makeGuestMaker = ({
       request,
       send,
       deliver,
+      editMessage,
+      messageHistory,
       evaluate,
       // Define/Form
       define,
@@ -358,27 +512,34 @@ export const makeGuestMaker = ({
       storeBlob,
       storeValue,
       submit,
+      submitOnce,
       sendValue,
+      invite,
+      accept,
     };
 
     return makeExo(
       'EndoGuest',
       GuestInterface,
       /** @type {any} */ ({
-        help: makeHelp(guestHelp),
+        help: makeHelp(guestHelp, [mailHelp]),
         ...guest,
         /** @param {string} locator */
         followLocatorNameChanges: async locator => {
           const iterator = guest.followLocatorNameChanges(locator);
-          return makeIteratorRef(iterator);
+          return readerFromIterator(iterator);
         },
         followMessages: async () => {
           const iterator = guest.followMessages();
-          return makeIteratorRef(iterator);
+          return readerFromIterator(/** @type {any} */ (iterator), {
+            cancelPending: () => cancelPendingIterator(iterator),
+          });
         },
         followNameChanges: async () => {
           const iterator = guest.followNameChanges();
-          return makeIteratorRef(iterator);
+          return readerFromIterator(iterator, {
+            cancelPending: () => cancelPendingIterator(iterator),
+          });
         },
       }),
     );

@@ -13,7 +13,6 @@
  * @module
  */
 
-/* global globalThis */
 /* eslint-disable no-restricted-globals */
 
 // We cannot use globalThis as the local name since it would capture the
@@ -45,6 +44,7 @@ export const {
   Uint8Array,
   WeakMap,
   WeakSet,
+  Temporal, // may be undefined on old JS engines
 } = globalThis;
 
 export const {

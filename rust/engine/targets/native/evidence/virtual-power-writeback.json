@@ -1,0 +1,1246 @@
+{
+  "suite": "writeback",
+  "machine": "virt / virtio-blk-pci / cache=writeback / guest flushes enabled",
+  "host": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "qemu": "QEMU emulator version 11.1.2",
+  "accel": "hvf",
+  "sha256": {
+    "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
+    "system": "6b7492a7ede48e2208fb09b4b90d66deecbcffbc646575ad5f9725a7d5600a3d",
+    "worker": "fbb7faf46099e1088e2cf4bd06ba37203725e1e6d8e58ab41a147750ece067f7",
+    "controller": "694cef19933d82b1d7a6891e23d8e06c9d8a5fe51f0e8552234577673853781e",
+    "init": "fe7caa70906e2d088343d233a24593d47ee0b07633ecc85a209bf840a5a02296",
+    "oracle": "bb418ac925e32d2d0ba457e3e759aa98a5912fa65e5a90d0c1f62e5ec78b00d7",
+    "daemon_fixture": "3617b4dea5baeb0ceb975c6f5b2d3c5178e82f18d8ded08eb1ebd5f4f5bc1e7d",
+    "driver": "1724ed485b1753c7e4e551fa87c7c7cad2f51b2d8a51597a4db6d61155d4cc14",
+    "boot": "56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82",
+    "peer": "8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd"
+  },
+  "boots": [
+    {
+      "action": "first-seed",
+      "termination": "unmounted"
+    },
+    {
+      "action": "first-rename",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "effect-seed",
+      "termination": "unmounted"
+    },
+    {
+      "action": "effect-control",
+      "termination": "unmounted"
+    },
+    {
+      "action": "failed-destination-append",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "effect-recovery-sync",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "effect-read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "effect-read",
+      "termination": "unmounted"
+    }
+  ],
+  "checks": {
+    "first-rename": {
+      "phase": "first-rename",
+      "checkpoint": {
+        "token": "8765898e8807a1c4d187145fc4d91ba3",
+        "ref": "faae2949da72117e0cf3e1e37ced9b12d9949c768902c179fcb10e16ff9090ff",
+        "cut": 8,
+        "outbound_base": 10,
+        "hub_delivery": 8
+      },
+      "checkpoint_request": {
+        "heap": "/state/daemon/heaps/incarnations/vat-owner-da55f034-aOD7xk/heap.sqlite",
+        "token": "ba6325d0ecd2472ddb55804d4ab01b77",
+        "close": true
+      },
+      "hub_watermark": 8,
+      "unpruned_journal_sha256": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+      "increment_index": 4,
+      "recovery_start": {
+        "ref": null,
+        "token": "602d6ea648a7bcf1d079d213a22c9c97"
+      },
+      "restart_start": {
+        "ref": "faae2949da72117e0cf3e1e37ced9b12d9949c768902c179fcb10e16ff9090ff",
+        "token": "8765898e8807a1c4d187145fc4d91ba3"
+      },
+      "recovered_counts": [
+        1,
+        1
+      ],
+      "replayed_inputs": [
+        6,
+        0
+      ],
+      "rename": {
+        "source": "/state/daemon/heaps/incarnations/vat-owner-da55f034-aOD7xk/heap.sqlite",
+        "destination": "/state/daemon/heaps/snapshots/22a4cbdf6a320e3dd4ce9b6617337af254d7d546946414a9371d1048d867cc73.sqlite"
+      },
+      "orphan_ref": "22a4cbdf6a320e3dd4ce9b6617337af254d7d546946414a9371d1048d867cc73",
+      "orphan_survived": true,
+      "writeback": {
+        "elapsedMs": 45047,
+        "dirtyExpireCentisecs": 3000,
+        "dirtyWritebackCentisecs": 500,
+        "stoppedBefore": true,
+        "stoppedAfter": true
+      },
+      "orphan_sha256": "08957f210ec9c5764fcc44a356cda0b29f3d4795b5da405115f5ab45721f3eb2"
+    },
+    "failed-destination-append": {
+      "phase": "failed-destination-append",
+      "first_line_survived": true,
+      "source_watermark": 7,
+      "destination_sequences": [
+        3,
+        4,
+        5
+      ],
+      "marker_indices": [
+        2,
+        3,
+        4
+      ],
+      "recovered_counts": [
+        1,
+        1
+      ],
+      "writeback": {
+        "elapsedMs": 45045,
+        "dirtyExpireCentisecs": 3000,
+        "dirtyWritebackCentisecs": 500,
+        "stoppedBefore": true,
+        "stoppedAfter": true
+      },
+      "recorder_journal_sha256": "98412a8077a47c16ab514b5d4acf8d96f8bb22f7f0557581737d96aeb1568dbd"
+    }
+  },
+  "stack": "7.0.14-linuxkit v22.23.4 /dev/vda /state ext4 rw,relatime,data=ordered 0 0 write back",
+  "observations": {
+    "first-rename": {
+      "seed": {
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "6",
+          "journal": "93a9c4e44f456301e71f8786540c97c9ee417ad21a624133743870cae5eea1e1",
+          "journalBase": 0,
+          "journalEnd": 4,
+          "increments": [],
+          "heapRefs": [],
+          "count": "0",
+          "ownerStart": {
+            "ref": null,
+            "token": "0f294f0e4cf25b8ccd2c82a2bd45f544"
+          }
+        }
+      },
+      "interrupted": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "6",
+          "journal": "93a9c4e44f456301e71f8786540c97c9ee417ad21a624133743870cae5eea1e1",
+          "journalBase": 0,
+          "journalEnd": 4,
+          "increments": [],
+          "heapRefs": []
+        },
+        "cut": {
+          "event": "cut",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "8",
+          "journal": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+          "journalBase": 0,
+          "journalEnd": 6,
+          "increments": [
+            4
+          ],
+          "heapRefs": [
+            "22a4cbdf6a320e3dd4ce9b6617337af254d7d546946414a9371d1048d867cc73"
+          ],
+          "heapDigests": {
+            "22a4cbdf6a320e3dd4ce9b6617337af254d7d546946414a9371d1048d867cc73": "08957f210ec9c5764fcc44a356cda0b29f3d4795b5da405115f5ab45721f3eb2"
+          },
+          "phase": "first-rename",
+          "checkpointRequest": {
+            "heap": "/state/daemon/heaps/incarnations/vat-owner-da55f034-aOD7xk/heap.sqlite",
+            "token": "ba6325d0ecd2472ddb55804d4ab01b77",
+            "close": true
+          },
+          "rename": {
+            "source": "/state/daemon/heaps/incarnations/vat-owner-da55f034-aOD7xk/heap.sqlite",
+            "destination": "/state/daemon/heaps/snapshots/22a4cbdf6a320e3dd4ce9b6617337af254d7d546946414a9371d1048d867cc73.sqlite"
+          },
+          "writeback": {
+            "elapsedMs": 45047,
+            "dirtyExpireCentisecs": 3000,
+            "dirtyWritebackCentisecs": 500,
+            "stoppedBefore": true,
+            "stoppedAfter": true
+          }
+        }
+      },
+      "recovered": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "8",
+          "journal": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+          "journalBase": 0,
+          "journalEnd": 6,
+          "increments": [
+            4
+          ],
+          "heapRefs": [
+            "22a4cbdf6a320e3dd4ce9b6617337af254d7d546946414a9371d1048d867cc73"
+          ],
+          "heapDigests": {
+            "22a4cbdf6a320e3dd4ce9b6617337af254d7d546946414a9371d1048d867cc73": "08957f210ec9c5764fcc44a356cda0b29f3d4795b5da405115f5ab45721f3eb2"
+          }
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner"
+          },
+          "watermark": "8",
+          "journal": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+          "journalBase": 0,
+          "journalEnd": 6,
+          "increments": [
+            4
+          ],
+          "heapRefs": [
+            "22a4cbdf6a320e3dd4ce9b6617337af254d7d546946414a9371d1048d867cc73"
+          ],
+          "ownerStart": {
+            "ref": null,
+            "token": "602d6ea648a7bcf1d079d213a22c9c97"
+          },
+          "replayedInputs": 6
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "faae2949da72117e0cf3e1e37ced9b12d9949c768902c179fcb10e16ff9090ff",
+              "cut": 8,
+              "token": "8765898e8807a1c4d187145fc4d91ba3"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "22a4cbdf6a320e3dd4ce9b6617337af254d7d546946414a9371d1048d867cc73",
+            "51aa23bc584b8af3f894479e805d50c26ccee88f5eef4980d0535f5ca85af54d",
+            "faae2949da72117e0cf3e1e37ced9b12d9949c768902c179fcb10e16ff9090ff"
+          ],
+          "count": "1",
+          "ownerStart": {
+            "ref": null,
+            "token": "602d6ea648a7bcf1d079d213a22c9c97"
+          }
+        }
+      },
+      "repeated": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "faae2949da72117e0cf3e1e37ced9b12d9949c768902c179fcb10e16ff9090ff",
+              "cut": 8,
+              "token": "8765898e8807a1c4d187145fc4d91ba3"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "22a4cbdf6a320e3dd4ce9b6617337af254d7d546946414a9371d1048d867cc73",
+            "51aa23bc584b8af3f894479e805d50c26ccee88f5eef4980d0535f5ca85af54d",
+            "faae2949da72117e0cf3e1e37ced9b12d9949c768902c179fcb10e16ff9090ff"
+          ],
+          "heapDigests": {
+            "22a4cbdf6a320e3dd4ce9b6617337af254d7d546946414a9371d1048d867cc73": "08957f210ec9c5764fcc44a356cda0b29f3d4795b5da405115f5ab45721f3eb2",
+            "51aa23bc584b8af3f894479e805d50c26ccee88f5eef4980d0535f5ca85af54d": "152cc64623a57539d885374a16657ddc4649df33effa2ec4e01eda449df77ba9",
+            "faae2949da72117e0cf3e1e37ced9b12d9949c768902c179fcb10e16ff9090ff": "05eb6976dfe36f379c0bf45eb4f132fa6c7b98d9e2b1f9f8110275bcf7d844da"
+          }
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "faae2949da72117e0cf3e1e37ced9b12d9949c768902c179fcb10e16ff9090ff",
+              "cut": 8,
+              "token": "8765898e8807a1c4d187145fc4d91ba3"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "22a4cbdf6a320e3dd4ce9b6617337af254d7d546946414a9371d1048d867cc73",
+            "51aa23bc584b8af3f894479e805d50c26ccee88f5eef4980d0535f5ca85af54d",
+            "faae2949da72117e0cf3e1e37ced9b12d9949c768902c179fcb10e16ff9090ff"
+          ],
+          "replayedInputs": 0
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "faae2949da72117e0cf3e1e37ced9b12d9949c768902c179fcb10e16ff9090ff",
+              "cut": 10,
+              "token": "56c17ace92d5cf1905a79b2639207adc"
+            },
+            "outboundBase": 12,
+            "hubDelivery": "10"
+          },
+          "watermark": "12",
+          "journal": "c56e52be2b0382b3312deb0246cd371f20c9502cf1f6ab82f4fff56369601b56",
+          "journalBase": 10,
+          "journalEnd": 10,
+          "increments": [],
+          "heapRefs": [
+            "22a4cbdf6a320e3dd4ce9b6617337af254d7d546946414a9371d1048d867cc73",
+            "51aa23bc584b8af3f894479e805d50c26ccee88f5eef4980d0535f5ca85af54d",
+            "faae2949da72117e0cf3e1e37ced9b12d9949c768902c179fcb10e16ff9090ff"
+          ],
+          "count": "1",
+          "ownerStart": {
+            "ref": "faae2949da72117e0cf3e1e37ced9b12d9949c768902c179fcb10e16ff9090ff",
+            "token": "8765898e8807a1c4d187145fc4d91ba3"
+          }
+        }
+      }
+    },
+    "failed-destination-append": {
+      "seed": {
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+              "cut": 2,
+              "token": "3a619ce4e765d07990f39054ccc7bb13"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "4",
+          "journal": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "journalBase": 2,
+          "journalEnd": 2,
+          "increments": [],
+          "heapRefs": [
+            "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+            "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b"
+          ],
+          "recorderDelivery": "2",
+          "recorderMeta": {
+            "debugLabel": "recorder",
+            "snapshot": {
+              "ref": "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b",
+              "cut": 2,
+              "token": "c295cea3198033648264d4b4e47ea242"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "recorderJournal": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "recorderHeader": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "recorderTerminated": true,
+          "recorderJournalBase": 2,
+          "recorderJournalEnd": 2,
+          "queue": [],
+          "markers": [],
+          "markerIndices": [],
+          "sourceInput": null,
+          "sourceEvents": []
+        }
+      },
+      "control": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+              "cut": 2,
+              "token": "3a619ce4e765d07990f39054ccc7bb13"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "4",
+          "journal": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "journalBase": 2,
+          "journalEnd": 2,
+          "increments": [],
+          "heapRefs": [
+            "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+            "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b"
+          ],
+          "recorderDelivery": "2",
+          "recorderMeta": {
+            "debugLabel": "recorder",
+            "snapshot": {
+              "ref": "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b",
+              "cut": 2,
+              "token": "c295cea3198033648264d4b4e47ea242"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "recorderJournal": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "recorderHeader": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "recorderTerminated": true,
+          "recorderJournalBase": 2,
+          "recorderJournalEnd": 2,
+          "queue": [],
+          "markers": [],
+          "markerIndices": [],
+          "sourceInput": null,
+          "sourceEvents": []
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+              "cut": 2,
+              "token": "3a619ce4e765d07990f39054ccc7bb13"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "7",
+          "journal": "34298f51ba0eef0aa943a12ca28a0e032b64f9398039a4d0c1418e1af030bac4",
+          "journalBase": 2,
+          "journalEnd": 3,
+          "increments": [],
+          "heapRefs": [
+            "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+            "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b"
+          ],
+          "recorderDelivery": "5",
+          "recorderMeta": {
+            "debugLabel": "recorder",
+            "snapshot": {
+              "ref": "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b",
+              "cut": 2,
+              "token": "c295cea3198033648264d4b4e47ea242"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "recorderJournal": "80a3f3adf0a695c24ade859699c858ad45c8b7c37ba9a3b9197f46af16461786",
+          "recorderHeader": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "recorderTerminated": true,
+          "recorderJournalBase": 2,
+          "recorderJournalEnd": 5,
+          "queue": [
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNiJuZXN0ZWQxK11mZj4=",
+              "hubSequence": "5"
+            }
+          ],
+          "markers": [
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNCJzeW5jMStdZmY+",
+              "hubSequence": "3"
+            },
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyMyJqb2IxK11mZj4=",
+              "hubSequence": "4"
+            },
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNiJuZXN0ZWQxK11mZj4=",
+              "hubSequence": "5"
+            }
+          ],
+          "markerIndices": [
+            2,
+            3,
+            4
+          ],
+          "sourceInput": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTMnaW5jckFuZEZhbk91dF1mZj4=",
+          "sourceEvents": [
+            {
+              "event": "dispatch",
+              "workerId": "bd687c0a783b6bedc269a1214cbe7c80",
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTMnaW5jckFuZEZhbk91dF1mZj4="
+            },
+            {
+              "event": "batch",
+              "workerId": "bd687c0a783b6bedc269a1214cbe7c80",
+              "frames": [
+                {
+                  "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNCJzeW5jMStdZmY+",
+                  "sequenceNumber": 5
+                },
+                {
+                  "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyMyJqb2IxK11mZj4=",
+                  "sequenceNumber": 6
+                },
+                {
+                  "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNiJuZXN0ZWQxK11mZj4=",
+                  "sequenceNumber": 7
+                }
+              ]
+            }
+          ]
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+              "cut": 4,
+              "token": "0816916dea017cd35812b74796fb1ad3"
+            },
+            "outboundBase": 9,
+            "hubDelivery": "4"
+          },
+          "watermark": "9",
+          "journal": "375c167d68c8fafb99747de5d06d4936b8fd01556a1ddb51c4e7a5ecdfe28ec2",
+          "journalBase": 4,
+          "journalEnd": 4,
+          "increments": [],
+          "heapRefs": [
+            "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+            "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b"
+          ],
+          "recorderDelivery": "6",
+          "recorderMeta": {
+            "debugLabel": "recorder",
+            "snapshot": {
+              "ref": "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b",
+              "cut": 6,
+              "token": "eb819fb678596727bd3f814b60ea30db"
+            },
+            "outboundBase": 6,
+            "hubDelivery": "6"
+          },
+          "recorderJournal": "ed224764952e7c6334cc672c0f8733cd61f21f0990224fe83ec5a232b0c88062",
+          "recorderHeader": "ed224764952e7c6334cc672c0f8733cd61f21f0990224fe83ec5a232b0c88062",
+          "recorderTerminated": true,
+          "recorderJournalBase": 6,
+          "recorderJournalEnd": 6,
+          "queue": [],
+          "markers": [],
+          "markerIndices": [],
+          "sourceInput": null,
+          "sourceEvents": [
+            {
+              "event": "dispatch",
+              "workerId": "bd687c0a783b6bedc269a1214cbe7c80",
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTMnaW5jckFuZEZhbk91dF1mZj4="
+            },
+            {
+              "event": "batch",
+              "workerId": "bd687c0a783b6bedc269a1214cbe7c80",
+              "frames": [
+                {
+                  "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNCJzeW5jMStdZmY+",
+                  "sequenceNumber": 5
+                },
+                {
+                  "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyMyJqb2IxK11mZj4=",
+                  "sequenceNumber": 6
+                },
+                {
+                  "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNiJuZXN0ZWQxK11mZj4=",
+                  "sequenceNumber": 7
+                }
+              ]
+            }
+          ],
+          "count": "1",
+          "names": [
+            "sync",
+            "job",
+            "nested"
+          ]
+        }
+      },
+      "interrupted": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+              "cut": 2,
+              "token": "3a619ce4e765d07990f39054ccc7bb13"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "4",
+          "journal": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "journalBase": 2,
+          "journalEnd": 2,
+          "increments": [],
+          "heapRefs": [
+            "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+            "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b"
+          ],
+          "recorderDelivery": "2",
+          "recorderMeta": {
+            "debugLabel": "recorder",
+            "snapshot": {
+              "ref": "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b",
+              "cut": 2,
+              "token": "c295cea3198033648264d4b4e47ea242"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "recorderJournal": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "recorderHeader": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "recorderTerminated": true,
+          "recorderJournalBase": 2,
+          "recorderJournalEnd": 2,
+          "queue": [],
+          "markers": [],
+          "markerIndices": [],
+          "sourceInput": null,
+          "sourceEvents": []
+        },
+        "cut": {
+          "event": "cut",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+              "cut": 2,
+              "token": "3a619ce4e765d07990f39054ccc7bb13"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "7",
+          "journal": "34298f51ba0eef0aa943a12ca28a0e032b64f9398039a4d0c1418e1af030bac4",
+          "journalBase": 2,
+          "journalEnd": 3,
+          "increments": [],
+          "heapRefs": [
+            "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+            "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b"
+          ],
+          "recorderDelivery": "3",
+          "recorderMeta": {
+            "debugLabel": "recorder",
+            "snapshot": {
+              "ref": "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b",
+              "cut": 2,
+              "token": "c295cea3198033648264d4b4e47ea242"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "recorderJournal": "98412a8077a47c16ab514b5d4acf8d96f8bb22f7f0557581737d96aeb1568dbd",
+          "recorderHeader": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "recorderTerminated": true,
+          "recorderJournalBase": 2,
+          "recorderJournalEnd": 3,
+          "queue": [
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNCJzeW5jMStdZmY+",
+              "hubSequence": "3"
+            },
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyMyJqb2IxK11mZj4=",
+              "hubSequence": ""
+            },
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNiJuZXN0ZWQxK11mZj4=",
+              "hubSequence": ""
+            }
+          ],
+          "markers": [
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNCJzeW5jMStdZmY+",
+              "hubSequence": "3"
+            }
+          ],
+          "markerIndices": [
+            2
+          ],
+          "sourceInput": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTMnaW5jckFuZEZhbk91dF1mZj4=",
+          "sourceEvents": [
+            {
+              "event": "dispatch",
+              "workerId": "bd687c0a783b6bedc269a1214cbe7c80",
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTMnaW5jckFuZEZhbk91dF1mZj4="
+            },
+            {
+              "event": "batch",
+              "workerId": "bd687c0a783b6bedc269a1214cbe7c80",
+              "frames": [
+                {
+                  "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNCJzeW5jMStdZmY+",
+                  "sequenceNumber": 5
+                },
+                {
+                  "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyMyJqb2IxK11mZj4=",
+                  "sequenceNumber": 6
+                },
+                {
+                  "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNiJuZXN0ZWQxK11mZj4=",
+                  "sequenceNumber": 7
+                }
+              ]
+            }
+          ],
+          "phase": "failed-destination-append",
+          "writeback": {
+            "elapsedMs": 45045,
+            "dirtyExpireCentisecs": 3000,
+            "dirtyWritebackCentisecs": 500,
+            "stoppedBefore": true,
+            "stoppedAfter": true
+          }
+        }
+      },
+      "sync": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+              "cut": 2,
+              "token": "3a619ce4e765d07990f39054ccc7bb13"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "7",
+          "journal": "34298f51ba0eef0aa943a12ca28a0e032b64f9398039a4d0c1418e1af030bac4",
+          "journalBase": 2,
+          "journalEnd": 3,
+          "increments": [],
+          "heapRefs": [
+            "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+            "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b"
+          ],
+          "recorderDelivery": "3",
+          "recorderMeta": {
+            "debugLabel": "recorder",
+            "snapshot": {
+              "ref": "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b",
+              "cut": 2,
+              "token": "c295cea3198033648264d4b4e47ea242"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "recorderJournal": "98412a8077a47c16ab514b5d4acf8d96f8bb22f7f0557581737d96aeb1568dbd",
+          "recorderHeader": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "recorderTerminated": true,
+          "recorderJournalBase": 2,
+          "recorderJournalEnd": 3,
+          "queue": [
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNCJzeW5jMStdZmY+",
+              "hubSequence": "3"
+            },
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyMyJqb2IxK11mZj4=",
+              "hubSequence": ""
+            },
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNiJuZXN0ZWQxK11mZj4=",
+              "hubSequence": ""
+            }
+          ],
+          "markers": [
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNCJzeW5jMStdZmY+",
+              "hubSequence": "3"
+            }
+          ],
+          "markerIndices": [
+            2
+          ],
+          "sourceInput": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTMnaW5jckFuZEZhbk91dF1mZj4=",
+          "sourceEvents": []
+        },
+        "cut": {
+          "event": "cut",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+              "cut": 2,
+              "token": "3a619ce4e765d07990f39054ccc7bb13"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "7",
+          "journal": "34298f51ba0eef0aa943a12ca28a0e032b64f9398039a4d0c1418e1af030bac4",
+          "journalBase": 2,
+          "journalEnd": 3,
+          "increments": [],
+          "heapRefs": [
+            "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+            "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b"
+          ],
+          "recorderDelivery": "3",
+          "recorderMeta": {
+            "debugLabel": "recorder",
+            "snapshot": {
+              "ref": "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b",
+              "cut": 2,
+              "token": "c295cea3198033648264d4b4e47ea242"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "recorderJournal": "98412a8077a47c16ab514b5d4acf8d96f8bb22f7f0557581737d96aeb1568dbd",
+          "recorderHeader": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "recorderTerminated": true,
+          "recorderJournalBase": 2,
+          "recorderJournalEnd": 3,
+          "queue": [
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNCJzeW5jMStdZmY+",
+              "hubSequence": "3"
+            },
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyMyJqb2IxK11mZj4=",
+              "hubSequence": ""
+            },
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNiJuZXN0ZWQxK11mZj4=",
+              "hubSequence": ""
+            }
+          ],
+          "markers": [
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNCJzeW5jMStdZmY+",
+              "hubSequence": "3"
+            }
+          ],
+          "markerIndices": [
+            2
+          ],
+          "sourceInput": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTMnaW5jckFuZEZhbk91dF1mZj4=",
+          "sourceEvents": [],
+          "phase": "effect-recovery-sync"
+        }
+      },
+      "recovered": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+              "cut": 2,
+              "token": "3a619ce4e765d07990f39054ccc7bb13"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "7",
+          "journal": "34298f51ba0eef0aa943a12ca28a0e032b64f9398039a4d0c1418e1af030bac4",
+          "journalBase": 2,
+          "journalEnd": 3,
+          "increments": [],
+          "heapRefs": [
+            "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+            "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b"
+          ],
+          "recorderDelivery": "3",
+          "recorderMeta": {
+            "debugLabel": "recorder",
+            "snapshot": {
+              "ref": "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b",
+              "cut": 2,
+              "token": "c295cea3198033648264d4b4e47ea242"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "recorderJournal": "98412a8077a47c16ab514b5d4acf8d96f8bb22f7f0557581737d96aeb1568dbd",
+          "recorderHeader": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "recorderTerminated": true,
+          "recorderJournalBase": 2,
+          "recorderJournalEnd": 3,
+          "queue": [
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNCJzeW5jMStdZmY+",
+              "hubSequence": "3"
+            },
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyMyJqb2IxK11mZj4=",
+              "hubSequence": ""
+            },
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNiJuZXN0ZWQxK11mZj4=",
+              "hubSequence": ""
+            }
+          ],
+          "markers": [
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNCJzeW5jMStdZmY+",
+              "hubSequence": "3"
+            }
+          ],
+          "markerIndices": [
+            2
+          ],
+          "sourceInput": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTMnaW5jckFuZEZhbk91dF1mZj4=",
+          "sourceEvents": []
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+              "cut": 2,
+              "token": "3a619ce4e765d07990f39054ccc7bb13"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "7",
+          "journal": "34298f51ba0eef0aa943a12ca28a0e032b64f9398039a4d0c1418e1af030bac4",
+          "journalBase": 2,
+          "journalEnd": 3,
+          "increments": [],
+          "heapRefs": [
+            "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+            "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b"
+          ],
+          "recorderDelivery": "5",
+          "recorderMeta": {
+            "debugLabel": "recorder",
+            "snapshot": {
+              "ref": "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b",
+              "cut": 2,
+              "token": "c295cea3198033648264d4b4e47ea242"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "recorderJournal": "80a3f3adf0a695c24ade859699c858ad45c8b7c37ba9a3b9197f46af16461786",
+          "recorderHeader": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "recorderTerminated": true,
+          "recorderJournalBase": 2,
+          "recorderJournalEnd": 5,
+          "queue": [],
+          "markers": [
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNCJzeW5jMStdZmY+",
+              "hubSequence": "3"
+            },
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyMyJqb2IxK11mZj4=",
+              "hubSequence": "4"
+            },
+            {
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNiJuZXN0ZWQxK11mZj4=",
+              "hubSequence": "5"
+            }
+          ],
+          "markerIndices": [
+            2,
+            3,
+            4
+          ],
+          "sourceInput": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTMnaW5jckFuZEZhbk91dF1mZj4=",
+          "sourceEvents": [
+            {
+              "event": "dispatch",
+              "workerId": "bd687c0a783b6bedc269a1214cbe7c80",
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTMnaW5jckFuZEZhbk91dF1mZj4="
+            },
+            {
+              "event": "batch",
+              "workerId": "bd687c0a783b6bedc269a1214cbe7c80",
+              "frames": [
+                {
+                  "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNCJzeW5jMStdZmY+",
+                  "sequenceNumber": 5
+                },
+                {
+                  "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyMyJqb2IxK11mZj4=",
+                  "sequenceNumber": 6
+                },
+                {
+                  "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNiJuZXN0ZWQxK11mZj4=",
+                  "sequenceNumber": 7
+                }
+              ]
+            }
+          ]
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+              "cut": 4,
+              "token": "3f056a13be7b9299d83d9cc24f10f05c"
+            },
+            "outboundBase": 9,
+            "hubDelivery": "4"
+          },
+          "watermark": "9",
+          "journal": "375c167d68c8fafb99747de5d06d4936b8fd01556a1ddb51c4e7a5ecdfe28ec2",
+          "journalBase": 4,
+          "journalEnd": 4,
+          "increments": [],
+          "heapRefs": [
+            "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+            "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b"
+          ],
+          "recorderDelivery": "6",
+          "recorderMeta": {
+            "debugLabel": "recorder",
+            "snapshot": {
+              "ref": "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b",
+              "cut": 6,
+              "token": "fa648f34ac4247ecb520dce7c8faac49"
+            },
+            "outboundBase": 6,
+            "hubDelivery": "6"
+          },
+          "recorderJournal": "ed224764952e7c6334cc672c0f8733cd61f21f0990224fe83ec5a232b0c88062",
+          "recorderHeader": "ed224764952e7c6334cc672c0f8733cd61f21f0990224fe83ec5a232b0c88062",
+          "recorderTerminated": true,
+          "recorderJournalBase": 6,
+          "recorderJournalEnd": 6,
+          "queue": [],
+          "markers": [],
+          "markerIndices": [],
+          "sourceInput": null,
+          "sourceEvents": [
+            {
+              "event": "dispatch",
+              "workerId": "bd687c0a783b6bedc269a1214cbe7c80",
+              "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTMnaW5jckFuZEZhbk91dF1mZj4="
+            },
+            {
+              "event": "batch",
+              "workerId": "bd687c0a783b6bedc269a1214cbe7c80",
+              "frames": [
+                {
+                  "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNCJzeW5jMStdZmY+",
+                  "sequenceNumber": 5
+                },
+                {
+                  "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyMyJqb2IxK11mZj4=",
+                  "sequenceNumber": 6
+                },
+                {
+                  "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bMTInYXBwZW5kTWFya2VyNiJuZXN0ZWQxK11mZj4=",
+                  "sequenceNumber": 7
+                }
+              ]
+            }
+          ],
+          "count": "1",
+          "names": [
+            "sync",
+            "job",
+            "nested"
+          ]
+        }
+      },
+      "repeated": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+              "cut": 4,
+              "token": "3f056a13be7b9299d83d9cc24f10f05c"
+            },
+            "outboundBase": 9,
+            "hubDelivery": "4"
+          },
+          "watermark": "9",
+          "journal": "375c167d68c8fafb99747de5d06d4936b8fd01556a1ddb51c4e7a5ecdfe28ec2",
+          "journalBase": 4,
+          "journalEnd": 4,
+          "increments": [],
+          "heapRefs": [
+            "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+            "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b"
+          ],
+          "recorderDelivery": "6",
+          "recorderMeta": {
+            "debugLabel": "recorder",
+            "snapshot": {
+              "ref": "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b",
+              "cut": 6,
+              "token": "fa648f34ac4247ecb520dce7c8faac49"
+            },
+            "outboundBase": 6,
+            "hubDelivery": "6"
+          },
+          "recorderJournal": "ed224764952e7c6334cc672c0f8733cd61f21f0990224fe83ec5a232b0c88062",
+          "recorderHeader": "ed224764952e7c6334cc672c0f8733cd61f21f0990224fe83ec5a232b0c88062",
+          "recorderTerminated": true,
+          "recorderJournalBase": 6,
+          "recorderJournalEnd": 6,
+          "queue": [],
+          "markers": [],
+          "markerIndices": [],
+          "sourceInput": null,
+          "sourceEvents": []
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+              "cut": 4,
+              "token": "3f056a13be7b9299d83d9cc24f10f05c"
+            },
+            "outboundBase": 9,
+            "hubDelivery": "4"
+          },
+          "watermark": "9",
+          "journal": "375c167d68c8fafb99747de5d06d4936b8fd01556a1ddb51c4e7a5ecdfe28ec2",
+          "journalBase": 4,
+          "journalEnd": 4,
+          "increments": [],
+          "heapRefs": [
+            "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+            "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b"
+          ],
+          "recorderDelivery": "6",
+          "recorderMeta": {
+            "debugLabel": "recorder",
+            "snapshot": {
+              "ref": "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b",
+              "cut": 6,
+              "token": "fa648f34ac4247ecb520dce7c8faac49"
+            },
+            "outboundBase": 6,
+            "hubDelivery": "6"
+          },
+          "recorderJournal": "ed224764952e7c6334cc672c0f8733cd61f21f0990224fe83ec5a232b0c88062",
+          "recorderHeader": "ed224764952e7c6334cc672c0f8733cd61f21f0990224fe83ec5a232b0c88062",
+          "recorderTerminated": true,
+          "recorderJournalBase": 6,
+          "recorderJournalEnd": 6,
+          "queue": [],
+          "markers": [],
+          "markerIndices": [],
+          "sourceInput": null,
+          "sourceEvents": []
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+              "cut": 5,
+              "token": "1d71651d9b0b56dbeb74b33ed40f0144"
+            },
+            "outboundBase": 11,
+            "hubDelivery": "5"
+          },
+          "watermark": "11",
+          "journal": "3ab29c6a30d4fd34d67a322a82d45d475c58e837d99f41b4093ddf16b4632463",
+          "journalBase": 5,
+          "journalEnd": 5,
+          "increments": [],
+          "heapRefs": [
+            "0607b12900cbd74a8997dbaae18884a73c931d7f95b80b6aa133382b1dbca032",
+            "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b"
+          ],
+          "recorderDelivery": "7",
+          "recorderMeta": {
+            "debugLabel": "recorder",
+            "snapshot": {
+              "ref": "b6d31e951f0ff2cf4a6af650ac67e8020e6004550a6f85af431f66e2fa4c531b",
+              "cut": 7,
+              "token": "dd2144109043698b13745bbd2f12c685"
+            },
+            "outboundBase": 8,
+            "hubDelivery": "7"
+          },
+          "recorderJournal": "670319a4891fb78d9fa8b0e8b9c0fcb472d1bf5d56ee73ad2eecaa75c7f2b4b9",
+          "recorderHeader": "670319a4891fb78d9fa8b0e8b9c0fcb472d1bf5d56ee73ad2eecaa75c7f2b4b9",
+          "recorderTerminated": true,
+          "recorderJournalBase": 7,
+          "recorderJournalEnd": 7,
+          "queue": [],
+          "markers": [],
+          "markerIndices": [],
+          "sourceInput": null,
+          "sourceEvents": [],
+          "count": "1",
+          "names": [
+            "sync",
+            "job",
+            "nested"
+          ]
+        }
+      }
+    }
+  }
+}

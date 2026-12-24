@@ -3,6 +3,9 @@
 import test from '@endo/ses-ava/test.js';
 import path from 'path';
 import fs from 'fs';
+import { frozenBytes, thawedBytes } from '@endo/immutable-arraybuffer';
+import { encodeUtf8 } from '@endo/utf8/encode.js';
+import { strictDecodeUtf8 } from '@endo/utf8/strict-decode.js';
 import { makeSyrupReader } from '../../src/syrup/decode.js';
 import { makeSyrupWriter } from '../../src/syrup/encode.js';
 import {
@@ -11,17 +14,13 @@ import {
   StringCodec,
   makeListCodecFromEntryCodec,
 } from '../../src/syrup/codec.js';
-import {
-  decodeImmutableArrayBufferToString,
-  encodeStringToImmutableArrayBuffer,
-} from '../../src/buffer-utils.js';
 
 /**
  * @import { SyrupCodec } from '../../src/syrup/codec.js'
  */
 
 // zoo.bin from https://github.com/ocapn/syrup/tree/2214cbb7c0ee081699fdef64edbc2444af2bb1d2/test-data
-// eslint-disable-next-line no-underscore-dangle
+
 const __dirname = path.dirname(new URL(import.meta.url).pathname);
 const zooBinRaw = fs.readFileSync(path.resolve(__dirname, '_zoo.bin'));
 // nodejs can provide a buffer with a non-zero byteOffset, which confuses the buffer reader
@@ -97,7 +96,7 @@ test('zoo.bin', t => {
       syrupReader.enterSet();
       while (!syrupReader.peekSetEnd()) {
         result.eats.push(
-          decodeImmutableArrayBufferToString(syrupReader.readBytestring()),
+          strictDecodeUtf8(thawedBytes(syrupReader.readBytestring())),
         );
       }
       syrupReader.exitSet();
@@ -108,8 +107,8 @@ test('zoo.bin', t => {
       t.is(syrupReader.readSelectorAsString(), 'weight');
       result.weight = syrupReader.readFloat64();
       t.is(syrupReader.readSelectorAsString(), 'species');
-      result.species = decodeImmutableArrayBufferToString(
-        syrupReader.readBytestring(),
+      result.species = strictDecodeUtf8(
+        thawedBytes(syrupReader.readBytestring()),
       );
       syrupReader.exitDictionary();
       return result;
@@ -121,7 +120,7 @@ test('zoo.bin', t => {
       syrupWriter.writeSelectorFromString('eats');
       syrupWriter.enterSet(value.eats.length);
       for (const eat of value.eats) {
-        syrupWriter.writeBytestring(encodeStringToImmutableArrayBuffer(eat));
+        syrupWriter.writeBytestring(frozenBytes(encodeUtf8(eat)));
       }
       syrupWriter.exitSet();
       syrupWriter.writeSelectorFromString('name');
@@ -131,9 +130,7 @@ test('zoo.bin', t => {
       syrupWriter.writeSelectorFromString('weight');
       syrupWriter.writeFloat64(value.weight);
       syrupWriter.writeSelectorFromString('species');
-      syrupWriter.writeBytestring(
-        encodeStringToImmutableArrayBuffer(value.species),
-      );
+      syrupWriter.writeBytestring(frozenBytes(encodeUtf8(value.species)));
       syrupWriter.exitDictionary();
     },
   };

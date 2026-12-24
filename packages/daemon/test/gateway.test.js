@@ -1,5 +1,4 @@
 // @ts-nocheck
-/* global process */
 
 // Establish a perimeter:
 // eslint-disable-next-line import/order
@@ -10,7 +9,7 @@ import url from 'url';
 import path from 'path';
 import fs from 'fs';
 
-import { E } from '@endo/far';
+import { E } from '@endo/eventual-send';
 import { makePromiseKit } from '@endo/promise-kit';
 
 import { start, stop, purge, makeEndoClient } from '../index.js';
@@ -33,6 +32,7 @@ const makeConfig = (...root) => {
     address: '127.0.0.1:0',
     pets: new Map(),
     values: new Map(),
+    gcEnabled: true,
   };
 };
 

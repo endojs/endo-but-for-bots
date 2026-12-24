@@ -1,0 +1,1885 @@
+//! The deterministic ECMA-402 `Intl.NumberFormat` number-formatting core.
+//!
+//! The pinned Moddable XS oracle has no ECMA-402 host, so every Intl case is
+//! proven by requiring ironhorse to run it to completion with the exact CLDR
+//! value while the oracle reports the missing `Intl` binding (the host-only
+//! exclusion `oracle-host-missing-intl`). This module is the value engine that
+//! makes those completions correct: it takes a fully resolved option record and
+//! a `f64`, and produces either the formatted string or the typed part list
+//! that `format`/`formatToParts` return.
+//!
+//! The rounding operates on the **exact** decimal expansion of the double
+//! (`format!("{:.1100}", x)` yields the terminating exact value, since every
+//! finite `f64` is a dyadic rational), so `ApplyUnsignedRoundingMode` matches
+//! the reference engines bit-for-bit rather than rounding a shortest-round-trip
+//! approximation.
+
+/// The resolved `[[Style]]` of a NumberFormat.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Style {
+    Decimal,
+    Percent,
+    Currency,
+    Unit,
+}
+
+/// The resolved `[[Notation]]`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Notation {
+    Standard,
+    Scientific,
+    Engineering,
+    Compact,
+}
+
+/// The resolved `[[UseGrouping]]` value (already normalized from the option).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Grouping {
+    /// `"always"` — group whenever there is a thousands boundary.
+    Always,
+    /// `"auto"` — group, but honor the locale's minimum-grouping-digits.
+    Auto,
+    /// `"min2"` — group only when the integer part has at least two digits
+    /// before the first group separator.
+    Min2,
+    /// `false` — never group.
+    Never,
+}
+
+/// The rounding family that governs which digit bounds apply.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RoundingType {
+    FractionDigits,
+    SignificantDigits,
+    MorePrecision,
+    LessPrecision,
+}
+
+/// A fully resolved NumberFormat option record — everything the value engine
+/// needs, decoupled from the VM's slot representation.
+#[derive(Clone, Debug)]
+pub struct NfResolved {
+    pub locale: String,
+    pub numbering_system: String,
+    pub style: Style,
+    pub notation: Notation,
+    pub compact_display: CompactDisplay,
+    pub sign_display: SignDisplay,
+    pub grouping: Grouping,
+    pub currency: Option<String>,
+    pub currency_display: CurrencyDisplay,
+    pub currency_sign: CurrencySign,
+    pub unit: Option<String>,
+    pub unit_display: UnitDisplay,
+    pub min_integer_digits: u32,
+    pub min_fraction_digits: u32,
+    pub max_fraction_digits: u32,
+    pub min_significant_digits: Option<u32>,
+    pub max_significant_digits: Option<u32>,
+    pub rounding_type: RoundingType,
+    pub rounding_increment: u32,
+    pub rounding_mode: RoundingMode,
+    pub trailing_zero_display: TrailingZeroDisplay,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CompactDisplay {
+    Short,
+    Long,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SignDisplay {
+    Auto,
+    Always,
+    Never,
+    ExceptZero,
+    Negative,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CurrencyDisplay {
+    Symbol,
+    NarrowSymbol,
+    Code,
+    Name,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CurrencySign {
+    Standard,
+    Accounting,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum UnitDisplay {
+    Short,
+    Narrow,
+    Long,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TrailingZeroDisplay {
+    Auto,
+    StripIfInteger,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RoundingMode {
+    Ceil,
+    Floor,
+    Expand,
+    Trunc,
+    HalfCeil,
+    HalfFloor,
+    HalfExpand,
+    HalfTrunc,
+    HalfEven,
+}
+
+impl RoundingMode {
+    pub fn from_str(s: &str) -> Option<RoundingMode> {
+        Some(match s {
+            "ceil" => RoundingMode::Ceil,
+            "floor" => RoundingMode::Floor,
+            "expand" => RoundingMode::Expand,
+            "trunc" => RoundingMode::Trunc,
+            "halfCeil" => RoundingMode::HalfCeil,
+            "halfFloor" => RoundingMode::HalfFloor,
+            "halfExpand" => RoundingMode::HalfExpand,
+            "halfTrunc" => RoundingMode::HalfTrunc,
+            "halfEven" => RoundingMode::HalfEven,
+            _ => return None,
+        })
+    }
+}
+
+/// The `[[Type]]` of a formatToParts part.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PartType {
+    Literal,
+    Integer,
+    Group,
+    Decimal,
+    Fraction,
+    MinusSign,
+    PlusSign,
+    PercentSign,
+    Currency,
+    Unit,
+    Nan,
+    Infinity,
+    ExponentSeparator,
+    ExponentMinusSign,
+    ExponentInteger,
+    Compact,
+}
+
+impl PartType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PartType::Literal => "literal",
+            PartType::Integer => "integer",
+            PartType::Group => "group",
+            PartType::Decimal => "decimal",
+            PartType::Fraction => "fraction",
+            PartType::MinusSign => "minusSign",
+            PartType::PlusSign => "plusSign",
+            PartType::PercentSign => "percentSign",
+            PartType::Currency => "currency",
+            PartType::Unit => "unit",
+            PartType::Nan => "nan",
+            PartType::Infinity => "infinity",
+            PartType::ExponentSeparator => "exponentSeparator",
+            PartType::ExponentMinusSign => "exponentMinusSign",
+            PartType::ExponentInteger => "exponentInteger",
+            PartType::Compact => "compact",
+        }
+    }
+}
+
+/// One formatToParts part: its type and its (already numbering-system-mapped)
+/// string value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub kind: PartType,
+    pub value: String,
+}
+
+impl Part {
+    fn new(kind: PartType, value: impl Into<String>) -> Part {
+        Part {
+            kind,
+            value: value.into(),
+        }
+    }
+}
+
+/// The exact non-negative decimal value of `x.abs()`, normalized to a leading
+/// significant digit and its power-of-ten position. `digits` carries every
+/// significant digit (no leading zeros, trailing zeros trimmed); the value is
+/// `Σ digits[i] * 10^(exponent - i)`. Zero is `digits == []`, `exponent == 0`.
+#[derive(Clone, Debug)]
+struct Decimal {
+    digits: Vec<u8>,
+    exponent: i32,
+}
+
+impl Decimal {
+    fn zero() -> Decimal {
+        Decimal {
+            digits: Vec::new(),
+            exponent: 0,
+        }
+    }
+
+    fn is_zero(&self) -> bool {
+        self.digits.is_empty()
+    }
+
+    /// The exact decimal expansion of a finite, non-negative double.
+    fn from_f64(x: f64) -> Decimal {
+        debug_assert!(x.is_finite() && x >= 0.0);
+        if x == 0.0 {
+            return Decimal::zero();
+        }
+        // `format!("{:.1100}")` prints the correctly-rounded value to 1100
+        // fractional places; since every finite double terminates within 1074
+        // fractional digits, this is the exact value.
+        let s = format!("{x:.1100}");
+        let (int_str, frac_str) = match s.split_once('.') {
+            Some((i, f)) => (i, f),
+            None => (s.as_str(), ""),
+        };
+        let int_trimmed = int_str.trim_start_matches('0');
+        if !int_trimmed.is_empty() {
+            // value >= 1: leading digit sits at 10^(len(int)-1).
+            let exponent = int_trimmed.len() as i32 - 1;
+            let mut digits: Vec<u8> = int_trimmed
+                .bytes()
+                .chain(frac_str.bytes())
+                .map(|b| b - b'0')
+                .collect();
+            trim_trailing_zeros(&mut digits);
+            Decimal { digits, exponent }
+        } else {
+            // value < 1: find the first nonzero fractional digit.
+            let first_nz = frac_str.bytes().position(|b| b != b'0');
+            match first_nz {
+                None => Decimal::zero(),
+                Some(k) => {
+                    let exponent = -(k as i32) - 1;
+                    let mut digits: Vec<u8> = frac_str[k..].bytes().map(|b| b - b'0').collect();
+                    trim_trailing_zeros(&mut digits);
+                    Decimal { digits, exponent }
+                }
+            }
+        }
+    }
+
+    /// An exact non-negative decimal integer. `digits` contains only ASCII
+    /// decimal digits and may contain leading or trailing zeroes.
+    fn from_integer_ascii(digits: &str) -> Decimal {
+        let digits = digits.trim_start_matches('0');
+        if digits.is_empty() {
+            return Decimal::zero();
+        }
+        let exponent = digits.len() as i32 - 1;
+        let mut digits: Vec<u8> = digits.bytes().map(|b| b - b'0').collect();
+        trim_trailing_zeros(&mut digits);
+        Decimal { digits, exponent }
+    }
+
+    /// Multiply by `10^shift` — just moves the point.
+    fn scale_pow10(&mut self, shift: i32) {
+        if !self.is_zero() {
+            self.exponent += shift;
+        }
+    }
+}
+
+fn trim_trailing_zeros(digits: &mut Vec<u8>) {
+    while digits.last() == Some(&0) {
+        digits.pop();
+    }
+}
+
+/// Round `dec` to keep exactly `keep` leading significant digits (>= 0),
+/// applying `mode` with the sign of the original value. Returns the rounded,
+/// **fixed-width** digit vector (length == `keep`, may include trailing zeros)
+/// paired with the exponent of its leading digit. `keep == 0` rounds to either
+/// zero or one (a leading 1 from carrying).
+fn round_to_significant(dec: &Decimal, keep: usize, mode: RoundingMode, negative: bool) -> Decimal {
+    if dec.is_zero() {
+        return Decimal {
+            digits: vec![0; keep],
+            exponent: dec.exponent,
+        };
+    }
+    if dec.digits.len() <= keep {
+        // Exact — pad with trailing zeros to the fixed width.
+        let mut digits = dec.digits.clone();
+        digits.resize(keep, 0);
+        return Decimal {
+            digits,
+            exponent: dec.exponent,
+        };
+    }
+    let mut kept: Vec<u8> = dec.digits[..keep].to_vec();
+    let first_dropped = dec.digits[keep];
+    let rest_nonzero = dec.digits[keep + 1..].iter().any(|&d| d != 0);
+    let round_up = decide_round_up(
+        mode,
+        negative,
+        first_dropped,
+        rest_nonzero,
+        kept.last().copied().unwrap_or(0),
+    );
+    if keep == 0 {
+        // Rounding to NO significant digits: the cut is at the leading
+        // digit's own place, so rounding up produces a single `1` one place
+        // ABOVE it (0.999999 to zero fraction digits is 1, not 0), and
+        // rounding down produces the empty digit string the caller lays out
+        // as zero.
+        //
+        // The general path below cannot express this: it preserves the
+        // fixed width `keep`, and at width zero a carry has nowhere to
+        // land — `increment_digits` on the empty slice reports a carry,
+        // `insert(0, 1)` then `pop()` puts it straight back, and the value
+        // renders as 0. A magnitude in [0.1, 1) that rounds up to 1 was
+        // reported as 0 by `maximumFractionDigits: 0`, a silent wrong value
+        // at exactly the oracle-blind seam F062 is about; the
+        // compact-notation exponent re-check reaches this path on every
+        // 999,999-shaped input.
+        //
+        // This handles the cut at the leading digit's own place. A cut
+        // BELOW it (`keep < 0`: 0.0001 at two fraction digits) is the
+        // caller's to place, in `to_raw_fixed`, because only the caller
+        // knows `max_frac` — see the note there.
+        return if round_up {
+            Decimal {
+                digits: vec![1],
+                exponent: dec.exponent + 1,
+            }
+        } else {
+            Decimal {
+                digits: Vec::new(),
+                exponent: dec.exponent,
+            }
+        };
+    }
+    let mut exponent = dec.exponent;
+    if round_up {
+        if increment_digits(&mut kept) {
+            // Carry rippled past the front: [1, 0, 0, ...]; drop the new last
+            // digit to keep the fixed width and bump the exponent.
+            kept.insert(0, 1);
+            kept.pop();
+            exponent += 1;
+        }
+    }
+    Decimal {
+        digits: kept,
+        exponent,
+    }
+}
+
+/// Decide whether to round the retained value up by one unit in the last kept
+/// place. `first_dropped` is the digit just past the cut; `rest_nonzero` is
+/// whether anything nonzero follows it; `last_kept` is the retained last digit
+/// (for half-even).
+fn decide_round_up(
+    mode: RoundingMode,
+    negative: bool,
+    first_dropped: u8,
+    rest_nonzero: bool,
+    last_kept: u8,
+) -> bool {
+    // Compare the dropped tail to one half of a unit.
+    let cmp_half = if first_dropped > 5 {
+        std::cmp::Ordering::Greater
+    } else if first_dropped < 5 {
+        std::cmp::Ordering::Less
+    } else if rest_nonzero {
+        std::cmp::Ordering::Greater
+    } else {
+        std::cmp::Ordering::Equal
+    };
+    use std::cmp::Ordering::*;
+    match mode {
+        RoundingMode::Ceil => !negative,
+        RoundingMode::Floor => negative,
+        RoundingMode::Expand => true,
+        RoundingMode::Trunc => false,
+        RoundingMode::HalfCeil => match cmp_half {
+            Greater => true,
+            Less => false,
+            Equal => !negative,
+        },
+        RoundingMode::HalfFloor => match cmp_half {
+            Greater => true,
+            Less => false,
+            Equal => negative,
+        },
+        RoundingMode::HalfExpand => match cmp_half {
+            Greater => true,
+            Less => false,
+            Equal => true,
+        },
+        RoundingMode::HalfTrunc => match cmp_half {
+            Greater => true,
+            Less => false,
+            Equal => false,
+        },
+        RoundingMode::HalfEven => match cmp_half {
+            Greater => true,
+            Less => false,
+            Equal => last_kept % 2 == 1,
+        },
+    }
+}
+
+/// Increment a big-endian decimal digit vector by one. Returns `true` if the
+/// increment overflowed the current width (i.e. all digits were 9).
+fn increment_digits(digits: &mut [u8]) -> bool {
+    for d in digits.iter_mut().rev() {
+        if *d == 9 {
+            *d = 0;
+        } else {
+            *d += 1;
+            return false;
+        }
+    }
+    true
+}
+
+/// The intermediate result of rounding to the resolved digit options: the fixed
+/// integer/fraction digit strings (ASCII, latn) plus, for exponential/compact
+/// notation, the chosen scaling exponent.
+struct Rendered {
+    int_digits: String,
+    frac_digits: String,
+}
+
+/// Apply the fraction-digit rounding (ToRawFixed) to `dec` with a fraction cap
+/// of `max_frac` and floor of `min_frac`, honoring `rounding_increment` and
+/// `trailing_zero_display`.
+fn to_raw_fixed(
+    dec: &Decimal,
+    min_frac: u32,
+    max_frac: u32,
+    mode: RoundingMode,
+    negative: bool,
+    rounding_increment: u32,
+    trailing_zero: TrailingZeroDisplay,
+) -> Rendered {
+    // Round to `max_frac` fraction places. The digit index in `dec.digits` that
+    // sits at 10^(-max_frac) is `exponent + max_frac`. `keep` counts leading
+    // significant digits to retain.
+    let keep = dec.exponent + max_frac as i32 + 1;
+    let rounded = if keep == 0 {
+        // The cut sits exactly at the leading digit's own place, which is
+        // what `round_to_significant(_, 0, …)` is for: it compares that digit
+        // against the boundary and places any carry one decade above it.
+        round_to_significant(dec, 0, mode, negative)
+    } else if keep < 0 {
+        // The cut sits BELOW the leading digit — 0.0001 at two fraction
+        // digits, `keep == -2`. Two things differ from the case above, and
+        // getting either wrong is a silent wrong value.
+        //
+        // WHERE a carry lands: at `10^-max_frac`, the least place being
+        // kept. `round_to_significant`'s carry goes one decade above the
+        // LEADING digit, which here is below the layout's floor, so it
+        // renders as zero — `$0.0001` under `roundingMode: 'expand'` was
+        // reported as `$0.00`.
+        //
+        // WHETHER it carries at all: decided at the real boundary, not at
+        // the leading digit. Every kept digit is zero and so is the first
+        // DISCARDED one, since `keep < 0` puts the whole value strictly
+        // below that place; what remains is a nonzero tail. Asking
+        // `round_to_significant(_, 0, …)` instead asks about the leading
+        // SIGNIFICANT digit, which reads 9 for 0.09 and rounds up under
+        // `halfExpand` — so `maximumFractionDigits: 0` reported 0.09 as `1`
+        // where the spec and every other engine say `0`. A nonzero tail
+        // under a zero boundary digit is a DIRECTED-mode carry only.
+        let round_up = decide_round_up(mode, negative, 0, true, 0);
+        if round_up {
+            Decimal {
+                digits: vec![1],
+                exponent: -(max_frac as i32),
+            }
+        } else {
+            Decimal {
+                digits: Vec::new(),
+                exponent: dec.exponent,
+            }
+        }
+    } else {
+        round_to_significant(dec, keep as usize, mode, negative)
+    };
+    let mut r = layout_fixed(&rounded, max_frac);
+    if rounding_increment != 1 {
+        r = apply_rounding_increment(dec, min_frac, max_frac, mode, negative, rounding_increment);
+    }
+    // Trim to at least min_frac, honoring stripIfInteger.
+    trim_fraction(
+        &mut r.frac_digits,
+        min_frac as usize,
+        trailing_zero,
+        &r.int_digits,
+    );
+    r
+}
+
+/// Render a rounded `Decimal` as fixed integer/fraction ASCII strings, where
+/// the fraction has exactly `frac_places` digits before trimming.
+fn layout_fixed(rounded: &Decimal, frac_places: u32) -> Rendered {
+    if rounded.digits.iter().all(|&d| d == 0) {
+        return Rendered {
+            int_digits: "0".to_string(),
+            frac_digits: "0".repeat(frac_places as usize),
+        };
+    }
+    // Place value of leading digit is 10^exponent. Build a fixed-point string.
+    let exp = rounded.exponent;
+    let digits = &rounded.digits;
+    let mut int_str = String::new();
+    let mut frac_str = String::new();
+    // Iterate positions from the highest place down to 10^(-frac_places).
+    let high = exp.max(0);
+    let low = -(frac_places as i32);
+    let mut pos = high;
+    while pos >= low {
+        // digit at place 10^pos is digits[exp - pos] when in range.
+        let idx = exp - pos;
+        let d = if idx >= 0 && (idx as usize) < digits.len() {
+            digits[idx as usize]
+        } else {
+            0
+        };
+        if pos >= 0 {
+            int_str.push((b'0' + d) as char);
+        } else {
+            frac_str.push((b'0' + d) as char);
+        }
+        pos -= 1;
+    }
+    if int_str.is_empty() {
+        int_str.push('0');
+    }
+    Rendered {
+        int_digits: int_str,
+        frac_digits: frac_str,
+    }
+}
+
+/// Round `dec` to a multiple of `increment * 10^(-max_frac)`.
+fn apply_rounding_increment(
+    dec: &Decimal,
+    _min_frac: u32,
+    max_frac: u32,
+    mode: RoundingMode,
+    negative: bool,
+    increment: u32,
+) -> Rendered {
+    // Work in units of 10^(-max_frac). Scale the value up, round to an integer
+    // multiple of `increment`, then lay it back out.
+    let mut scaled = dec.clone();
+    scaled.scale_pow10(max_frac as i32);
+    // Long division keeps the unbounded magnitude in decimal digits. Only the
+    // remainder is numeric: it is below the ECMA-402 increment (at most 5000).
+    // Do not first round to an integer: that double-rounds values near a tie.
+    let integer_len = (scaled.exponent + 1).max(0) as usize;
+    let mut digits = Vec::with_capacity(integer_len.max(1));
+    let mut rem = 0u32;
+    let mut quotient_odd = false;
+    for i in 0..integer_len {
+        let digit = scaled.digits.get(i).copied().unwrap_or(0);
+        digits.push(digit);
+        let partial = rem * 10 + u32::from(digit);
+        quotient_odd = (partial / increment) % 2 == 1;
+        rem = partial % increment;
+    }
+    if digits.is_empty() {
+        digits.push(0);
+    }
+    let fractional_nonzero = scaled
+        .digits
+        .iter()
+        .enumerate()
+        .any(|(i, &d)| i as i32 > scaled.exponent && d != 0);
+    let first_fraction = if scaled.exponent < -1 {
+        0
+    } else {
+        scaled.digits.get(integer_len).copied().unwrap_or(0)
+    };
+    let later_fraction = scaled
+        .digits
+        .iter()
+        .enumerate()
+        .any(|(i, &d)| i as i32 > scaled.exponent + 1 && d != 0);
+    use std::cmp::Ordering::*;
+    let twice = rem * 2;
+    let ord = if twice == increment && fractional_nonzero {
+        Greater
+    } else if twice + 1 == increment {
+        // An odd increment puts the half-way point at a fractional .5.
+        match first_fraction.cmp(&5) {
+            Equal if later_fraction => Greater,
+            other => other,
+        }
+    } else {
+        twice.cmp(&increment)
+    };
+    let up = if rem == 0 && !fractional_nonzero {
+        false
+    } else {
+        match mode {
+            RoundingMode::Ceil => !negative,
+            RoundingMode::Floor => negative,
+            RoundingMode::Expand => true,
+            RoundingMode::Trunc => false,
+            RoundingMode::HalfCeil => matches!(ord, Greater) || (ord == Equal && !negative),
+            RoundingMode::HalfFloor => matches!(ord, Greater) || (ord == Equal && negative),
+            RoundingMode::HalfExpand => matches!(ord, Greater | Equal),
+            RoundingMode::HalfTrunc => matches!(ord, Greater),
+            RoundingMode::HalfEven => matches!(ord, Greater) || (ord == Equal && quotient_odd),
+        }
+    };
+    // Adjust by a bounded remainder, carrying/borrowing in decimal. This also
+    // handles a carry beyond f64::MAX without any machine-integer overflow.
+    if up {
+        let mut carry = increment - rem;
+        for digit in digits.iter_mut().rev() {
+            let sum = u32::from(*digit) + carry;
+            *digit = (sum % 10) as u8;
+            carry = sum / 10;
+        }
+        while carry != 0 {
+            digits.insert(0, (carry % 10) as u8);
+            carry /= 10;
+        }
+    } else {
+        let mut borrow = rem;
+        for digit in digits.iter_mut().rev() {
+            let subtract = borrow % 10;
+            borrow /= 10;
+            if u32::from(*digit) < subtract {
+                *digit = (u32::from(*digit) + 10 - subtract) as u8;
+                borrow += 1;
+            } else {
+                *digit -= subtract as u8;
+            }
+        }
+        debug_assert_eq!(borrow, 0);
+    }
+    // Lay the rounded digits back out with `max_frac` fraction places.
+    let mut s: String = digits.iter().map(|&d| char::from(b'0' + d)).collect();
+    let first = s.find(|c| c != '0').unwrap_or(s.len() - 1);
+    s.drain(..first);
+    while (s.len() as u32) <= max_frac {
+        s.insert(0, '0');
+    }
+    let split = s.len() - max_frac as usize;
+    let int_digits = s[..split].to_string();
+    let frac_digits = s[split..].to_string();
+    Rendered {
+        int_digits,
+        frac_digits,
+    }
+}
+
+/// ToRawPrecision: round `dec` to at most `max_sig` significant digits, keep at
+/// least `min_sig`, honoring `trailing_zero_display`.
+fn to_raw_precision(
+    dec: &Decimal,
+    min_sig: u32,
+    max_sig: u32,
+    mode: RoundingMode,
+    negative: bool,
+    trailing_zero: TrailingZeroDisplay,
+) -> Rendered {
+    let rounded = round_to_significant(dec, max_sig as usize, mode, negative);
+    // Determine how many of the max_sig digits to actually show: strip trailing
+    // zeros down to min_sig significant digits.
+    let mut significant = max_sig as usize;
+    while significant > min_sig as usize
+        && rounded.digits.get(significant - 1).copied().unwrap_or(0) == 0
+    {
+        significant -= 1;
+    }
+    // Build a Decimal with just the shown significant digits.
+    let shown = Decimal {
+        digits: rounded.digits[..significant.min(rounded.digits.len())].to_vec(),
+        exponent: rounded.exponent,
+    };
+    // The number of fraction places is max(0, significant-1 - exponent).
+    let frac_places = (significant as i32 - 1 - shown.exponent).max(0) as u32;
+    let mut r = layout_fixed(
+        &Decimal {
+            digits: {
+                let mut d = shown.digits.clone();
+                d.resize(significant, 0);
+                d
+            },
+            exponent: shown.exponent,
+        },
+        frac_places,
+    );
+    if trailing_zero == TrailingZeroDisplay::StripIfInteger
+        && r.frac_digits.bytes().all(|b| b == b'0')
+    {
+        r.frac_digits.clear();
+    }
+    r
+}
+
+/// Trim a fixed fraction string down to `min_frac` digits (dropping trailing
+/// zeros beyond the floor), applying stripIfInteger.
+fn trim_fraction(
+    frac: &mut String,
+    min_frac: usize,
+    trailing_zero: TrailingZeroDisplay,
+    int_digits: &str,
+) {
+    while frac.len() > min_frac && frac.ends_with('0') {
+        frac.pop();
+    }
+    if trailing_zero == TrailingZeroDisplay::StripIfInteger
+        && frac.bytes().all(|b| b == b'0')
+        && !int_digits.is_empty()
+    {
+        frac.clear();
+    }
+}
+
+/// The compact scaling decision: the power of ten to divide by and the CLDR
+/// affix (prefix, suffix) for the chosen magnitude in the given locale.
+///
+/// The scaling exponent is the caller's — `compute_notation_exponent`
+/// already computed it and the re-check may have moved it — so this carries
+/// only the affix.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Compact {
+    prefix: String,
+    suffix: String,
+    /// Whether the affix is separated from the mantissa by a space, which
+    /// is a `literal` part rather than part of the affix.
+    spaced: bool,
+}
+
+/// Whether this engine models compact-decimal data for `locale`.
+///
+/// Compact notation is *per-locale data*, not an algorithm: the affixes
+/// differ (`K`/`M` against `Tsd.`/`Mio.`), and so do the magnitudes the
+/// patterns sit on — Japanese groups by ten thousands, so a K/M divisor
+/// would be a wrong value rather than a wrong word. Only `en` is modeled
+/// here, and `Intl.NumberFormat` REFUSES `notation: 'compact'` for any
+/// other locale at construction rather than formatting it with the wrong
+/// data (architecture finding F062: an honest named skip, never a silent
+/// wrong value, and `Intl` is oracle-blind so no differential test would
+/// catch the wrong value).
+pub fn compact_locale_is_modeled(locale: &str) -> bool {
+    // `und` is the undetermined locale, which falls back to the default —
+    // `en` here — so it carries the data it resolves to rather than none.
+    matches!(locale_language(locale).as_str(), "en" | "und")
+}
+
+/// The pattern exponent for a magnitude, per `ComputeExponentForMagnitude`:
+/// the largest modeled compact pattern at or below `magnitude`.
+///
+/// `en` carries patterns at 10^3, 10^6, 10^9 and 10^12 and stops there, so
+/// a quadrillion renders as `1000T` rather than growing a new affix — which
+/// is what CLDR says and what other engines produce.
+fn compact_exponent_for_magnitude(magnitude: i32) -> i32 {
+    if magnitude < 3 {
+        0
+    } else {
+        (magnitude / 3 * 3).min(12)
+    }
+}
+
+/// The CLDR compact affix for `exponent` in `locale`.
+///
+/// Returns `None` for an exponent with no pattern (below a thousand), which
+/// is the standard-notation case; the caller has already decided the
+/// locale is modeled.
+fn compact_affix(
+    locale: &str,
+    display: CompactDisplay,
+    style: Style,
+    exponent: i32,
+) -> Option<Compact> {
+    debug_assert!(compact_locale_is_modeled(locale));
+    // CLDR `en` carries no LONG compact CURRENCY patterns, so ICU falls back
+    // to the short ones: `$1.2K`, never `$1.2 thousand`. Following that
+    // fallback is the difference between matching the reference engines and
+    // inventing an affix.
+    let display = if style == Style::Currency {
+        CompactDisplay::Short
+    } else {
+        display
+    };
+    let suffix = match (display, exponent) {
+        (_, e) if e < 3 => return None,
+        (CompactDisplay::Short, 3) => "K",
+        (CompactDisplay::Short, 6) => "M",
+        (CompactDisplay::Short, 9) => "B",
+        (CompactDisplay::Short, _) => "T",
+        // A regular space, as CLDR's `en` long patterns carry: `12 thousand`.
+        // No leading space: `PartitionNotationSubPattern` makes the
+        // pattern's literal text its own `literal` part, so the separator is
+        // pushed separately below. Folding it into the affix produced a
+        // `compact` part of `" thousand"` where the reference engines
+        // produce `literal " "` then `compact "thousand"` — the same string,
+        // a different part list, and `formatToParts` exists to be read.
+        (CompactDisplay::Long, 3) => "thousand",
+        (CompactDisplay::Long, 6) => "million",
+        (CompactDisplay::Long, 9) => "billion",
+        (CompactDisplay::Long, _) => "trillion",
+    };
+    Some(Compact {
+        prefix: String::new(),
+        suffix: suffix.to_string(),
+        spaced: display == CompactDisplay::Long,
+    })
+}
+
+/// The ten digits of a numbering system, as the code points that replace the
+/// latin `0`..=`9`. Only the systems the pinned test corpus exercises are
+/// modeled; an unmodeled system falls back to latin.
+fn numbering_digits(nu: &str) -> Option<[&'static str; 10]> {
+    Some(match nu {
+        "latn" => ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
+        "arab" => ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"],
+        "arabext" => ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"],
+        "beng" => ["০", "১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯"],
+        "deva" => ["०", "१", "२", "३", "४", "५", "६", "७", "८", "९"],
+        "thai" => ["๐", "๑", "๒", "๓", "๔", "๕", "๖", "๗", "๘", "๙"],
+        "hanidec" => ["〇", "一", "二", "三", "四", "五", "六", "七", "八", "九"],
+        "fullwide" => ["０", "１", "２", "３", "４", "５", "６", "７", "８", "９"],
+        _ => return None,
+    })
+}
+
+/// Map an ASCII digit string to the numbering system's digits.
+fn map_digits(ascii: &str, nu: &str) -> String {
+    match numbering_digits(nu) {
+        None => ascii.to_string(),
+        Some(map) => {
+            let mut out = String::new();
+            for b in ascii.bytes() {
+                if b.is_ascii_digit() {
+                    out.push_str(map[(b - b'0') as usize]);
+                } else {
+                    out.push(b as char);
+                }
+            }
+            out
+        }
+    }
+}
+
+/// The decimal separator for a locale (used between integer and fraction).
+fn decimal_separator(locale: &str) -> &'static str {
+    if locale_uses_comma_decimal(locale) {
+        ","
+    } else {
+        "."
+    }
+}
+
+/// The grouping separator for a locale.
+fn group_separator(locale: &str) -> &'static str {
+    let lang = locale_language(locale);
+    if locale_uses_comma_decimal(locale) {
+        // de-DE etc. group with '.' (and a few with the narrow no-break space,
+        // not exercised by the corpus).
+        "."
+    } else if lang == "en" || lang == "ja" || lang == "ko" || lang == "zh" {
+        ","
+    } else {
+        ","
+    }
+}
+
+/// True for locales that write the decimal point as a comma (de, fr, es, it,
+/// ...). Only the corpus-relevant set is modeled precisely.
+fn locale_uses_comma_decimal(locale: &str) -> bool {
+    matches!(
+        locale_language(locale).as_str(),
+        "de" | "fr" | "es" | "it" | "nl" | "pt" | "ru" | "tr"
+    )
+}
+
+/// The primary language subtag of a BCP-47 tag, lowercased.
+fn locale_language(locale: &str) -> String {
+    locale
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+/// The region subtag (uppercased) if present.
+fn locale_region(locale: &str) -> Option<String> {
+    for part in locale.split(['-', '_']).skip(1) {
+        if part.len() == 2 && part.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return Some(part.to_ascii_uppercase());
+        }
+    }
+    None
+}
+
+/// The primary grouping size and secondary grouping size for a locale. Most
+/// locales use (3, 3); the Indian English locale uses (3, 2) — `1,00,000`.
+fn grouping_sizes(locale: &str) -> (usize, usize) {
+    if locale_language(locale) == "en" && locale_region(locale).as_deref() == Some("IN") {
+        (3, 2)
+    } else {
+        (3, 3)
+    }
+}
+
+/// Insert grouping separators into an integer digit string per the locale's
+/// primary/secondary group sizes, returning the `(digit-run, separator)` parts
+/// interleaved as `Part`s of type `integer`/`group`. The `sep` is the raw
+/// separator string (already numbering-mapped is not needed — separators are
+/// literal).
+fn group_integer(
+    int_digits: &str,
+    primary: usize,
+    secondary: usize,
+    sep: &str,
+    nu: &str,
+) -> Vec<Part> {
+    let bytes: Vec<u8> = int_digits.bytes().collect();
+    let n = bytes.len();
+    // Compute the byte positions (from the right) at which a group boundary
+    // falls. The first boundary is after `primary` digits; each subsequent one
+    // after `secondary` more.
+    let mut boundaries = Vec::new();
+    let mut pos = primary;
+    while pos < n {
+        boundaries.push(n - pos);
+        pos += secondary;
+    }
+    boundaries.reverse();
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for &b in &boundaries {
+        let run = std::str::from_utf8(&bytes[start..b]).unwrap();
+        parts.push(Part::new(PartType::Integer, map_digits(run, nu)));
+        parts.push(Part::new(PartType::Group, sep));
+        start = b;
+    }
+    let run = std::str::from_utf8(&bytes[start..]).unwrap();
+    parts.push(Part::new(PartType::Integer, map_digits(run, nu)));
+    parts
+}
+
+/// Whether grouping should be applied for this integer length under the
+/// resolved grouping mode.
+fn should_group(grouping: Grouping, int_digit_count: usize, notation: Notation) -> bool {
+    match grouping {
+        Grouping::Never => false,
+        // Notation `compact`/`scientific`/`engineering` never group unless
+        // explicitly `always` — the mantissa is below the group threshold.
+        Grouping::Always => int_digit_count > 3,
+        // Compact groups too. Its mantissa is NOT bounded below the group
+        // threshold: `en` has no pattern above 10^12, so 1e18 renders as
+        // `1,000,000T`. Scientific and engineering keep a single integer
+        // digit by construction and are excluded.
+        Grouping::Auto => {
+            matches!(notation, Notation::Standard | Notation::Compact) && int_digit_count > 3
+        }
+        Grouping::Min2 => {
+            matches!(notation, Notation::Standard | Notation::Compact) && int_digit_count > 4
+        }
+    }
+}
+
+/// Resolve the display sign for a value under signDisplay/currencySign.
+/// Returns `Some(true)` for a minus, `Some(false)` for a plus, `None` for no
+/// sign.
+fn resolve_sign(sign_display: SignDisplay, negative: bool, is_zero: bool) -> Option<bool> {
+    match sign_display {
+        SignDisplay::Auto => negative.then_some(true),
+        SignDisplay::Never => None,
+        SignDisplay::Always => Some(negative),
+        SignDisplay::ExceptZero => {
+            if is_zero {
+                None
+            } else {
+                Some(negative)
+            }
+        }
+        SignDisplay::Negative => (negative && !is_zero).then_some(true),
+    }
+}
+
+/// The default digit-option bounds a decimal/percent number uses when the user
+/// supplied none.
+fn effective_bounds(opts: &NfResolved) -> (u32, u32) {
+    (opts.min_fraction_digits, opts.max_fraction_digits)
+}
+
+/// Format the magnitude of `dec` (already non-negative, notation-scaled) into
+/// integer/fraction ASCII strings using the resolved rounding.
+fn render_magnitude(opts: &NfResolved, dec: &Decimal, negative: bool) -> Rendered {
+    match opts.rounding_type {
+        RoundingType::SignificantDigits => to_raw_precision(
+            dec,
+            opts.min_significant_digits.unwrap_or(1),
+            opts.max_significant_digits.unwrap_or(21),
+            opts.rounding_mode,
+            negative,
+            opts.trailing_zero_display,
+        ),
+        RoundingType::FractionDigits => {
+            let (mnf, mxf) = effective_bounds(opts);
+            to_raw_fixed(
+                dec,
+                mnf,
+                mxf,
+                opts.rounding_mode,
+                negative,
+                opts.rounding_increment,
+                opts.trailing_zero_display,
+            )
+        }
+        RoundingType::MorePrecision | RoundingType::LessPrecision => {
+            // Compute both and pick per the priority.
+            let frac = {
+                let (mnf, mxf) = effective_bounds(opts);
+                to_raw_fixed(
+                    dec,
+                    mnf,
+                    mxf,
+                    opts.rounding_mode,
+                    negative,
+                    opts.rounding_increment,
+                    opts.trailing_zero_display,
+                )
+            };
+            let sig = to_raw_precision(
+                dec,
+                opts.min_significant_digits.unwrap_or(1),
+                opts.max_significant_digits.unwrap_or(21),
+                opts.rounding_mode,
+                negative,
+                opts.trailing_zero_display,
+            );
+            let frac_places = frac.frac_digits.len();
+            let sig_places = sig.frac_digits.len();
+            let pick_more = frac_places >= sig_places;
+            let more = if pick_more { &frac } else { &sig };
+            let less = if pick_more { &sig } else { &frac };
+            let chosen = match opts.rounding_type {
+                RoundingType::MorePrecision => more,
+                _ => less,
+            };
+            Rendered {
+                int_digits: chosen.int_digits.clone(),
+                frac_digits: chosen.frac_digits.clone(),
+            }
+        }
+    }
+}
+
+/// Compute the notation exponent for `dec` (non-zero), returning the power of
+/// ten to divide the value by before rendering the mantissa.
+fn compute_notation_exponent(opts: &NfResolved, dec: &Decimal) -> i32 {
+    match opts.notation {
+        Notation::Standard => 0,
+        // `ComputeExponentForMagnitude` for compact. The construction gate
+        // has already refused an unmodeled locale, so reaching here with
+        // one would be an engine fault rather than a guest input; fall back
+        // to standard rather than pick an affix out of the wrong data.
+        Notation::Compact => {
+            if compact_locale_is_modeled(&opts.locale) {
+                compact_exponent_for_magnitude(dec.exponent)
+            } else {
+                0
+            }
+        }
+        Notation::Scientific => dec.exponent,
+        Notation::Engineering => dec.exponent - dec.exponent.rem_euclid(3),
+    }
+}
+
+/// Partition a finite number into typed parts (PartitionNumberPattern). This
+/// covers decimal, percent, currency, unit, scientific and engineering; the
+/// mantissa is scaled then rendered, and the resolved style pattern is applied
+/// around the resulting number body.
+pub fn partition_number(opts: &NfResolved, x: f64) -> Vec<Part> {
+    // NaN carries no numeric sign; every other value's sign follows its sign
+    // bit (so `-0` is negative).
+    let negative = x.is_sign_negative() && !x.is_nan();
+
+    // Build the number body (no sign) and learn whether the *rounded* value is
+    // zero — `signDisplay: exceptZero`/`negative` suppress the sign for a value
+    // that rounds to zero (`-0.0001` → `0`), while `auto`/`always` follow the
+    // mathematical sign regardless of rounding.
+    let (mut body, rounded_is_zero) = number_body_parts(opts, x, negative);
+
+    let sign = if x.is_nan() {
+        // Only `signDisplay: always` prepends a plus to NaN.
+        matches!(opts.sign_display, SignDisplay::Always).then_some(false)
+    } else {
+        resolve_sign(opts.sign_display, negative, rounded_is_zero)
+    };
+
+    let mut parts = Vec::new();
+    if let Some(minus) = sign {
+        parts.push(Part::new(
+            if minus {
+                PartType::MinusSign
+            } else {
+                PartType::PlusSign
+            },
+            if minus { "-" } else { "+" },
+        ));
+    }
+    parts.append(&mut body);
+    apply_style_pattern(opts, parts)
+}
+
+/// Build the unsigned number-body parts (integer/group/decimal/fraction/
+/// exponent, or the NaN/Infinity token, plus the percent suffix) and report
+/// whether the rounded magnitude is zero.
+fn number_body_parts(opts: &NfResolved, x: f64, negative: bool) -> (Vec<Part>, bool) {
+    let mut parts = Vec::new();
+
+    if x.is_nan() {
+        parts.push(Part::new(PartType::Nan, "NaN"));
+        return (with_percent_suffix(opts, parts), false);
+    }
+
+    let value = x.abs();
+    if value.is_infinite() {
+        parts.push(Part::new(PartType::Infinity, "∞"));
+        return (with_percent_suffix(opts, parts), false);
+    }
+
+    finite_body_parts(opts, Decimal::from_f64(value), negative)
+}
+
+/// Build the body for an exact finite decimal magnitude. Keeping this path
+/// independent of `f64` lets BigInt locale formatting preserve every digit.
+fn finite_body_parts(opts: &NfResolved, mut dec: Decimal, negative: bool) -> (Vec<Part>, bool) {
+    let mut parts = Vec::new();
+    if opts.style == Style::Percent {
+        dec.scale_pow10(2);
+    }
+    let original = dec.clone();
+    let notation_exp = if dec.is_zero() {
+        0
+    } else {
+        compute_notation_exponent(opts, &dec)
+    };
+    if notation_exp != 0 {
+        dec.scale_pow10(-notation_exp);
+    }
+
+    let mut rendered = render_magnitude(opts, &dec, negative);
+
+    // A mantissa that rounded up past its notation window (e.g. scientific
+    // 9.99→10) bumps the exponent and re-scales.
+    let mut notation_exp = notation_exp;
+    if opts.notation == Notation::Scientific && rendered.int_digits.len() > 1 {
+        notation_exp += rendered.int_digits.len() as i32 - 1;
+        let mut d2 = original.clone();
+        d2.scale_pow10(-notation_exp);
+        rendered = render_magnitude(opts, &d2, negative);
+    }
+    // The same re-check for compact, which `ComputeExponent` spells out: the
+    // rounded mantissa can cross into the next pattern (999,999 scales to
+    // 999.999, rounds to 1000, and belongs under the million pattern as
+    // `1M`, not under the thousand pattern as `1000K`). Only a mantissa that
+    // grew past its window triggers it, and a window is at most three digits
+    // wide.
+    if opts.notation == Notation::Compact
+        // `>= 0`, not `> 0`. The transition that STARTS at zero is the one
+        // that matters most — 999.9 rounds to 1000 and belongs under the
+        // thousand pattern as `1K` — and a `> 0` guard excluded exactly it.
+        && notation_exp >= 0
+        && rendered.int_digits.len() > 3
+        && compact_locale_is_modeled(&opts.locale)
+    {
+        let bumped = compact_exponent_for_magnitude(original.exponent + 1);
+        if bumped > notation_exp {
+            notation_exp = bumped;
+            let mut d2 = original.clone();
+            d2.scale_pow10(-notation_exp);
+            rendered = render_magnitude(opts, &d2, negative);
+        }
+    }
+
+    // Enforce minimum integer digits.
+    while (rendered.int_digits.len() as u32) < opts.min_integer_digits {
+        rendered.int_digits.insert(0, '0');
+    }
+
+    let rounded_is_zero = rendered.int_digits.bytes().all(|b| b == b'0')
+        && rendered.frac_digits.bytes().all(|b| b == b'0');
+
+    let nu = &opts.numbering_system;
+    let (primary, secondary) = grouping_sizes(&opts.locale);
+    if should_group(opts.grouping, rendered.int_digits.len(), opts.notation) {
+        let sep = group_separator(&opts.locale);
+        parts.extend(group_integer(
+            &rendered.int_digits,
+            primary,
+            secondary,
+            sep,
+            nu,
+        ));
+    } else {
+        parts.push(Part::new(
+            PartType::Integer,
+            map_digits(&rendered.int_digits, nu),
+        ));
+    }
+
+    if !rendered.frac_digits.is_empty() {
+        parts.push(Part::new(
+            PartType::Decimal,
+            decimal_separator(&opts.locale),
+        ));
+        parts.push(Part::new(
+            PartType::Fraction,
+            map_digits(&rendered.frac_digits, nu),
+        ));
+    }
+
+    // The compact affix, as its own `compact` part so `formatToParts`
+    // names it rather than folding it into a literal. `en` carries a
+    // suffix only; the prefix arm is there because CLDR has locales that
+    // use one, and an empty prefix costs nothing.
+    if opts.notation == Notation::Compact && notation_exp != 0 {
+        if let Some(compact) =
+            compact_affix(&opts.locale, opts.compact_display, opts.style, notation_exp)
+        {
+            if !compact.prefix.is_empty() {
+                // Ahead of the whole number body. `en` never takes this
+                // branch; CLDR has locales whose compact pattern is a
+                // prefix, and an empty prefix costs nothing.
+                parts.insert(0, Part::new(PartType::Compact, compact.prefix));
+            }
+            if !compact.suffix.is_empty() {
+                if compact.spaced {
+                    parts.push(Part::new(PartType::Literal, " "));
+                }
+                parts.push(Part::new(PartType::Compact, compact.suffix));
+            }
+        }
+    }
+
+    // Exponent for scientific/engineering.
+    if matches!(opts.notation, Notation::Scientific | Notation::Engineering) {
+        parts.push(Part::new(PartType::ExponentSeparator, "E"));
+        if notation_exp < 0 {
+            parts.push(Part::new(PartType::ExponentMinusSign, "-"));
+        }
+        let exp_digits = notation_exp.unsigned_abs().to_string();
+        parts.push(Part::new(
+            PartType::ExponentInteger,
+            map_digits(&exp_digits, nu),
+        ));
+    }
+
+    (with_percent_suffix(opts, parts), rounded_is_zero)
+}
+
+/// Partition an exact BigInt magnitude into locale-aware parts.
+fn partition_bigint(opts: &NfResolved, negative: bool, digits: &str) -> Vec<Part> {
+    let dec = Decimal::from_integer_ascii(digits);
+    let is_zero = dec.is_zero();
+    let (mut body, rounded_is_zero) = finite_body_parts(opts, dec, negative);
+    let sign = resolve_sign(opts.sign_display, negative && !is_zero, rounded_is_zero);
+    let mut parts = Vec::new();
+    if let Some(minus) = sign {
+        parts.push(Part::new(
+            if minus {
+                PartType::MinusSign
+            } else {
+                PartType::PlusSign
+            },
+            if minus { "-" } else { "+" },
+        ));
+    }
+    parts.append(&mut body);
+    apply_style_pattern(opts, parts)
+}
+
+/// Append the percent sign for a percent-style number (en/latin placement:
+/// suffix with no space).
+fn with_percent_suffix(opts: &NfResolved, mut parts: Vec<Part>) -> Vec<Part> {
+    if opts.style == Style::Percent {
+        parts.push(Part::new(PartType::PercentSign, "%"));
+    }
+    parts
+}
+
+/// Apply the frozen locale profile's resolved currency or unit pattern to an
+/// already signed number. The affixes remain typed parts so `formatToParts`
+/// and string formatting share exactly the same path.
+fn apply_style_pattern(opts: &NfResolved, mut parts: Vec<Part>) -> Vec<Part> {
+    match opts.style {
+        Style::Currency => {
+            let code = opts.currency.as_deref().unwrap_or("USD");
+            let label = currency_label(opts, code, rendered_value_is_one(opts, &parts));
+            let language = locale_language(&opts.locale);
+            let suffix = opts.currency_display == CurrencyDisplay::Name
+                || matches!(
+                    language.as_str(),
+                    "de" | "es" | "fr" | "it" | "nl" | "pt" | "ru" | "tr"
+                );
+            if suffix {
+                let separator =
+                    if opts.currency_display == CurrencyDisplay::Name && language == "en" {
+                        " "
+                    } else {
+                        "\u{00a0}"
+                    };
+                parts.push(Part::new(PartType::Literal, separator));
+                parts.push(Part::new(PartType::Currency, label));
+                return parts;
+            }
+
+            let insert_at = usize::from(matches!(
+                parts.first().map(|part| part.kind),
+                Some(PartType::MinusSign | PartType::PlusSign)
+            ));
+            let mut prefix = vec![Part::new(PartType::Currency, label)];
+            if opts.currency_display == CurrencyDisplay::Code {
+                prefix.push(Part::new(PartType::Literal, "\u{00a0}"));
+            }
+            parts.splice(insert_at..insert_at, prefix);
+
+            // In the English frozen profile, accounting replaces a displayed
+            // minus sign with parentheses for prefix currency patterns.
+            if opts.currency_sign == CurrencySign::Accounting
+                && language == "en"
+                && matches!(
+                    parts.first().map(|part| part.kind),
+                    Some(PartType::MinusSign)
+                )
+            {
+                parts[0] = Part::new(PartType::Literal, "(");
+                parts.push(Part::new(PartType::Literal, ")"));
+            }
+            parts
+        }
+        Style::Unit => {
+            let unit = opts.unit.as_deref().unwrap_or("meter");
+            let label = unit_label(unit, opts.unit_display, rendered_value_is_one(opts, &parts));
+            let separator = unit_separator(opts, unit);
+            if !separator.is_empty() {
+                parts.push(Part::new(PartType::Literal, separator));
+            }
+            parts.push(Part::new(PartType::Unit, label));
+            parts
+        }
+        Style::Decimal | Style::Percent => parts,
+    }
+}
+
+/// Whether the rendered value is exactly the integer one. Currency-name and
+/// long-unit plural selection follows the rounded display value and its
+/// visible fraction count: `1.2` rounded to `1` is singular, an explicitly
+/// rendered `1.00` is plural, and `1E0` remains singular.
+fn rendered_value_is_one(opts: &NfResolved, parts: &[Part]) -> bool {
+    if opts.notation == Notation::Compact
+        || parts.iter().any(|part| part.kind == PartType::Fraction)
+    {
+        return false;
+    }
+    let mapped_integer = parts
+        .iter()
+        .filter(|part| part.kind == PartType::Integer)
+        .map(|part| part.value.as_str())
+        .collect::<String>();
+    let Some(integer) = unmap_digits(&mapped_integer, &opts.numbering_system) else {
+        return false;
+    };
+    let integer = integer.trim_start_matches('0');
+    if integer.is_empty()
+        || !integer.starts_with('1')
+        || !integer[1..].bytes().all(|digit| digit == b'0')
+    {
+        return false;
+    }
+
+    let mapped_exponent = parts
+        .iter()
+        .filter(|part| part.kind == PartType::ExponentInteger)
+        .map(|part| part.value.as_str())
+        .collect::<String>();
+    let exponent = if mapped_exponent.is_empty() {
+        0
+    } else {
+        let Some(ascii) = unmap_digits(&mapped_exponent, &opts.numbering_system) else {
+            return false;
+        };
+        let Ok(mut exponent) = ascii.parse::<i32>() else {
+            return false;
+        };
+        if parts
+            .iter()
+            .any(|part| part.kind == PartType::ExponentMinusSign)
+        {
+            exponent = -exponent;
+        }
+        exponent
+    };
+    exponent == -(integer.len() as i32 - 1)
+}
+
+/// Convert digits from a supported numbering system back to ASCII for the
+/// small amount of exact-value reasoning required by plural selection.
+fn unmap_digits(value: &str, nu: &str) -> Option<String> {
+    let map = numbering_digits(nu).unwrap_or(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+    let mut ascii = String::with_capacity(value.len());
+    for ch in value.chars() {
+        let digit = map
+            .iter()
+            .position(|mapped| mapped.chars().eq(std::iter::once(ch)))?;
+        ascii.push(char::from(b'0' + digit as u8));
+    }
+    Some(ascii)
+}
+
+fn currency_label(opts: &NfResolved, code: &str, singular: bool) -> String {
+    match opts.currency_display {
+        CurrencyDisplay::Code => code.to_string(),
+        CurrencyDisplay::Name => currency_name(code, singular),
+        CurrencyDisplay::Symbol | CurrencyDisplay::NarrowSymbol => {
+            let narrow = opts.currency_display == CurrencyDisplay::NarrowSymbol;
+            let language = locale_language(&opts.locale);
+            let region = locale_region(&opts.locale);
+            match code {
+                "USD" if language == "fr" && !narrow => "$US".to_string(),
+                "USD" if language == "en" && region.as_deref() == Some("GB") && !narrow => {
+                    "US$".to_string()
+                }
+                "USD" => "$".to_string(),
+                "EUR" => "€".to_string(),
+                "GBP" => "£".to_string(),
+                "JPY" => "¥".to_string(),
+                "CNY" if narrow => "¥".to_string(),
+                "CNY" => "CN¥".to_string(),
+                "KRW" => "₩".to_string(),
+                "INR" => "₹".to_string(),
+                "CAD" if narrow => "$".to_string(),
+                "CAD" => "CA$".to_string(),
+                "AUD" if narrow => "$".to_string(),
+                "AUD" => "A$".to_string(),
+                "CHF" => "CHF".to_string(),
+                _ => code.to_string(),
+            }
+        }
+    }
+}
+
+fn currency_name(code: &str, singular: bool) -> String {
+    match (code, singular) {
+        ("USD", true) => "US dollar".to_string(),
+        ("USD", false) => "US dollars".to_string(),
+        ("EUR", true) => "euro".to_string(),
+        ("EUR", false) => "euros".to_string(),
+        ("GBP", true) => "British pound".to_string(),
+        ("GBP", false) => "British pounds".to_string(),
+        ("JPY", _) => "Japanese yen".to_string(),
+        ("CNY", _) => "Chinese yuan".to_string(),
+        ("KRW", _) => "South Korean won".to_string(),
+        ("INR", true) => "Indian rupee".to_string(),
+        ("INR", false) => "Indian rupees".to_string(),
+        ("CAD", true) => "Canadian dollar".to_string(),
+        ("CAD", false) => "Canadian dollars".to_string(),
+        ("AUD", true) => "Australian dollar".to_string(),
+        ("AUD", false) => "Australian dollars".to_string(),
+        ("CHF", true) => "Swiss franc".to_string(),
+        ("CHF", false) => "Swiss francs".to_string(),
+        _ => code.to_string(),
+    }
+}
+
+fn unit_separator(opts: &NfResolved, unit: &str) -> &'static str {
+    if opts.unit_display == UnitDisplay::Narrow {
+        ""
+    } else if locale_language(&opts.locale) == "fr" && opts.unit_display == UnitDisplay::Short {
+        "\u{202f}"
+    } else if opts.unit_display == UnitDisplay::Short && matches!(unit, "percent" | "celsius") {
+        ""
+    } else {
+        " "
+    }
+}
+
+fn unit_label(unit: &str, display: UnitDisplay, singular: bool) -> String {
+    if let Some((numerator, denominator)) = unit.split_once("-per-") {
+        return match display {
+            UnitDisplay::Long => format!(
+                "{} per {}",
+                long_unit_name(numerator, singular),
+                long_unit_name(denominator, true),
+            ),
+            UnitDisplay::Short => format!(
+                "{}/{}",
+                short_unit_name(numerator, singular),
+                denominator_unit_name(denominator),
+            ),
+            UnitDisplay::Narrow => format!(
+                "{}/{}",
+                narrow_unit_name(numerator),
+                narrow_unit_name(denominator),
+            ),
+        };
+    }
+    match display {
+        UnitDisplay::Long => long_unit_name(unit, singular),
+        UnitDisplay::Short => short_unit_name(unit, singular).to_string(),
+        UnitDisplay::Narrow => narrow_unit_name(unit).to_string(),
+    }
+}
+
+fn denominator_unit_name(unit: &str) -> &str {
+    match unit {
+        "day" => "d",
+        "hour" => "h",
+        "second" => "s",
+        _ => short_unit_name(unit, true),
+    }
+}
+
+fn short_unit_name(unit: &str, singular: bool) -> &str {
+    if !singular {
+        match unit {
+            "day" => return "days",
+            "week" => return "wks",
+            "month" => return "mths",
+            "year" => return "yrs",
+            _ => {}
+        }
+    }
+    match unit {
+        "acre" => "ac",
+        "bit" => "bit",
+        "byte" => "byte",
+        "celsius" => "°C",
+        "centimeter" => "cm",
+        "day" => "day",
+        "degree" => "deg",
+        "fahrenheit" => "°F",
+        "fluid-ounce" => "fl oz",
+        "foot" => "ft",
+        "gallon" => "gal",
+        "gigabit" => "Gb",
+        "gigabyte" => "GB",
+        "gram" => "g",
+        "hectare" => "ha",
+        "hour" => "hr",
+        "inch" => "in",
+        "kilobit" => "kb",
+        "kilobyte" => "kB",
+        "kilogram" => "kg",
+        "kilometer" => "km",
+        "liter" => "L",
+        "megabit" => "Mb",
+        "megabyte" => "MB",
+        "meter" => "m",
+        "microsecond" => "μs",
+        "mile" => "mi",
+        "mile-scandinavian" => "smi",
+        "milliliter" => "mL",
+        "millimeter" => "mm",
+        "millisecond" => "ms",
+        "minute" => "min",
+        "month" => "mo",
+        "nanosecond" => "ns",
+        "ounce" => "oz",
+        "percent" => "%",
+        "petabyte" => "PB",
+        "pound" => "lb",
+        "second" => "sec",
+        "stone" => "st",
+        "terabit" => "Tb",
+        "terabyte" => "TB",
+        "week" => "wk",
+        "yard" => "yd",
+        "year" => "yr",
+        _ => unit,
+    }
+}
+
+fn narrow_unit_name(unit: &str) -> &str {
+    match unit {
+        "byte" => "B",
+        "day" => "d",
+        "degree" => "°",
+        "foot" => "′",
+        "hour" => "h",
+        "inch" => "″",
+        "minute" | "month" => "m",
+        "second" => "s",
+        "week" => "w",
+        "year" => "y",
+        _ => short_unit_name(unit, true),
+    }
+}
+
+fn long_unit_name(unit: &str, singular: bool) -> String {
+    match (unit, singular) {
+        ("celsius", true) => "degree Celsius".to_string(),
+        ("celsius", false) => "degrees Celsius".to_string(),
+        ("fahrenheit", true) => "degree Fahrenheit".to_string(),
+        ("fahrenheit", false) => "degrees Fahrenheit".to_string(),
+        ("fluid-ounce", true) => "fluid ounce".to_string(),
+        ("fluid-ounce", false) => "fluid ounces".to_string(),
+        ("foot", false) => "feet".to_string(),
+        ("inch", false) => "inches".to_string(),
+        ("mile-scandinavian", true) => "mile-scandinavian".to_string(),
+        ("mile-scandinavian", false) => "miles-scandinavian".to_string(),
+        ("percent", _) => "percent".to_string(),
+        (_, true) => unit.to_string(),
+        (_, false) => format!("{unit}s"),
+    }
+}
+
+/// Format a finite-or-not number to its display string.
+pub fn format_to_string(opts: &NfResolved, x: f64) -> String {
+    partition_number(opts, x)
+        .into_iter()
+        .map(|p| p.value)
+        .collect()
+}
+
+/// Format an exact BigInt magnitude without narrowing through `f64`.
+pub fn format_bigint_to_string(opts: &NfResolved, negative: bool, digits: &str) -> String {
+    partition_bigint(opts, negative, digits)
+        .into_iter()
+        .map(|part| part.value)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decimal(locale: &str) -> NfResolved {
+        NfResolved {
+            locale: locale.to_string(),
+            numbering_system: "latn".to_string(),
+            style: Style::Decimal,
+            notation: Notation::Standard,
+            compact_display: CompactDisplay::Short,
+            sign_display: SignDisplay::Auto,
+            grouping: Grouping::Auto,
+            currency: None,
+            currency_display: CurrencyDisplay::Symbol,
+            currency_sign: CurrencySign::Standard,
+            unit: None,
+            unit_display: UnitDisplay::Short,
+            min_integer_digits: 1,
+            min_fraction_digits: 0,
+            max_fraction_digits: 3,
+            min_significant_digits: None,
+            max_significant_digits: None,
+            rounding_type: RoundingType::FractionDigits,
+            rounding_increment: 1,
+            rounding_mode: RoundingMode::HalfExpand,
+            trailing_zero_display: TrailingZeroDisplay::Auto,
+        }
+    }
+
+    #[test]
+    fn decimal_grouping_en_us() {
+        let f = decimal("en-US");
+        assert_eq!(format_to_string(&f, 12345.678), "12,345.678");
+        assert_eq!(format_to_string(&f, 1000.0), "1,000");
+        assert_eq!(format_to_string(&f, 100.0), "100");
+        assert_eq!(format_to_string(&f, -1.0), "-1");
+        assert_eq!(format_to_string(&f, 0.0), "0");
+    }
+
+    #[test]
+    fn decimal_grouping_de_de() {
+        let f = decimal("de-DE");
+        assert_eq!(format_to_string(&f, 12345.678), "12.345,678");
+        assert_eq!(format_to_string(&f, 1000.0), "1.000");
+    }
+
+    #[test]
+    fn decimal_grouping_en_in() {
+        let f = decimal("en-IN");
+        assert_eq!(format_to_string(&f, 100000.0), "1,00,000");
+        assert_eq!(format_to_string(&f, 10000.0), "10,000");
+        assert_eq!(format_to_string(&f, 1000.0), "1,000");
+    }
+
+    #[test]
+    fn bigint_formatting_preserves_all_digits() {
+        let mut f = decimal("en-IN");
+        assert_eq!(
+            format_bigint_to_string(&f, false, "123456789012345678901234567890"),
+            "1,23,45,67,89,01,23,45,67,89,01,23,45,67,890",
+        );
+        assert_eq!(
+            format_bigint_to_string(&f, true, "123456789012345678901234567890"),
+            "-1,23,45,67,89,01,23,45,67,89,01,23,45,67,890",
+        );
+        f.numbering_system = "thai".to_string();
+        assert_eq!(
+            format_bigint_to_string(&f, false, "12345678901234567890"),
+            "๑,๒๓,๔๕,๖๗,๘๙,๐๑,๒๓,๔๕,๖๗,๘๙๐",
+        );
+    }
+
+    #[test]
+    fn negative_zero_and_signdisplay() {
+        let mut f = decimal("en-US");
+        f.sign_display = SignDisplay::Always;
+        assert_eq!(format_to_string(&f, 987.0), "+987");
+        assert_eq!(format_to_string(&f, -987.0), "-987");
+        assert_eq!(format_to_string(&f, 0.0), "+0");
+        assert_eq!(format_to_string(&f, -0.0), "-0");
+        f.sign_display = SignDisplay::ExceptZero;
+        assert_eq!(format_to_string(&f, 0.0), "0");
+        // A value that rounds to zero is treated as zero: no sign under
+        // exceptZero (even though -0.0001 is mathematically negative).
+        assert_eq!(format_to_string(&f, -0.0001), "0");
+        assert_eq!(format_to_string(&f, 0.0001), "0");
+        // A non-zero-rounding value still gets its sign.
+        assert_eq!(format_to_string(&f, -0.5), "-0.5");
+        assert_eq!(format_to_string(&f, 0.5), "+0.5");
+    }
+
+    #[test]
+    fn percent() {
+        let mut f = decimal("en-US");
+        f.style = Style::Percent;
+        assert_eq!(format_to_string(&f, 0.20), "20%");
+        assert_eq!(format_to_string(&f, 0.011), "1.1%");
+    }
+
+    #[test]
+    fn currency_and_unit_patterns_are_typed_and_shared_by_bigint() {
+        let mut currency = decimal("en-US");
+        currency.style = Style::Currency;
+        currency.currency = Some("USD".to_string());
+        currency.min_fraction_digits = 2;
+        currency.max_fraction_digits = 2;
+        assert_eq!(format_to_string(&currency, 1.0), "$1.00");
+        assert_eq!(format_bigint_to_string(&currency, false, "1"), "$1.00");
+        assert_eq!(
+            partition_number(&currency, -1.0)
+                .into_iter()
+                .map(|part| (part.kind, part.value))
+                .collect::<Vec<_>>(),
+            vec![
+                (PartType::MinusSign, "-".to_string()),
+                (PartType::Currency, "$".to_string()),
+                (PartType::Integer, "1".to_string()),
+                (PartType::Decimal, ".".to_string()),
+                (PartType::Fraction, "00".to_string()),
+            ],
+        );
+        currency.currency_sign = CurrencySign::Accounting;
+        assert_eq!(format_to_string(&currency, -1.0), "($1.00)");
+        currency.currency_sign = CurrencySign::Standard;
+        currency.currency_display = CurrencyDisplay::Name;
+        assert_eq!(format_to_string(&currency, 1.0), "1.00 US dollars");
+
+        let mut unit = decimal("en-US");
+        unit.style = Style::Unit;
+        unit.unit = Some("meter".to_string());
+        assert_eq!(format_to_string(&unit, 1.0), "1 m");
+        assert_eq!(format_bigint_to_string(&unit, false, "2"), "2 m");
+        unit.unit_display = UnitDisplay::Long;
+        assert_eq!(format_to_string(&unit, 1.0), "1 meter");
+        assert_eq!(format_to_string(&unit, 2.0), "2 meters");
+        unit.notation = Notation::Scientific;
+        assert_eq!(format_to_string(&unit, 1.0), "1E0 meter");
+        unit.notation = Notation::Engineering;
+        assert_eq!(format_to_string(&unit, 1.0), "1E0 meter");
+        unit.notation = Notation::Standard;
+        unit.min_fraction_digits = 2;
+        assert_eq!(format_to_string(&unit, 1.0), "1.00 meters");
+        unit.min_fraction_digits = 0;
+        unit.unit = Some("percent".to_string());
+        assert_eq!(format_to_string(&unit, 12.0), "12 percent");
+        unit.unit = Some("celsius".to_string());
+        assert_eq!(format_to_string(&unit, 12.0), "12 degrees Celsius");
+    }
+
+    #[test]
+    fn significant_digits() {
+        let mut f = decimal("en-US");
+        f.grouping = Grouping::Never;
+        f.rounding_type = RoundingType::SignificantDigits;
+        f.min_significant_digits = Some(3);
+        f.max_significant_digits = Some(5);
+        assert_eq!(format_to_string(&f, 0.0), "0.00");
+        assert_eq!(format_to_string(&f, 123.0), "123");
+        assert_eq!(format_to_string(&f, 123.45), "123.45");
+        assert_eq!(format_to_string(&f, 123.44499), "123.44");
+        assert_eq!(format_to_string(&f, 123.44501), "123.45");
+        assert_eq!(format_to_string(&f, 1.2), "1.20");
+        assert_eq!(format_to_string(&f, 123445.01), "123450");
+        assert_eq!(
+            format_to_string(&f, 12344501000000000000000000000000000.0),
+            "12345000000000000000000000000000000"
+        );
+    }
+
+    #[test]
+    fn rounding_modes() {
+        let mut f = decimal("en-US");
+        f.max_fraction_digits = 0;
+        f.min_fraction_digits = 0;
+        for (mode, up, down) in [
+            (RoundingMode::Ceil, "3", "-2"),
+            (RoundingMode::Floor, "2", "-3"),
+            (RoundingMode::Expand, "3", "-3"),
+            (RoundingMode::Trunc, "2", "-2"),
+        ] {
+            f.rounding_mode = mode;
+            assert_eq!(format_to_string(&f, 2.5), up, "{mode:?} +");
+            assert_eq!(format_to_string(&f, -2.5), down, "{mode:?} -");
+        }
+        f.rounding_mode = RoundingMode::HalfEven;
+        assert_eq!(format_to_string(&f, 2.5), "2");
+        assert_eq!(format_to_string(&f, 3.5), "4");
+    }
+
+    #[test]
+    fn scientific_and_engineering() {
+        let mut sci = decimal("en-US");
+        sci.notation = Notation::Scientific;
+        assert_eq!(format_to_string(&sci, 0.000345), "3.45E-4");
+        assert_eq!(format_to_string(&sci, 3.45), "3.45E0");
+        assert_eq!(format_to_string(&sci, 34.5), "3.45E1");
+        assert_eq!(format_to_string(&sci, 543.0), "5.43E2");
+        assert_eq!(format_to_string(&sci, 543211.1), "5.432E5");
+        let mut eng = decimal("en-US");
+        eng.notation = Notation::Engineering;
+        assert_eq!(format_to_string(&eng, 0.000345), "345E-6");
+        assert_eq!(format_to_string(&eng, 34.5), "34.5E0");
+        assert_eq!(format_to_string(&eng, 543.0), "543E0");
+        assert_eq!(format_to_string(&eng, 5430.0), "5.43E3");
+        assert_eq!(format_to_string(&eng, 543211.1), "543.211E3");
+    }
+
+    #[test]
+    fn rounding_increment() {
+        let mut f = decimal("en-US");
+        f.max_fraction_digits = 2;
+        f.min_fraction_digits = 2;
+        f.rounding_increment = 5;
+        // Round to a multiple of 0.05.
+        assert_eq!(format_to_string(&f, 1.23), "1.25");
+        assert_eq!(format_to_string(&f, 1.22), "1.20");
+    }
+}

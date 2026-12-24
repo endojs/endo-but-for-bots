@@ -11,12 +11,12 @@
 import { Buffer } from 'buffer';
 import test from '@endo/ses-ava/test.js';
 import cbor from 'cbor';
+import { frozenBytes } from '@endo/immutable-arraybuffer';
 import { makeCborWriter } from '../../src/cbor/encode.js';
 import {
   bytesToHexString,
   cborToDiagnostic,
 } from '../../src/cbor/diagnostic.js';
-import { uint8ArrayToImmutableArrayBuffer } from '../../src/buffer-utils.js';
 
 /**
  * Encode using our writer, then decode with the `cbor` npm package.
@@ -205,10 +205,10 @@ test('0', bignumMacro, 0n, "2(h'')");
 test('1', bignumMacro, 1n, "2(h'01')");
 test('255', bignumMacro, 255n, "2(h'ff')");
 test('256', bignumMacro, 256n, "2(h'0100')");
-test('large', bignumMacro, 0x123456789abcdef0n, "2(h'123456789abcdef0')");
+test('large', bignumMacro, 0x1234_5678_9abc_def0n, "2(h'123456789abcdef0')");
 test('-1', bignumMacro, -1n, "3(h'')");
 test('-256', bignumMacro, -256n);
-test('large negative', bignumMacro, -0x123456789abcdef0n);
+test('large negative', bignumMacro, -0x1234_5678_9abc_def0n);
 
 // ===== Float64 =====
 
@@ -238,7 +238,7 @@ test('interop: emoji string (supplementary characters)', async t => {
 
 test('interop: empty byte string', async t => {
   const { value, diagnostic } = await encodeAndValidate(w =>
-    w.writeBytestring(new ArrayBuffer(0)),
+    w.writeBytestring(new Uint8Array(0)),
   );
   t.true(value instanceof Uint8Array || value instanceof Buffer);
   t.is(value.length, 0);
@@ -248,7 +248,7 @@ test('interop: empty byte string', async t => {
 test('interop: byte string', async t => {
   const bytes = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
   const { value, diagnostic } = await encodeAndValidate(w =>
-    w.writeBytestring(uint8ArrayToImmutableArrayBuffer(bytes)),
+    w.writeBytestring(frozenBytes(bytes)),
   );
   t.is(value.length, 4);
   t.deepEqual(Array.from(value), [0xde, 0xad, 0xbe, 0xef]);
@@ -434,7 +434,7 @@ test('interop: tagged value', async t => {
   const value = await cbor.decodeFirst(bytes);
 
   // cbor library returns a Tagged object
-  t.is(value.tag, 55799);
+  t.is(value.tag, 55_799);
   t.true(Array.isArray(value.value));
   t.is(value.value[0], 'decimal');
   t.is(value.value[1], '3.14');
@@ -464,9 +464,7 @@ test('interop: complex nested structure', async t => {
   writer.writeArrayHeader(3);
   writer.writeBoolean(true);
   writer.writeFloat64(1.5);
-  writer.writeBytestring(
-    uint8ArrayToImmutableArrayBuffer(new Uint8Array([1, 2, 3])),
-  );
+  writer.writeBytestring(frozenBytes(new Uint8Array([1, 2, 3])));
 
   const bytes = writer.getBytes();
   const value = await cbor.decodeFirst(bytes);

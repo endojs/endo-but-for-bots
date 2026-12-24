@@ -1,11 +1,16 @@
-/* global process */
 import os from 'os';
-import { E } from '@endo/far';
+import { E } from '@endo/eventual-send';
 import { withEndoAgent } from '../context.js';
+import { parsePetNamePath } from '../pet-name.js';
 
-export const invite = async ({ guestName, agentNames }) =>
+export const invite = async ({ correspondentName, agentNames }) =>
   withEndoAgent(agentNames, { os, process }, async ({ agent }) => {
-    const invitation = await E(agent).invite(guestName);
+    // A slash-delimited correspondent name nests the invitation (and the
+    // accepted correspondent) inside a directory; the parent must already
+    // exist.
+    const invitation = await E(agent).invite(
+      parsePetNamePath(correspondentName),
+    );
     const locator = await E(invitation).locate();
     console.log(locator);
   });

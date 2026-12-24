@@ -4,7 +4,9 @@
 import { makeExo } from '@endo/exo';
 import { M } from '@endo/patterns';
 import { E } from '@endo/eventual-send';
-import { makeRefIterator } from '@endo/daemon/ref-reader.js';
+import { iterateReader } from '@endo/exo-stream/iterate-reader.js';
+
+import { provideAuthSecret, hasAuthSecret } from './src/credentials.js';
 
 const ProviderFactoryInterface = M.interface('LLMProviderFactory', {
   help: M.call().optional(M.string()).returns(M.string()),
@@ -13,9 +15,16 @@ const ProviderFactoryInterface = M.interface('LLMProviderFactory', {
 /**
  * Caplet that presents a form for creating LLM provider configs.
  *
- * On each form submission, stores `{ host, model, authToken }` as a
- * named value in the HOST agent's petstore so it's accessible to
- * everything.
+ * On each form submission, stores `{ host, model, authSecretName }` as a named
+ * value in the HOST agent's petstore so it's accessible to everything, and puts
+ * the submitted token in the daemon's secret manager under `secrets/<name>-auth`
+ * so the config value every reader holds never carries the credential.
+ *
+ * The submission itself is a daemon form value, and the daemon has no notion
+ * of a secret form field yet, so that record still holds the token as it was
+ * typed; it is reachable only by whoever can read this caplet's mailbox, and
+ * it cannot be rotated or revoked in place. Rotation and revocation act on the
+ * `SecretBlob`, which is what every provider reads.
  *
  * @param {import('@endo/eventual-send').FarRef<object>} guestPowers
  * @param {Promise<object> | object | undefined} _context
@@ -46,6 +55,13 @@ export const make = (guestPowers, _context) => {
             'Examples: qwen3, claude-sonnet-4-6-20250514, gemini-2.5-flash',
         },
         {
+          name: 'authSecretName',
+          label: 'Existing Secrets name (without secrets/ prefix)',
+          default: '',
+          example:
+            'openrouter-auth — leave the API token blank when using this',
+        },
+        {
           name: 'authToken',
           label: 'API auth token',
           default: '',
@@ -69,7 +85,7 @@ export const make = (guestPowers, _context) => {
       }
     }
 
-    const messageIterator = makeRefIterator(E(powers).followMessages());
+    const messageIterator = iterateReader(E(powers).followMessages());
     while (true) {
       const { value: message, done } = await messageIterator.next();
       if (done) break;
@@ -81,21 +97,67 @@ export const make = (guestPowers, _context) => {
       } else if (msg.type === 'value' && msg.replyTo === formMessageId) {
         try {
           const config =
-            /** @type {{ name: string, host: string, model: string, authToken: string }} */ (
+            /** @type {{ name: string, host: string, model: string, authToken: string, authSecretName?: string }} */ (
               await E(powers).lookupById(msg.valueId)
             );
 
           const { name, host, model, authToken } = config;
+          const openRouter = /^https:\/\/openrouter\.ai(?:\/|$)/.test(host);
+          if (openRouter && (!model || !model.includes('/'))) {
+            throw Error(
+              'OpenRouter requires an organization-qualified model ID',
+            );
+          }
+
+          // The token goes to the daemon's secret manager, not into the config
+          // value: a value in the pet store is plaintext, cannot be rotated or
+          // revoked, and every reader of the config would hold the credential.
+          // The config keeps only the *name* the blob was bound to; whoever
+          // provisions an agent resolves that name to a capability and
+          // delegates the capability.
+          /** @type {string | undefined} */
+          let authSecretName;
+          if (config.authSecretName) {
+            if (authToken)
+              throw Error(
+                'Choose an existing secret OR supply a token, not both',
+              );
+            if (
+              !(await hasAuthSecret({ hostAgent, name: config.authSecretName }))
+            ) {
+              throw Error('The selected auth secret does not exist');
+            }
+            authSecretName = config.authSecretName;
+          }
+          if (openRouter && !authSecretName && !authToken) {
+            throw Error('OpenRouter requires an API key in Secrets');
+          }
+          if (authToken) {
+            ({ secretName: authSecretName } = await provideAuthSecret({
+              hostAgent,
+              name: `${name}-auth`,
+              description: `LLM auth token for provider "${name}"`,
+              token: authToken,
+            }));
+          }
 
           await E(hostAgent).storeValue(
-            harden({ host, model, authToken }),
+            harden({
+              host,
+              model,
+              ...(authSecretName ? { authSecretName } : {}),
+            }),
             name,
           );
 
           console.log(`[llm-provider-factory] Provider "${name}" stored.`);
           await E(powers).reply(
             msg.number,
-            [`Provider "${name}" created successfully.`],
+            [
+              authSecretName
+                ? `Provider "${name}" created successfully; its token is held as secrets/${authSecretName}.`
+                : `Provider "${name}" created successfully.`,
+            ],
             [],
             [],
           );

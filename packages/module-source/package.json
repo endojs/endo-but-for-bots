@@ -1,6 +1,6 @@
 {
   "name": "@endo/module-source",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Ponyfill for the SES ModuleSource and module-to-program transformer",
   "keywords": [
     "ses",
@@ -8,7 +8,7 @@
     "modules",
     "ESM"
   ],
-  "author": "Agoric",
+  "author": "Endo contributors",
   "license": "Apache-2.0",
   "homepage": "https://github.com/endojs/endo/tree/master/packages/module-source#readme",
   "repository": {
@@ -24,15 +24,21 @@
   "exports": {
     ".": {
       "xs": "./src-xs/index.js",
+      "types": "./index.d.ts",
       "default": "./index.js"
     },
-    "./shim.js": "./shim.js",
+    "./shim.js": {
+      "types": "./src/shim.types.d.ts",
+      "default": "./shim.js"
+    },
+    "./analyzer.js": {
+      "types": "./analyzer.d.ts",
+      "default": "./analyzer.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
     "build": "exit 0",
-    "prepack": "git clean -fX -e node_modules/ && tsc --build tsconfig.build.json",
-    "postpack": "git clean -fX -e node_modules/",
     "cover": "c8 ava --config test/_ava-ses.config.js",
     "lint": "yarn lint:types && yarn lint:eslint",
     "lint:types": "tsc",
@@ -44,15 +50,18 @@
   },
   "dependencies": {
     "@babel/generator": "^7.28.3",
-    "@babel/parser": "~7.29.3",
+    "@babel/parser": "~7.29.9",
     "@babel/traverse": "~7.29.0",
     "@babel/types": "~7.29.0",
     "ses": "workspace:^"
   },
   "devDependencies": {
+    "@endo/cjs-module-analyzer": "workspace:^",
     "@endo/ses-ava": "workspace:^",
+    "@types/babel__generator": "~7.27.0",
+    "@types/babel__traverse": "~7.28.0",
+    "@types/node": "catalog:dev",
     "ava": "catalog:dev",
-    "babel-eslint": "^10.1.0",
     "benchmark": "^2.1.4",
     "c8": "catalog:dev",
     "eslint": "catalog:dev",
@@ -67,28 +76,11 @@
     "dist",
     "lib",
     "src",
+    "src-xs",
     "tools"
   ],
   "publishConfig": {
     "access": "public"
-  },
-  "eslintConfig": {
-    "extends": [
-      "plugin:@endo/internal"
-    ],
-    "rules": {
-      "import/no-unresolved": [
-        "error",
-        {
-          "ignore": [
-            "^@endo/module-source(?:/.*)?$"
-          ]
-        }
-      ]
-    },
-    "ignorePatterns": [
-      "test/fixtures/"
-    ]
   },
   "sesAvaConfigs": {
     "lockdown": "../../ava-endo-lockdown.config.mjs",

@@ -1,0 +1,194 @@
+diff --git a/rust/endo/ironhorse-store-sqlite/src/lib.rs b/rust/endo/ironhorse-store-sqlite/src/lib.rs
+index 3353634090395c42f49167f16fc69329ceab7b42..5180e8ba9a37b0a9fb36b61ae67e54a58135f38c 100644
+--- a/rust/endo/ironhorse-store-sqlite/src/lib.rs
++++ b/rust/endo/ironhorse-store-sqlite/src/lib.rs
+@@ -603,6 +603,85 @@ impl SqliteHeapStore {
+         tx.commit().map_err(sql_err)
+     }
+
++    /// Fold the seed WAL and prepare the first closing checkpoint to write
++    /// directly to the private main file under a rollback journal.
++    pub fn begin_first_publication(&mut self) -> Result<(), StoreError> {
++        self.change_publication_journal("wal", "PRAGMA main.journal_mode=DELETE", "delete")
++    }
++
++    /// Restore the persistent WAL format after the first checkpoint commits.
++    pub fn finish_first_publication(&mut self) -> Result<(), StoreError> {
++        self.change_publication_journal("delete", "PRAGMA main.journal_mode=WAL", "wal")
++    }
++
++    fn change_publication_journal(
++        &mut self,
++        from: &str,
++        pragma: &str,
++        to: &str,
++    ) -> Result<(), StoreError> {
++        self.check_publication_connection()?;
++        let before: String = self
++            .conn
++            .query_row("PRAGMA main.journal_mode", [], |row| row.get(0))
++            .map_err(sql_err)?;
++        if before != from {
++            return Err(StoreError::Io(format!(
++                "sqlite: first publication expected journal mode {from}, got {before}"
++            )));
++        }
++        let after: String = {
++            let mut stmt = self.conn.prepare(pragma).map_err(sql_err)?;
++            let mut rows = stmt.query([]).map_err(sql_err)?;
++            let reported = rows
++                .next()
++                .map_err(sql_err)?
++                .ok_or_else(|| StoreError::Io("sqlite: missing journal mode result".into()))?
++                .get(0)
++                .map_err(sql_err)?;
++            // Step to completion so commit or sync errors after the result row
++            // prevent acknowledgement too.
++            if rows.next().map_err(sql_err)?.is_some() {
++                return Err(StoreError::Io("sqlite: extra journal mode result".into()));
++            }
++            reported
++        };
++        if after != to {
++            return Err(StoreError::Io(format!(
++                "sqlite: first publication journal transition to {to} refused (got {after})"
++            )));
++        }
++        self.check_publication_connection()
++    }
++
++    fn check_publication_connection(&self) -> Result<(), StoreError> {
++        if !self.conn.is_autocommit() {
++            return Err(StoreError::Io(
++                "sqlite: first publication requires autocommit".into(),
++            ));
++        }
++        // Use the same connection and the exclusive writer acquired at open.
++        let locking: String = self
++            .conn
++            .query_row("PRAGMA main.locking_mode", [], |row| row.get(0))
++            .map_err(sql_err)?;
++        if locking != "exclusive" {
++            return Err(StoreError::Io(format!(
++                "sqlite: first publication requires exclusive locking (got {locking})"
++            )));
++        }
++        let sync: i64 = self
++            .conn
++            .query_row("PRAGMA main.synchronous", [], |row| row.get(0))
++            .map_err(sql_err)?;
++        if sync != 2 {
++            return Err(StoreError::Io(format!(
++                "sqlite: first publication requires FULL synchronization (got {sync})"
++            )));
++        }
++        Ok(())
++    }
++
+     /// The full last-connection close of the shutdown-checkpoint
+     /// contract. A successful fold checkpoints the WAL into the main file
+     /// and removes the WAL, leaving a self-contained file safe to copy or
+diff --git a/rust/thixotrope-ironhorse-worker/src/main.rs b/rust/thixotrope-ironhorse-worker/src/main.rs
+index b8d510709fa2220632854e0d5ef1eb001bd788c0..13a3ddd9a492ff487b6d2abc0ce461c6ddd47f12 100644
+--- a/rust/thixotrope-ironhorse-worker/src/main.rs
++++ b/rust/thixotrope-ironhorse-worker/src/main.rs
+@@ -550,6 +550,23 @@ fn reserve_token(current: CommitToken) -> Result<CommitToken, String> {
+     mint_token(&mut RandomTokens, current).map_err(|e| format!("reserve checkpoint token: {e:?}"))
+ }
+
++struct ClosingCheckpoint {
++    response: Value,
++    first_publication: bool,
++}
++
++fn verify_first_publication_sidecars(path: &str) -> Result<(), String> {
++    for suffix in ["-wal", "-journal"] {
++        let sidecar = format!("{path}{suffix}");
++        match std::fs::symlink_metadata(&sidecar) {
++            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
++            Err(e) => return Err(format!("stat heap sidecar {sidecar}: {e}")),
++            Ok(_) => return Err(format!("closing the heap left a {suffix} sidecar")),
++        }
++    }
++    Ok(())
++}
++
+ fn run() -> Result<(), String> {
+     let mut args = std::env::args().skip(1);
+     let path = args.next().ok_or(
+@@ -598,16 +615,18 @@ fn run() -> Result<(), String> {
+         &limits,
+         next_token,
+     )?;
+-    if let Some(response) = final_reply {
++    if let Some(checkpoint) = final_reply {
+         // SQLite's connection close can leave a WAL after a failed fold.
+         // Do not acknowledge an image the supervisor cannot rename alone.
+-        if Path::new(&format!("{path}-wal"))
++        if checkpoint.first_publication {
++            verify_first_publication_sidecars(&path)?;
++        } else if Path::new(&format!("{path}-wal"))
+             .try_exists()
+             .map_err(|e| format!("stat heap WAL: {e}"))?
+         {
+             return Err("closing the heap left a WAL sidecar".into());
+         }
+-        reply(&mut stdout, response)?;
++        reply(&mut stdout, checkpoint.response)?;
+     }
+     Ok(())
+ }
+@@ -620,7 +639,7 @@ fn serve_heap(
+     signature: &Signature,
+     limits: &WorkerLimits,
+     mut next_token: CommitToken,
+-) -> Result<Option<Value>, String> {
++) -> Result<Option<ClosingCheckpoint>, String> {
+     reply(
+         &mut stdout,
+         json!({
+@@ -631,6 +650,7 @@ fn serve_heap(
+         }),
+     )?;
+     let mut final_reply = None;
++    let mut first_checkpoint = limits.heap_mode == Mode::Create;
+     let mut lines = input.lines();
+     loop {
+         let Some(line) = lines.next() else {
+@@ -689,8 +709,23 @@ fn serve_heap(
+                 action => unreachable!("unexpected checkpoint action: {action:?}"),
+             };
+
++            let first_publication = first_checkpoint && close;
++            first_checkpoint = false;
+             session.set_token_source(Box::new(ReservedToken(Some(next_token))));
+-            checkpoint(&mut session, signature, &mut store.borrow_mut())?;
++            {
++                let mut store = store.borrow_mut();
++                if first_publication {
++                    store
++                        .begin_first_publication()
++                        .map_err(|e| format!("begin first publication: {e:?}"))?;
++                }
++                checkpoint(&mut session, signature, &mut store)?;
++                if first_publication {
++                    store
++                        .finish_first_publication()
++                        .map_err(|e| format!("finish first publication: {e:?}"))?;
++                }
++            }
+             next_token = reserve_token(session.token())?;
+             let response = json!({
+                 "op":"result",
+@@ -698,7 +733,10 @@ fn serve_heap(
+                 "nextToken":next_token.to_hex()
+             });
+             if close {
+-                final_reply = Some(response);
++                final_reply = Some(ClosingCheckpoint {
++                    response,
++                    first_publication,
++                });
+                 break;
+             }
+             reply(&mut stdout, response)?;

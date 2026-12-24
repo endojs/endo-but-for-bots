@@ -1,0 +1,678 @@
+//! Opt-in standalone delivery over trusted, already-linked strict code.
+use super::host::{HostCallableId, HostFunctionData};
+use super::*;
+use std::{
+    rc::Rc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Instant,
+};
+
+const EMIT_SERVICE: &str = "ironhorse.native-delivery.emit.v1";
+const EMIT_NAME: &str = "emit";
+const MAX_FUEL: u64 = u64::MAX >> 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeliveryLimits {
+    pub fuel: u64,
+    pub max_output_records: usize,
+    pub max_output_bytes: usize,
+}
+
+/// Operational interruption is polled at delivery check points. The signal
+/// is a read-only atomic flag, so guest code cannot call a host closure.
+#[derive(Clone, Debug, Default)]
+pub struct DeliveryControl {
+    pub cancellation: Option<Arc<AtomicBool>>,
+    pub deadline: Option<Instant>,
+    pub max_dispatches: Option<u64>,
+}
+
+impl DeliveryControl {
+    fn interruption(&self) -> Option<DeliveryError> {
+        if self
+            .cancellation
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        {
+            Some(DeliveryError::Cancelled)
+        } else if self
+            .deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            Some(DeliveryError::TimedOut)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeliveryCompletion {
+    Return,
+    Throw,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeliveryReceipt {
+    pub raw: u64,
+    pub whole: u64,
+    pub remaining: u64,
+}
+
+/// A copied byte record returned to the caller upon delivery completion.
+///
+/// Records stage privately during execution and are discarded on failure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeliveryOutput {
+    pub tag: u32,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeliveryOutcome {
+    pub completion: DeliveryCompletion,
+    pub receipt: DeliveryReceipt,
+    pub outputs: Vec<DeliveryOutput>,
+    pub dispatched: u64,
+    pub gross_raw: u128,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeliveryQuota {
+    OutputRecords,
+    OutputBytes,
+    Heap,
+    HeapSlots,
+    Stack,
+    Reentry,
+    PropertyKeys,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum DeliveryError {
+    /// Admission refused before changing the VM or dispatching guest code.
+    UnchangedAdmission(Halt),
+    Admission(Halt),
+    Fuel {
+        attempted_raw: Option<u64>,
+        attempted_whole: Option<u64>,
+        last_settled_raw: u64,
+    },
+    Quota {
+        resource: DeliveryQuota,
+        limit: u64,
+        receipt: DeliveryReceipt,
+    },
+    Operational(Halt),
+    Cancelled,
+    TimedOut,
+    DispatchLimit {
+        dispatched: u64,
+    },
+}
+
+/// Incremental raw work for one copy and allocation of a validated view.
+pub fn delivery_copy_debit(length: u64) -> Option<u64> {
+    16_384_u64
+        .checked_mul(length)?
+        .checked_add(16)?
+        .checked_add(8_u64.checked_mul(length.div_ceil(8))?)
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct DeliveryRuntime {
+    limits: DeliveryLimits,
+    control: DeliveryControl,
+    pub(super) dispatch_start: u64,
+    pub(crate) raw: u128,
+    gross_raw: u128,
+    last_settled_raw: u64,
+    // Only provisional amounts with an audited scheduled credit are deferred.
+    reserved_credit: u64,
+    error: Option<DeliveryError>,
+    outputs: Vec<DeliveryOutput>,
+    output_bytes: usize,
+}
+
+impl DeliveryRuntime {
+    fn new(limits: DeliveryLimits, control: DeliveryControl, dispatch_start: u64) -> Self {
+        Self {
+            limits,
+            control,
+            dispatch_start,
+            raw: 0,
+            gross_raw: 0,
+            last_settled_raw: 0,
+            reserved_credit: 0,
+            error: None,
+            outputs: Vec::new(),
+            output_bytes: 0,
+        }
+    }
+
+    pub(crate) fn charge(&mut self, raw: u128) {
+        self.raw += raw;
+        self.gross_raw += raw;
+    }
+
+    pub(super) fn check_dispatch_limit(&mut self, dispatched: u64) -> bool {
+        if self
+            .control
+            .max_dispatches
+            .is_some_and(|limit| dispatched >= limit)
+        {
+            if self.check() == MeterCheck::Continue {
+                self.error = Some(DeliveryError::DispatchLimit { dispatched });
+            }
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn defer_credit(&mut self, amount: u64) {
+        self.reserved_credit += amount;
+    }
+
+    pub(crate) fn settle_credit(&mut self, amount: u64, refund: bool) {
+        self.reserved_credit -= amount;
+        if refund {
+            self.raw -= u128::from(amount);
+        }
+    }
+
+    pub(crate) fn check(&mut self) -> MeterCheck {
+        if self.error.is_some() {
+            return MeterCheck::Abort;
+        }
+        let raw = self.raw.saturating_sub(u128::from(self.reserved_credit));
+        let prior = self.last_settled_raw;
+        let attempted_raw = u64::try_from(raw).ok();
+        let attempted_whole = attempted_raw.map(|value| value >> 16);
+        if let Some(current) = attempted_raw {
+            debug_assert!(
+                current >= prior,
+                "settled delivery work fell from {prior} to {current}"
+            );
+            self.last_settled_raw = current;
+        }
+        if attempted_whole.is_none_or(|whole| whole > self.limits.fuel) {
+            self.error = Some(DeliveryError::Fuel {
+                attempted_raw,
+                attempted_whole,
+                last_settled_raw: prior,
+            });
+            return MeterCheck::Abort;
+        }
+        if let Some(error) = self.control.interruption() {
+            self.error = Some(error);
+            return MeterCheck::Abort;
+        }
+        MeterCheck::Continue
+    }
+
+    fn receipt(&self) -> DeliveryReceipt {
+        let raw = self.last_settled_raw;
+        let whole = raw >> 16;
+        DeliveryReceipt {
+            raw,
+            whole,
+            remaining: self.limits.fuel.saturating_sub(whole),
+        }
+    }
+
+    pub(super) fn quota(&mut self, resource: DeliveryQuota, limit: u64) {
+        self.error = Some(DeliveryError::Quota {
+            resource,
+            limit,
+            receipt: self.receipt(),
+        });
+    }
+}
+
+impl Interp {
+    pub(super) fn is_delivery_emit_function(info: &FuncInfo) -> bool {
+        info.native == Some(Native::Host)
+            && info.method.is_none()
+            && info.name == EMIT_NAME
+            && info.arity == 1
+            && info
+                .host
+                .as_ref()
+                .is_some_and(|host| host.id.name == EMIT_SERVICE && host.captures.is_empty())
+    }
+
+    pub(super) fn is_delivery_emit_row(row: &HostFunctionRow) -> bool {
+        row.service == EMIT_SERVICE
+            && row.name == EMIT_NAME
+            && row.arity == 1
+            && row.captures.is_empty()
+    }
+
+    /// Install native delivery's fixed-tag, call-only endowment during trusted
+    /// boot. The function and tag travel in the existing host-function rows.
+    pub fn install_native_delivery_emit(&mut self, tag: u32) -> Result<(), Halt> {
+        if !self.is_quiescent()
+            || self.shared_compartments
+            || self.functions.values().any(|function| {
+                function
+                    .host
+                    .as_ref()
+                    .is_some_and(|data| data.id.name == EMIT_SERVICE)
+            })
+        {
+            return Err(Halt::Refused("delivery:emit-installation"));
+        }
+        let name = SymbolName::from(EMIT_NAME);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let key = self.environment_symbol(name)?;
+            if self
+                .find_property(self.environment.global_obj, key)
+                .is_some()
+            {
+                return Err(Halt::Refused("delivery:emit-binding-occupied"));
+            }
+            let value = self.create_host_function_value(
+                HostCallableId {
+                    name: EMIT_SERVICE.to_owned(),
+                    abi: tag,
+                },
+                EMIT_NAME,
+                1,
+                Vec::new(),
+            );
+            if !self.define_global_id(key, value) {
+                return Err(Halt::Refused("delivery:emit-binding-rejected"));
+            }
+            let property = self.environment.global_props[&key];
+            self.slots.get_mut(property).flag |= XS_DONT_DELETE_FLAG | XS_DONT_SET_FLAG;
+            Ok(())
+        }));
+        match result {
+            Ok(result) => result,
+            Err(payload) => Err(resource_halt(&*payload)
+                .unwrap_or(Halt::EngineInvariant("delivery:emit-installation-panicked"))),
+        }
+    }
+
+    pub(super) fn delivery_emit_binding_owner(&self) -> Option<crate::SlotIndex> {
+        let key = *self.symbol_ids.get(EMIT_NAME)?;
+        let property = self.find_property(self.environment.global_obj, key)?;
+        let slot = self.slots.get(property);
+        let flags = XS_DONT_DELETE_FLAG | XS_DONT_SET_FLAG;
+        match slot.value {
+            Payload::Reference(owner)
+                if slot.kind == Kind::Reference && slot.flag & flags == flags =>
+            {
+                Some(owner)
+            }
+            _ => None,
+        }
+    }
+
+    /// Inspect the sealed standalone endowment without invoking guest code.
+    pub fn native_delivery_emit_tag(&self) -> Option<u32> {
+        let owner = self.delivery_emit_binding_owner()?;
+        let function = self.functions.get(&owner)?;
+        let host = function.host.as_ref()?;
+        Self::is_delivery_emit_function(function).then_some(host.id.abi)
+    }
+
+    /// Relocate a trusted delivery entry before guest execution. Unless the
+    /// refusal is explicitly unchanged, restore the prior state after failure.
+    pub fn relink_native_delivery(
+        &mut self,
+        bytecode: &[u8],
+        names: &[SymbolName],
+    ) -> Result<Vec<u8>, DeliveryError> {
+        let mut may_have_changed = false;
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.relink_crank_tracking_changes(bytecode, names, &mut may_have_changed)
+        }));
+        let refusal = if may_have_changed {
+            DeliveryError::Admission
+        } else {
+            DeliveryError::UnchangedAdmission
+        };
+        match result {
+            Ok(Ok(code)) => Ok(code),
+            Ok(Err(RelinkError::MalformedBytecode)) => {
+                Err(refusal(Halt::Decode(DecodeError::InvalidSymbols)))
+            }
+            Ok(Err(RelinkError::TableFull)) => {
+                Err(refusal(Halt::Refused("property-key:id-space-exhausted")))
+            }
+            Err(payload) => match resource_halt(&*payload) {
+                Some(Halt::HeapExhausted) => Err(DeliveryError::Admission(Halt::HeapExhausted)),
+                Some(halt) => Err(DeliveryError::Operational(halt)),
+                None => Err(DeliveryError::Operational(Halt::EngineInvariant(
+                    "delivery:relink-panicked",
+                ))),
+            },
+        }
+    }
+
+    /// Execute one trusted script and its runnable jobs under one fuel budget.
+    ///
+    /// A guest throw is a completion: runnable jobs drain and the caller
+    /// receives the receipt and staged byte outputs. The caller owns any
+    /// checkpoint or transfer of those outputs.
+    ///
+    /// An execution error returns no outputs and can leave heap mutations
+    /// and pending jobs. Discard the interpreter or restore the previous
+    /// checkpoint after a potentially mutating failure.
+    pub fn run_native_delivery(
+        &mut self,
+        code: Rc<[u8]>,
+        limits: DeliveryLimits,
+    ) -> Result<DeliveryOutcome, DeliveryError> {
+        self.run_native_delivery_controlled(code, limits, DeliveryControl::default())
+    }
+
+    /// The controlled variant separates operational interruption from
+    /// deterministic work and quota exhaustion.
+    pub fn run_native_delivery_controlled(
+        &mut self,
+        code: Rc<[u8]>,
+        limits: DeliveryLimits,
+        control: DeliveryControl,
+    ) -> Result<DeliveryOutcome, DeliveryError> {
+        let refuse = |halt| Err(DeliveryError::Admission(halt));
+        if limits.fuel > MAX_FUEL {
+            return refuse(Halt::Refused("delivery:fuel-out-of-range"));
+        }
+        if !cfg!(feature = "deterministic-math") {
+            return refuse(Halt::Refused("delivery:requires-consensus-math"));
+        }
+        if !self.is_quiescent() || self.has_pending_jobs() || self.shared_compartments {
+            return refuse(Halt::Refused("delivery:not-quiescent-standalone"));
+        }
+        if self.slots.has_external_backing() || self.chunks.has_external_backing() {
+            return refuse(Halt::Refused("delivery:attached-backing"));
+        }
+        if self.environment.source_compiler.is_some() || self.environment.shared_compiler.is_some()
+        {
+            return refuse(Halt::Refused("delivery:runtime-compiler"));
+        }
+        if self
+            .functions
+            .values()
+            .any(|function| function.host.is_some() && !Self::is_delivery_emit_function(function))
+        {
+            return refuse(Halt::Refused("delivery:external-host-function"));
+        }
+        if code.first().copied() != Some(Opcode::XS_CODE_BEGIN_STRICT as u8) {
+            return refuse(Halt::Refused("delivery:strict-entry"));
+        }
+        if let Some(error) = control.interruption() {
+            return Err(error);
+        }
+        self.meter.delivery = Some(Box::new(DeliveryRuntime::new(
+            limits,
+            control,
+            self.n_dispatched,
+        )));
+        self.last_crank_completed = false;
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.execute_native_delivery(code)
+        }));
+        let mut runtime = self.meter.delivery.take().expect("active delivery");
+        let result = match result {
+            Ok(result) => result,
+            Err(payload) => {
+                self.native_depth = 0;
+                self.clear_held();
+                if payload.is::<crate::value::SlotHeapExhausted>() {
+                    if runtime.check() == MeterCheck::Continue {
+                        runtime.quota(DeliveryQuota::HeapSlots, u64::from(self.slots.ceiling()));
+                    }
+                }
+                Err(resource_halt(&*payload)
+                    .unwrap_or(Halt::EngineInvariant("delivery:execution-panicked")))
+            }
+        };
+        if let Some(error) = runtime.error.take() {
+            return Err(error);
+        }
+        let completion = match result {
+            Ok(completion) => completion,
+            Err(halt) => {
+                let quota = match halt {
+                    Halt::HeapExhausted => {
+                        Some((DeliveryQuota::Heap, self.chunks.ceiling() as u64))
+                    }
+                    Halt::StackOverflow(_) => Some((DeliveryQuota::Stack, STACK_SLOT_COUNT as u64)),
+                    Halt::ReentryLimit { limit, .. } => {
+                        Some((DeliveryQuota::Reentry, limit as u64))
+                    }
+                    Halt::Refused("property-key:id-space-exhausted") => {
+                        Some((DeliveryQuota::PropertyKeys, u64::from(u16::MAX)))
+                    }
+                    _ => None,
+                };
+                if let Some((resource, limit)) = quota {
+                    if runtime.check() == MeterCheck::Continue {
+                        runtime.quota(resource, limit);
+                    }
+                    return Err(runtime.error.expect("classified logical refusal"));
+                }
+                return Err(DeliveryError::Operational(halt));
+            }
+        };
+        let receipt = runtime.receipt();
+        self.meter.commit_delivery_raw(receipt.raw);
+        self.last_crank_completed = true;
+        if !self.is_quiescent() {
+            self.last_crank_completed = false;
+            return Err(DeliveryError::Operational(Halt::EngineInvariant(
+                "delivery:incomplete-boundary",
+            )));
+        }
+        Ok(DeliveryOutcome {
+            completion,
+            receipt,
+            outputs: runtime.outputs,
+            dispatched: self.n_dispatched - runtime.dispatch_start,
+            gross_raw: runtime.gross_raw,
+        })
+    }
+
+    fn execute_native_delivery(&mut self, code: Rc<[u8]>) -> Result<DeliveryCompletion, Halt> {
+        if self.slots.capacity() > self.slots.ceiling() {
+            crate::value::slot_heap_exhausted();
+        }
+        if !self.chunks.within_ceiling() {
+            return Err(Halt::HeapExhausted);
+        }
+        self.reset_activation();
+        self.top_level_code = Some(code.clone());
+        let completion = match self.dispatch(&code) {
+            Step::Returned => DeliveryCompletion::Return,
+            Step::Threw { .. } => {
+                self.reset_activation();
+                self.top_level_code = Some(code.clone());
+                DeliveryCompletion::Throw
+            }
+            step => return Err(Self::native_delivery_halt(step)),
+        };
+        self.drain_promise_jobs(&code)
+            .map_err(Self::native_delivery_halt)?;
+        if self.check_meter() == MeterCheck::Abort {
+            return Err(Halt::MeterAbort);
+        }
+        self.publish_unhandled_rejection();
+        self.reset_activation();
+        Ok(completion)
+    }
+
+    fn native_delivery_halt(step: Step) -> Halt {
+        match step {
+            Step::Host(halt) => halt,
+            _ => Halt::EngineInvariant("delivery:unexpected-control-transfer"),
+        }
+    }
+
+    pub(super) fn call_native_delivery_emit(
+        &mut self,
+        data: &HostFunctionData,
+        base: usize,
+        argc: usize,
+    ) -> Result<Slot, Step> {
+        if data.id.name != EMIT_SERVICE || !data.captures.is_empty() {
+            return Err(Step::Host(Halt::Refused("delivery:external-host-function")));
+        }
+        let (ta, length) = {
+            let view = if argc == 1 {
+                match self.stack.get(base + 4) {
+                    Some(Slot {
+                        kind: Kind::Reference,
+                        value: Payload::Reference(owner),
+                        ..
+                    }) => self.typed_arrays.get(owner).copied(),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            let Some(ta) = view.filter(|ta| {
+                TYPED_ARRAY_TYPES[ta.kind as usize].name == "Uint8Array"
+                    && !self.shared_buffers.contains(&ta.buffer)
+            }) else {
+                return Err(
+                    self.catchable_type_error_msg("emit needs one non-shared Uint8Array".into())
+                );
+            };
+            (ta, self.checked_ta_length(ta)? as usize)
+        };
+        let raw = delivery_copy_debit(length as u64)
+            .expect("a u32 byte range has a representable copy debit");
+        self.charge_and_check(raw)?;
+        let runtime = self.meter.delivery.as_mut().expect("active delivery");
+        let limits = runtime.limits;
+        if runtime.outputs.len() >= limits.max_output_records {
+            runtime.quota(
+                DeliveryQuota::OutputRecords,
+                limits.max_output_records as u64,
+            );
+            return Err(Step::Host(Halt::MeterAbort));
+        }
+        if length > limits.max_output_bytes - runtime.output_bytes {
+            runtime.quota(DeliveryQuota::OutputBytes, limits.max_output_bytes as u64);
+            return Err(Step::Host(Halt::MeterAbort));
+        }
+        let start = ta.offset as usize;
+        let buffer = self.array_buffers[&ta.buffer].data;
+        let bytes = self
+            .chunks
+            .payload_range(buffer, start..start + length)
+            .ok_or(Step::Host(Halt::EngineInvariant("delivery:emit-span")))?;
+        let mut copy = Self::reserved_vec(length)?;
+        copy.extend_from_slice(&bytes);
+        runtime
+            .outputs
+            .try_reserve(1)
+            .map_err(|_| Step::Host(Halt::HostAllocationFailed))?;
+        runtime.outputs.push(DeliveryOutput {
+            tag: data.id.abi,
+            bytes: copy,
+        });
+        runtime.output_bytes += length;
+        Ok(Slot::undefined())
+    }
+}
+
+#[cfg(all(test, feature = "deterministic-math"))]
+#[path = "delivery_checkpoint_boundary.rs"]
+pub(super) mod checkpoint_boundary;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn zero_budget() -> DeliveryRuntime {
+        DeliveryRuntime::new(
+            DeliveryLimits {
+                fuel: 0,
+                max_output_records: 0,
+                max_output_bytes: 0,
+            },
+            DeliveryControl::default(),
+            0,
+        )
+    }
+
+    #[test]
+    fn delivery_error_in_meter_is_outside_collection_and_snapshot() {
+        use crate::gc::GcAdmissionError::NotQuiescent;
+
+        let mut vm = Interp::new();
+        let counters = vm.meter_state();
+        let value = Slot::of(Kind::Reference, Payload::Reference(vm.object_proto));
+        let failure = DeliveryError::Operational(Halt::Throw {
+            value,
+            rendered: "test delivery error".to_string(),
+        });
+        let mut runtime = zero_budget();
+        runtime.error = Some(failure.clone());
+        vm.meter.delivery = Some(Box::new(runtime));
+        vm.last_crank_completed = false;
+
+        assert!(!vm.is_quiescent());
+        assert_eq!(vm.collect_garbage(), Err(NotQuiescent));
+        assert_eq!(vm.free_pages(&[]), Err(NotQuiescent));
+        assert_eq!(vm.meter_state(), counters);
+        assert_eq!(vm.meter.delivery.take().unwrap().error, Some(failure));
+
+        vm.last_crank_completed = true;
+        assert!(vm.collect_garbage().is_ok());
+    }
+
+    #[test]
+    fn provisional_credit_settles_once_before_comparing_whole_fuel() {
+        for refund in [true, false] {
+            let mut runtime = zero_budget();
+            runtime.charge(65_535);
+            assert_eq!(runtime.check(), MeterCheck::Continue);
+            let provisional = 32_768;
+            runtime.charge(provisional.into());
+            runtime.defer_credit(provisional);
+            assert_eq!(runtime.check(), MeterCheck::Continue);
+            runtime.settle_credit(provisional, refund);
+            if refund {
+                assert_eq!(runtime.check(), MeterCheck::Continue);
+                assert_eq!(runtime.receipt().raw, 65_535);
+            } else {
+                assert_eq!(runtime.check(), MeterCheck::Abort);
+                assert_eq!(
+                    runtime.error,
+                    Some(DeliveryError::Fuel {
+                        attempted_raw: Some(98_303),
+                        attempted_whole: Some(1),
+                        last_settled_raw: 65_535,
+                    })
+                );
+            }
+            assert_eq!(runtime.gross_raw, 98_303);
+        }
+    }
+
+    #[test]
+    fn unrepresentable_delivery_debit_keeps_the_last_settled_total() {
+        let mut runtime = zero_budget();
+        runtime.limits.fuel = MAX_FUEL;
+        runtime.charge(u128::from(u64::MAX));
+        assert_eq!(runtime.check(), MeterCheck::Continue);
+        runtime.charge(1);
+        assert_eq!(runtime.check(), MeterCheck::Abort);
+        assert_eq!(
+            runtime.error,
+            Some(DeliveryError::Fuel {
+                attempted_raw: None,
+                attempted_whole: None,
+                last_settled_raw: u64::MAX,
+            })
+        );
+    }
+}

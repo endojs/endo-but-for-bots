@@ -5,33 +5,56 @@ on:
     branches:
       - master
 
-concurrency: ${{ github.workflow }}-${{ github.ref }}
+# Serialize release runs on the same ref but never cancel an
+# in-progress release: a cancelled `changesets/action` may leave tags
+# pushed without their matching GitHub release, or vice versa.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
-permissions:
-  contents: write
-  pull-requests: write
+# Default to no permissions at the workflow level so any new job added
+# in the future has to opt in explicitly. The `release` job below
+# enumerates the writes it actually needs.
+permissions: {}
+
+# Defense in depth against npm lifecycle scripts running implicitly at install.
+# See designs/ci-no-npm-lifecycle.md.
+env:
+  YARN_ENABLE_SCRIPTS: 'false'
+  npm_config_ignore_scripts: 'true'
 
 jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
+    # Keep the grants on the job (not the workflow) so they cannot leak
+    # into any future sibling job.
+    permissions:
+      contents: write # `changesets/action` pushes release tags
+      pull-requests: write # `changesets/action` creates/updates the release PR
     steps:
       - name: Checkout Repo
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        # zizmor: ignore[artipacked]
+        # `changesets/action` (below) and the `git config` step rely on the
+        # persisted `RELEASE_TOKEN` to push tags and the release PR back to
+        # this repository, so credential persistence is intentional here.
+        # This workflow runs only on `push: master`, never on PR-triggered
+        # untrusted code, and uploads no artifacts that could leak `.git/`.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.RELEASE_TOKEN }}
 
         # without this, setup-node errors on mismatched yarn versions
       - run: corepack enable
 
-      - name: Setup Node.js 20
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22.x
+          node-version-file: .node-version
           cache: yarn
 
       - name: Install Dependencies
-        run: yarn
+        run: yarn install --immutable
 
       - name: Set up Git user
         run: |
@@ -39,11 +62,19 @@ jobs:
           git config user.name "github-actions[bot]"
 
       - name: Process Changesets
-        env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         # This action will create/update Changesets' Release PR *or* create a
         # GitHub Release and tags if its Release PR was just merged
-        uses: changesets/action@6a0a831ff30acef54f2c6aa1cbbc1096b066edaf # v1
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          publish: yarn changeset tag
-          createGithubReleases: true
+          # v2 renamed these inputs to kebab-case (`publish` ->
+          # `publish-script`, `createGithubReleases` -> `create-github-releases`)
+          # and no longer reads the custom token from the `GITHUB_TOKEN` env var:
+          # it must be passed via the `github-token` input, otherwise the action
+          # pushes as the default `github.token` identity instead of RELEASE_TOKEN.
+          publish-script: yarn changeset git-tag
+          create-github-releases: true
+          github-token: ${{ secrets.RELEASE_TOKEN }}
+          # v2's push default flipped from git-CLI to the GitHub API; keep the v1
+          # git-CLI push so tags and the release PR continue to push via the
+          # persisted RELEASE_TOKEN credentials, preserving prior behavior.
+          push-with-git-cli: true

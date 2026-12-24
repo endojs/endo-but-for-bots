@@ -40,16 +40,16 @@
     "lint-fix": "eslint --fix .",
     "lint:eslint": "eslint .",
     "lint:types": "tsc",
-    "test:types": "yarn build:types && tsd -f \"test/*.test-d.ts\"; yarn clean:types",
+    "test:types": "tsc --project tsconfig.test-types.json",
     "test:ava": "ava",
-    "test": "yarn test:types && yarn test:ava"
+    "test": "yarn test:ava"
   },
   "devDependencies": {
     "ava": "catalog:dev",
     "c8": "catalog:dev",
     "eslint": "catalog:dev",
-    "tsd": "catalog:dev",
-    "typescript": "~5.9.2"
+    "expect-type": "^1.4.0",
+    "typescript": "catalog:dev"
   },
   "files": [
     "LICENSE*",
@@ -58,11 +58,6 @@
     "*.js",
     "*.ts"
   ],
-  "eslintConfig": {
-    "extends": [
-      "plugin:@endo/internal"
-    ]
-  },
   "ava": {
     "files": [
       "test/**/*.test.js"

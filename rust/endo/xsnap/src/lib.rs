@@ -281,11 +281,14 @@ impl Machine {
     /// This handles CapTP's multi-level async chains where resolving
     /// one promise queues new microtasks (e.g., method call → promise
     /// resolve → serialization → send → further reactions).
+    /// The pending check is per-machine so concurrent machines on
+    /// other threads cannot steal this machine's pending signal and
+    /// leave its queue undrained.
     pub fn quiesce(&self) {
         unsafe {
             loop {
                 fxRunPromiseJobs(self.raw);
-                if ffi::fxHasPendingJobs() == 0 {
+                if ffi::fxMachineHasPendingJobs(self.raw) == 0 {
                     break;
                 }
             }
@@ -549,15 +552,26 @@ struct MemReadStream<'a> {
     pos: usize,
 }
 
+// Snapshot-stream `extern "C"` callbacks (`mem_*`/`file_*`) are invoked by
+// XS's `fxWriteSnapshot`/`fxReadSnapshot` from C, exactly like the `host_*`
+// worker callbacks, so an unguarded panic here aborts the whole daemon
+// process too — not just on the guest-command path but on snapshot save and
+// restore, which can panic on a corrupted or truncated snapshot with no
+// attacker involved. Each routes its body through `guard_ffi_ret`, returning
+// the stream error sentinel (`1`) on a caught panic so the snapshot op fails
+// closed rather than unwinding past the C frame (design
+// `designs/ironhorse-panic.md` § Scope: "The already-live FFI abort hazard").
 unsafe extern "C" fn mem_write(
     stream: *mut c_void,
     ptr: *mut c_void,
     size: usize,
 ) -> c_int {
-    let s = &mut *(stream as *mut MemWriteStream);
-    let bytes = std::slice::from_raw_parts(ptr as *const u8, size);
-    s.data.extend_from_slice(bytes);
-    0
+    worker_io::guard_ffi_ret(1, || unsafe {
+        let s = &mut *(stream as *mut MemWriteStream);
+        let bytes = std::slice::from_raw_parts(ptr as *const u8, size);
+        s.data.extend_from_slice(bytes);
+        0
+    })
 }
 
 unsafe extern "C" fn mem_read(
@@ -565,14 +579,21 @@ unsafe extern "C" fn mem_read(
     ptr: *mut c_void,
     size: usize,
 ) -> c_int {
-    let s = &mut *(stream as *mut MemReadStream);
-    if s.pos + size > s.data.len() {
-        return 1; // error: not enough data
-    }
-    let dst = std::slice::from_raw_parts_mut(ptr as *mut u8, size);
-    dst.copy_from_slice(&s.data[s.pos..s.pos + size]);
-    s.pos += size;
-    0
+    worker_io::guard_ffi_ret(1, || unsafe {
+        let s = &mut *(stream as *mut MemReadStream);
+        // `checked_add`: a corrupted `size` from a bad snapshot must not wrap
+        // (release-mode `usize` overflow) into a small end that passes the
+        // bounds check and then indexes out of range.
+        match s.pos.checked_add(size) {
+            Some(end) if end <= s.data.len() => {
+                let dst = std::slice::from_raw_parts_mut(ptr as *mut u8, size);
+                dst.copy_from_slice(&s.data[s.pos..end]);
+                s.pos = end;
+                0
+            }
+            _ => 1, // error: not enough data (or an overflowing length)
+        }
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -601,19 +622,21 @@ unsafe extern "C" fn file_write(
     ptr: *mut c_void,
     size: usize,
 ) -> c_int {
-    let s = &mut *(stream as *mut FileWriteStream);
-    if s.err.is_some() {
-        return 1;
-    }
-    let bytes = std::slice::from_raw_parts(ptr as *const u8, size);
-    s.hasher.update(bytes);
-    match s.file.write_all(bytes) {
-        Ok(()) => 0,
-        Err(e) => {
-            s.err = Some(e);
-            1
+    worker_io::guard_ffi_ret(1, || unsafe {
+        let s = &mut *(stream as *mut FileWriteStream);
+        if s.err.is_some() {
+            return 1;
         }
-    }
+        let bytes = std::slice::from_raw_parts(ptr as *const u8, size);
+        s.hasher.update(bytes);
+        match s.file.write_all(bytes) {
+            Ok(()) => 0,
+            Err(e) => {
+                s.err = Some(e);
+                1
+            }
+        }
+    })
 }
 
 unsafe extern "C" fn file_read(
@@ -621,18 +644,20 @@ unsafe extern "C" fn file_read(
     ptr: *mut c_void,
     size: usize,
 ) -> c_int {
-    use std::io::Read;
-    let s = &mut *(stream as *mut FileReadStream);
-    let dst = std::slice::from_raw_parts_mut(ptr as *mut u8, size);
-    let mut total = 0;
-    while total < size {
-        match s.file.read(&mut dst[total..]) {
-            Ok(0) => return 1, // unexpected EOF
-            Ok(n) => total += n,
-            Err(_) => return 1,
+    worker_io::guard_ffi_ret(1, || unsafe {
+        use std::io::Read;
+        let s = &mut *(stream as *mut FileReadStream);
+        let dst = std::slice::from_raw_parts_mut(ptr as *mut u8, size);
+        let mut total = 0;
+        while total < size {
+            match s.file.read(&mut dst[total..]) {
+                Ok(0) => return 1, // unexpected EOF
+                Ok(n) => total += n,
+                Err(_) => return 1,
+            }
         }
-    }
-    0
+        0
+    })
 }
 
 impl Machine {
@@ -731,11 +756,26 @@ impl Machine {
         cas_dir: &std::path::Path,
     ) -> Result<String, SnapshotError> {
         std::fs::create_dir_all(cas_dir).map_err(SnapshotError::Io)?;
-        let tmp_path = cas_dir.join(".snapshot.tmp");
+        // Unique temp name: a fixed name would let two processes (or two
+        // machines in one process) snapshotting into a shared CAS
+        // directory interleave writes and corrupt each other.
+        static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp_path = cas_dir.join(format!(
+            ".snapshot.{}.{}.tmp",
+            std::process::id(),
+            seq
+        ));
         let file = std::fs::File::create(&tmp_path)
             .map_err(SnapshotError::Io)?;
         let mut cbs = self.registered_callbacks.borrow().clone();
-        let hash = self.write_snapshot_to_file(signature, &mut cbs, file)?;
+        let hash = match self.write_snapshot_to_file(signature, &mut cbs, file) {
+            Ok(hash) => hash,
+            Err(error) => {
+                let _ = std::fs::remove_file(&tmp_path);
+                return Err(error);
+            }
+        };
         let final_path = cas_dir.join(&hash);
         std::fs::rename(&tmp_path, &final_path).map_err(SnapshotError::Io)?;
         Ok(hash)
@@ -857,14 +897,50 @@ impl Drop for Machine {
 /// bundles so that module-level destructuring of `assert` works.
 pub const POLYFILLS: &str = include_str!("polyfills.js");
 
+/// WHATWG `URL`/`URLSearchParams` veneer over the host's rust-url
+/// parser (`hostUrlParse`/`hostUrlSet`/`hostFormUrlDecode`/
+/// `hostFormUrlEncode`). Evaluated in machines that install npm
+/// archives; guarded so an engine-provided URL is never displaced.
+pub const URL_GLOBALS_JS: &str = include_str!("url_globals.js");
+
 /// Creates `globalThis.host<Name>` aliases for the unprefixed
 /// host functions registered in Rust so that bundled code which
 /// expects `hostReadFile`, `hostSendRawFrame`, etc. resolves to
 /// the real implementations. Evaluated after host powers are
-/// registered and before SES lockdown.
+/// registered and before the SES boot bundle.
 pub const HOST_ALIASES: &str = include_str!("host_aliases.js");
 
-/// HandledPromise shim + harden upgrade.
+/// The `HandledPromise` shim, generated from
+/// `packages/daemon/src/bus-worker-xs-ses-boot.js` by
+/// `packages/daemon/scripts/bundle-bus-worker-xs-ses-boot.mjs`.
+///
+/// Despite the name this bundle does NOT call `lockdown()`, and
+/// nothing else in the boot path does either (`fx_lockdown` is
+/// declared in `ffi.rs` but never called). The realm runs on
+/// unrepaired intrinsics and `polyfills.js`'s deep-freeze `harden`.
+/// Tracked in `designs/worker-rust-xs.md` § Known Gaps.
+
+/// Web-platform text endowments for archive compartments, evaluated as
+/// a side-effecting script after the base endowments object so it
+/// installs onto `globalThis.__archiveEndowments`: the machine's
+/// `TextEncoder` and `TextDecoder` globals (native-backed where
+/// installed, otherwise the `POLYFILLS` pure-JS pair — evaluate
+/// `POLYFILLS` first on machines that skip the SES bootstrap), plus
+/// `atob` and `btoa`. npm packages' browser and dual builds lean on
+/// these; all four are pure byte/string transforms carrying no new
+/// authority.
+///
+/// The base64 codec is NOT reimplemented in Rust or hand-rolled in JS
+/// here: this is a bundle of `@endo/base64` (the single behavioral
+/// oracle for the byte<->string transform, its alphabet, padding, and
+/// RFC 4648 error semantics) plus the thin WHATWG `atob`/`btoa`
+/// adaptation layer — forgiving-base64 whitespace handling, optional
+/// trailing padding, and the `InvalidCharacterError` name — that
+/// `@endo/base64` deliberately does not provide. Generated from
+/// `packages/daemon/src/archive-text-endowments-xs.js` by
+/// `packages/daemon/scripts/bundle-archive-text-endowments-xs.mjs`.
+pub const ARCHIVE_TEXT_ENDOWMENTS_JS: &str = include_str!("archive_text_endowments.js");
+
 pub const SES_BOOT: &str = include_str!("ses_boot.js");
 
 /// The bundled worker JavaScript. Self-executing IIFE that installs
@@ -926,12 +1002,42 @@ pub const MANAGER_CREATION: ffi::XsCreation = ffi::XsCreation {
 };
 
 /// Errors that can escape from the xsnap entry points.
+///
+/// `#[non_exhaustive]`: this is the public, cross-crate error surface (`endo`
+/// matches it in `inproc.rs`/`execute.rs`/`bin/endor.rs`), and — like the
+/// sibling `Halt`/`PanicKind` families this design also hardens — its
+/// worker-death set is documented as likely to grow. Marking it now keeps a
+/// future variant from silently breaking an external exhaustive match, the
+/// same protection `Halt` gained in this change.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum XsnapError {
     MachineInit(String),
     Io(String),
     Archive(String),
     Bootstrap(String),
+    /// A Rust panic was caught and converted into this worker's death instead
+    /// of aborting the whole daemon process (design
+    /// `designs/ironhorse-panic.md` § Scope: "The already-live FFI abort
+    /// hazard"). **Two construction sites share this variant**, so it does *not*
+    /// by itself mean the panic crossed the FFI boundary — read the `message`
+    /// for the site:
+    /// - the per-callback FFI guard (`worker_io::guard_ffi`), which catches a
+    ///   panic *before* it unwinds past an `extern "C"` frame, and records a
+    ///   `file:line:col` `location` via the capture hook; and
+    /// - the machine-thread run-entry net (`inproc.rs`), which catches a panic
+    ///   in pure-Rust crank code that *never crossed an `extern "C"` frame*, and
+    ///   leaves `location` `None`.
+    ///
+    /// Carries the caught panic's message and optional `file:line:col`. The
+    /// daemon seam maps this to `ExecutionOutcome::Panicked` alongside a
+    /// prospective Ironhorse `Halt::Panic(PanicKind::EngineFault)`; here on the
+    /// live C-XS path there is no `Halt` to carry, so the worker-death value is
+    /// this error.
+    Panicked {
+        message: String,
+        location: Option<String>,
+    },
 }
 
 impl std::fmt::Display for XsnapError {
@@ -941,6 +1047,16 @@ impl std::fmt::Display for XsnapError {
             XsnapError::Io(s) => write!(f, "io: {s}"),
             XsnapError::Archive(s) => write!(f, "archive: {s}"),
             XsnapError::Bootstrap(s) => write!(f, "bootstrap: {s}"),
+            // No "(FFI-guarded)" qualifier: this variant also carries a panic
+            // caught by the non-FFI machine-thread run-entry net (`inproc.rs`),
+            // which never crossed an `extern "C"` frame. The `message` names the
+            // site; the `Display` must not assert an FFI catch for either one.
+            XsnapError::Panicked { message, location } => match location {
+                Some(location) => {
+                    write!(f, "worker panicked at {location}: {message}")
+                }
+                None => write!(f, "worker panicked: {message}"),
+            },
         }
     }
 }
@@ -983,6 +1099,11 @@ fn eval_wrapped(machine: &Machine, code: &str, label: &str) -> bool {
 /// Flush any pending debug outbound data as a `"debug"` envelope
 /// on the bus transport.  The handle is 0 (daemon/supervisor).
 fn flush_debug_outbound() {
+    // A debugger callback may have poisoned the worker immediately before
+    // this call. Never drain or publish its partially mutated debug state.
+    if worker_io::ffi_panicked() {
+        return;
+    }
     if let Some(data) = powers::debug::debug_drain_outbound() {
         let env = envelope::Envelope {
             handle: 0,
@@ -997,6 +1118,9 @@ fn flush_debug_outbound() {
 
 /// Send an envelope back to the daemon/supervisor (handle 0).
 fn send_control_response(verb: &str, nonce: i64) {
+    if worker_io::ffi_panicked() {
+        return;
+    }
     let env = envelope::Envelope {
         handle: 0,
         verb: verb.to_string(),
@@ -1066,6 +1190,13 @@ fn handle_envelope(machine: &Machine, data: &[u8]) -> EnvelopeAction {
 /// sent back to the supervisor — the snapshot never transits the
 /// envelope bus.
 fn handle_suspend(machine: &Machine, nonce: i64, cas_dir: &[u8]) -> EnvelopeAction {
+    if powers::fs::has_open_handles()
+        || powers::sqlite::has_open_handles()
+        || powers::crypto::has_open_handles()
+    {
+        send_suspend_error(nonce, "suspend: close native file, directory, SQLite, and hasher handles first");
+        return EnvelopeAction::Continue;
+    }
     let cas_path = match std::str::from_utf8(cas_dir) {
         Ok(s) if !s.is_empty() => std::path::PathBuf::from(s),
         _ => {
@@ -1123,8 +1254,9 @@ fn dispatch_envelope(machine: &Machine, data: &[u8]) {
     );
 }
 
-/// Bootstrap an XS machine with polyfills and SES lockdown.
-/// Shared by all three entry points.
+/// Bootstrap an XS machine with polyfills and the SES boot bundle.
+/// Shared by all three entry points. Note that no `lockdown()` runs;
+/// see the `SES_BOOT` docs.
 fn bootstrap_ses(machine: &Machine, label: &str) {
     machine
         .eval(POLYFILLS)
@@ -1181,14 +1313,20 @@ unsafe extern "C" fn metering_callback(
     _the: *mut ffi::XsMachine,
     index: u64,
 ) -> i32 {
-    CRANK_LIMIT.with(|limit| {
-        let lim = limit.get();
-        if lim > 0 && index > lim {
-            METERING_ABORTED.with(|a| a.set(true));
-            0 // abort — XS will call fxAbort(TOO_MUCH_COMPUTATION)
-        } else {
-            1 // continue
-        }
+    // Guarded like every other XS-invoked `extern "C"` callback: fires only
+    // every `DEFAULT_METERING_INTERVAL` computrons, so the guard's cost is
+    // negligible, and a caught panic fails **closed** by returning 0 (abort)
+    // rather than unwinding past the C frame and aborting the whole daemon.
+    worker_io::guard_ffi_ret(0, || {
+        CRANK_LIMIT.with(|limit| {
+            let lim = limit.get();
+            if lim > 0 && index > lim {
+                METERING_ABORTED.with(|a| a.set(true));
+                0 // abort — XS will call fxAbort(TOO_MUCH_COMPUTATION)
+            } else {
+                1 // continue
+            }
+        })
     })
 }
 
@@ -1409,6 +1547,115 @@ fn cbor_skip(data: &[u8], pos: usize) -> Option<usize> {
     }
 }
 
+/// Globals endowed into every archive compartment. Evaluated once per
+/// machine to set `globalThis.__archiveEndowments`, which the archive
+/// installer's compartment factory copies onto each compartment's
+/// globals (see `archive.rs`). Shared by the supervised archive path
+/// and the standalone `endor run` runner so the two cannot drift.
+///
+/// `console` routes log/info/debug to the process stdout so a
+/// program's output is separable from the runner's stderr
+/// diagnostics; warn/error ride the trace channel (stderr).
+///
+/// `crypto` is the web-platform subset a package's `browser` build
+/// reaches for — `getRandomValues` and `randomUUID` — a standard
+/// veneer over the `randomFillBytes` host function, which populates
+/// the caller's view in place with the same shape as
+/// `getRandomValues` (no hexadecimal round-trip), so it grants no
+/// authority the compartment did not already hold. `crypto.subtle`
+/// is deliberately absent.
+///
+/// `process` is a minimal frozen shim of the Node global, not a Node
+/// emulation: real npm packages branch on `process.env.NODE_ENV`
+/// before doing anything else (react and graphql select their
+/// production builds with it), so its absence failed every such
+/// package at `get process: undefined variable`. The environment is a
+/// frozen `{ NODE_ENV: 'production' }` — deterministic, never the
+/// host's environment — `nextTick` rides the promise queue, and
+/// `versions` has no `node` key so Node-detection takes its non-Node
+/// branch. The event-emitter surface (`on`, `once`, `emit`, …) is
+/// present as chainable no-ops: packages register `exit`/signal
+/// handlers as a side effect of loading, and a no-op listener grants
+/// no authority — there is no process lifecycle to observe in the
+/// confined machine. Everything else Node puts on `process`
+/// (`stdout`, `exit`, signals, `hrtime`) stays absent by design of
+/// the confined runtime; packages touching those fail with the same
+/// clean undefined read as before.
+const ARCHIVE_ENDOWMENTS_JS: &str = r#"
+globalThis.__archiveEndowments = {
+    print: trace, trace,
+    console: (function () {
+        var format = function (args) {
+            var parts = [];
+            for (var i = 0; i < args.length; i++) {
+                var a = args[i];
+                if (typeof a === 'string') { parts.push(a); continue; }
+                var s;
+                try { s = JSON.stringify(a); } catch (e) { s = undefined; }
+                parts.push(s === undefined ? String(a) : s);
+            }
+            return parts.join(' ');
+        };
+        var out = function () { stdoutLine(format(arguments)); };
+        var err = function () { trace(format(arguments)); };
+        return { log: out, info: out, debug: out, trace: out, warn: err, error: err };
+    })(),
+    crypto: Object.freeze((function () {
+        var getRandomValues = function (view) {
+            if (!ArrayBuffer.isView(view)) {
+                throw new TypeError(
+                    'crypto.getRandomValues: argument must be an ArrayBuffer view');
+            }
+            randomFillBytes(view);
+            return view;
+        };
+        var randomUUID = function () {
+            var b = getRandomValues(new Uint8Array(16));
+            b[6] = (b[6] & 15) | 64;
+            b[8] = (b[8] & 63) | 128;
+            var text = '';
+            for (var i = 0; i < 16; i++) {
+                text += (b[i] + 256).toString(16).slice(1);
+                if (i === 3 || i === 5 || i === 7 || i === 9) text += '-';
+            }
+            return text;
+        };
+        return { getRandomValues: getRandomValues, randomUUID: randomUUID };
+    })()),
+    process: (function () {
+        var noopChain = function () { return this; };
+        return Object.freeze({
+            env: Object.freeze({ NODE_ENV: 'production' }),
+            argv: Object.freeze(['endor']),
+            platform: 'xs',
+            arch: 'xs',
+            version: 'v0.0.0',
+            versions: Object.freeze({ xs: '0' }),
+            browser: false,
+            cwd: function cwd() { return '/'; },
+            nextTick: function nextTick(cb) {
+                var args = Array.prototype.slice.call(arguments, 1);
+                Promise.resolve().then(function () { cb.apply(null, args); });
+            },
+            on: noopChain, addListener: noopChain, once: noopChain,
+            off: noopChain, removeListener: noopChain,
+            removeAllListeners: noopChain,
+            prependListener: noopChain, prependOnceListener: noopChain,
+            listeners: function listeners() { return []; },
+            emit: function emit() { return false; },
+        });
+    })(),
+    readFileText, writeFileText, readDir, mkdir,
+    remove, rename, exists, isDir, readLink,
+    openReader, read, closeReader,
+    openWriter, write, closeWriter,
+    openDir, closeDir, symlink, link,
+    sha256, sha256Init, sha256Update, sha256Finish,
+    randomHex256, ed25519Keygen, ed25519Sign,
+    getPid, getEnv, joinPath, realPath
+};
+"#;
+
 /// Source for an XS program driven by [`run_xs_program`].
 pub enum XsProgram<'a> {
     /// Inline IIFE/script source. Evaluated at realm top-level.
@@ -1505,13 +1752,13 @@ pub fn run_xs_program(
         // Install host<Name> aliases so bundled code that references
         // hostReadFile / hostSendRawFrame / hostGetDaemonHandle / ...
         // resolves to the unprefixed implementations. This runs BEFORE
-        // SES lockdown so it can write to globalThis.
+        // the SES boot bundle so it can write to globalThis.
         machine
             .eval(HOST_ALIASES)
             .expect("host aliases evaluation failed");
 
-        // Install native TextEncoder/TextDecoder replacements before SES
-        // lockdown so that the bundled `new TextEncoder()` picks up the
+        // Install native TextEncoder/TextDecoder replacements before the
+        // SES boot bundle so that the bundled `new TextEncoder()` picks up the
         // fast native implementation instead of XS's built-in which is
         // extremely slow for large strings (>100KB).
         machine.eval(
@@ -1569,34 +1816,82 @@ pub fn run_xs_program(
             }
             XsProgram::Archive(bytes) => {
                 // Provide globals visible inside archive Compartments.
+                machine.eval(ARCHIVE_ENDOWMENTS_JS);
+                // URL/URLSearchParams ride the host's WHATWG parser;
+                // a separate statement to keep the endowments blob's
+                // conflict surface small.
+                machine.eval(URL_GLOBALS_JS);
                 machine.eval(
-                    "globalThis.__archiveEndowments = { \
-                        print: trace, trace, \
-                        readFileText, writeFileText, readDir, mkdir, \
-                        remove, rename, exists, isDir, readLink, \
-                        openReader, read, closeReader, \
-                        openWriter, write, closeWriter, \
-                        openDir, closeDir, symlink, link, \
-                        sha256, sha256Init, sha256Update, sha256Finish, \
-                        randomHex256, ed25519Keygen, ed25519Sign, \
-                        getPid, getEnv, joinPath, realPath \
-                    };",
+                    "__archiveEndowments.URL = globalThis.URL; \
+                     __archiveEndowments.URLSearchParams = globalThis.URLSearchParams;",
                 );
+                machine.eval(ARCHIVE_TEXT_ENDOWMENTS_JS);
                 let cursor = std::io::Cursor::new(bytes);
                 let archive = archive::load_archive(cursor)
                     .map_err(|e| XsnapError::Archive(format!("cannot read archive: {e}")))?;
-                if !archive::install_archive(&machine, &archive) {
+                if !archive::install_archive_async(&machine, &archive) {
                     return Err(XsnapError::Archive(
                         "archive installation failed".to_string(),
                     ));
                 }
                 machine.quiesce();
+                archive::entry_import_result(&machine)?;
             }
         }
         eprintln!("{label}: bootstrap eval complete");
     }
 
-    if supervised {
+    // This worker's pending death from an FFI-guarded panic, if one fired
+    // in an `extern "C"` callback during the run (design
+    // `designs/ironhorse-panic.md` § Scope: "The already-live FFI abort
+    // hazard"). Observed at a pure-Rust frame below and converted into
+    // `XsnapError::Panicked`, so only this one worker dies.
+    //
+    // The poison-drain contract, stated once for all six checkpoints below:
+    // `worker_io::ffi_panicked()` must be observed *before* every
+    // side-effecting call this run can reach on a poisoned worker, so a
+    // mid-mutation dead worker never commits an effect (a `suspend` snapshot,
+    // a `debug` reply) before its death is seen. In evaluation order the
+    // checkpoints are:
+    //   1. bootstrap-drain (below): before the loop's first blocking `recv`,
+    //      so a death during bootstrap eval is reported, not hung on.
+    //   2. pre-recv (loop top): before the blocking `recv_raw_envelope`.
+    //   3. mid-pump-before-drain: after `run_promise_jobs`, before dispatching
+    //      any envelope this pump iteration.
+    //   4. mid-pump-before-dispatch: inside the drain, before each subsequent
+    //      `handle_envelope`.
+    //   5. mid-pump-before-debug-flush: after the drain breaks, before
+    //      `flush_debug_outbound` ships any buffered `debug` envelope (the last
+    //      dispatched envelope's callbacks may have poisoned the worker).
+    //   6. post-crank (loop bottom): after the pump, before the meter report.
+    // Each check is `if ffi_panicked() { take; [break 'outer;] }`; the only
+    // variation is that checkpoint 1 falls through (no loop yet). Placement of
+    // each check *before* its guarded effect is the load-bearing invariant;
+    // driving a panic to fire at each specific site needs a Machine-level
+    // panic-injection harness (tracked follow-on; the `guard_ffi` unit suite
+    // pins the poison/short-circuit mechanics these checkpoints consume).
+    let mut ffi_death: Option<worker_io::FfiPanic> = None;
+
+    // A guarded `extern "C"` callback can panic during *bootstrap eval*
+    // above — the bundle's own guest JS calls `hostBase64Decode`,
+    // `hostUrlParse`, `host_trace`, `install_archive`, ... before the loop
+    // exists. Drain that poison *now*, before the supervised loop's first
+    // act is a **blocking** `recv_raw_envelope`: a bootstrap-time death
+    // would otherwise leave the worker registered and hung forever (dead but
+    // never reported), with every later callback silently short-circuited
+    // (design `designs/ironhorse-panic.md` § Scope: "The already-live FFI
+    // abort hazard"). Both run paths below are skipped when this fires, so
+    // control falls straight through to the teardown that returns
+    // `XsnapError::Panicked`.
+    if worker_io::ffi_panicked() {
+        ffi_death = worker_io::take_ffi_panic();
+        eprintln!("{label}: worker died from an FFI-guarded panic during bootstrap");
+    }
+    // Bootstrap eval ran guest JS; heal a `CAPTURING` flag stranded by an
+    // `fxAbort`->`longjmp` there before either run path below starts.
+    worker_io::reset_capturing();
+
+    if ffi_death.is_none() && supervised {
         eprintln!("{label}: entering main loop");
 
         // Enable metering — the callback checks the thread-local
@@ -1610,6 +1905,25 @@ pub fn run_xs_program(
             METERING_ABORTED.with(|a| a.set(false));
             let hard_limit = CRANK_HARD_LIMIT.with(|c| c.get());
             set_crank_limit(hard_limit);
+
+            // Heal a `CAPTURING` flag stranded `true` by a previous crank's
+            // `fxAbort`->`longjmp` (which can unwind past `guard_ffi_ret`'s
+            // restore); this pure-Rust crank boundary is a longjmp-proof point,
+            // so clearing it here keeps a stuck flag from permanently blinding
+            // this thread's panic diagnostics (design § "The already-live FFI
+            // abort hazard").
+            worker_io::reset_capturing();
+
+            // A guarded callback may have poisoned this worker on the
+            // *previous* crank's reactive pump. Observe it here, *before* the
+            // blocking recv below — otherwise a dead worker would block for an
+            // envelope it can no longer serve (every callback short-circuits),
+            // looking alive indefinitely.
+            if worker_io::ffi_panicked() {
+                ffi_death = worker_io::take_ffi_panic();
+                eprintln!("{label}: worker died from an FFI-guarded panic (pre-recv)");
+                break 'outer;
+            }
 
             // Block until the next envelope arrives.
             let frame = worker_io::with_transport(|t| t.recv_raw_envelope());
@@ -1631,12 +1945,13 @@ pub fn run_xs_program(
             // non-blocking envelope dispatch so that CapTP round-trips
             // can complete without deadlocking.
             //
-            // fxHasPendingJobs() is check-and-reset: returns 1 if any
-            // promise job was queued since the last call, then clears
-            // the flag. We loop `fxRunPromiseJobs` until no new jobs
-            // are queued, then drain inbound envelopes. If after
-            // draining we still have fresh jobs, repeat. When both
-            // promise jobs and envelopes are exhausted, break.
+            // fxMachineHasPendingJobs() is check-and-reset: returns 1
+            // if any promise job was queued on this machine since the
+            // last call, then clears the flag. We loop
+            // `fxRunPromiseJobs` until no new jobs are queued, then
+            // drain inbound envelopes. If after draining we still have
+            // fresh jobs, repeat. When both promise jobs and envelopes
+            // are exhausted, break.
             let mut metering_abort = false;
             loop {
                 // Drain all ready promise jobs (multiple turns may be
@@ -1657,7 +1972,7 @@ pub fn run_xs_program(
                             break;
                         }
                     }
-                    if unsafe { ffi::fxHasPendingJobs() } == 0 {
+                    if unsafe { ffi::fxMachineHasPendingJobs(machine.raw) } == 0 {
                         break;
                     }
                 }
@@ -1666,11 +1981,43 @@ pub fn run_xs_program(
                     break;
                 }
 
+                // A guarded host callback may have poisoned this worker while
+                // draining promise jobs above. Stop the pump *before*
+                // dispatching any further envelope this iteration:
+                // `handle_envelope` issues supervisor-side effects (a
+                // `suspend` snapshots the machine, a `debug` replies) that are
+                // NOT `guard_ffi`-wrapped, so a poisoned, mid-mutation worker
+                // could otherwise commit a real effect (e.g. persist a
+                // corrupted snapshot) before its death is observed at the
+                // crank boundary below. Poison must bracket every
+                // side-effecting call inside this multi-round pump, not only
+                // the crank's outer entry/exit (design
+                // `designs/ironhorse-panic.md` § Scope: "The already-live FFI
+                // abort hazard").
+                if worker_io::ffi_panicked() {
+                    ffi_death = worker_io::take_ffi_panic();
+                    eprintln!("{label}: worker died from an FFI-guarded panic (mid-pump)");
+                    break 'outer;
+                }
+
                 // Drain any envelopes that arrived while JS was running.
                 let mut got_envelope = false;
                 loop {
                     match worker_io::with_transport(|t| t.try_recv_raw_envelope()) {
                         Ok(Some(data)) => {
+                            // A prior `handle_envelope` in *this* drain can
+                            // itself run guest JS that panics in a guarded
+                            // callback and poisons the worker; never dispatch
+                            // another effect-bearing envelope on a dead,
+                            // mid-mutation machine.
+                            if worker_io::ffi_panicked() {
+                                ffi_death = worker_io::take_ffi_panic();
+                                eprintln!(
+                                    "{label}: worker died from an FFI-guarded \
+                                     panic (mid-pump, before envelope dispatch)"
+                                );
+                                break 'outer;
+                            }
                             got_envelope = true;
                             if matches!(handle_envelope(&machine, &data), EnvelopeAction::Suspend) {
                                 eprintln!("{label}: suspended (during pump)");
@@ -1683,6 +2030,22 @@ pub fn run_xs_program(
                             break 'outer;
                         }
                     }
+                }
+
+                // The last `handle_envelope` in the drain above can itself run
+                // guest JS that panics in a guarded callback and poisons the
+                // worker; the loop's pre-dispatch check does not cover it once
+                // the drain has broken. `flush_debug_outbound()` ships a raw
+                // `debug` envelope to the supervisor — a side effect that must
+                // not fire on a dead, mid-mutation worker — so observe the
+                // poison before flushing, consistent with the other checkpoints.
+                if worker_io::ffi_panicked() {
+                    ffi_death = worker_io::take_ffi_panic();
+                    eprintln!(
+                        "{label}: worker died from an FFI-guarded panic \
+                         (mid-pump, before debug flush)"
+                    );
+                    break 'outer;
                 }
 
                 // Flush any debug output generated during this pump
@@ -1698,7 +2061,7 @@ pub fn run_xs_program(
                 // No envelopes and no ready promise jobs. Check if
                 // any new jobs were queued during envelope handling
                 // (e.g., by sendRawFrame callbacks).
-                if unsafe { ffi::fxHasPendingJobs() } != 0 {
+                if unsafe { ffi::fxMachineHasPendingJobs(machine.raw) } != 0 {
                     continue;
                 }
 
@@ -1710,6 +2073,27 @@ pub fn run_xs_program(
             // ---- Crank end ----
             let steps = machine.current_computrons();
             set_crank_limit(0);
+
+            // The reactive pump above runs JS, so an `fxAbort`->`longjmp`
+            // (metering abort, recoverable OOM) may have stranded `CAPTURING`
+            // `true` mid-crank, past `guard_ffi_ret`'s restore. Clear it at this
+            // longjmp-proof boundary before the crank-end effects (meter report,
+            // `__shouldTerminate` eval) run any further callbacks.
+            worker_io::reset_capturing();
+
+            // A Rust panic in an `extern "C"` worker callback was caught at
+            // the FFI boundary this crank (the guard forbade it from
+            // unwinding past the C frame and aborting the whole daemon).
+            // Now that control is back in a pure-Rust frame, convert the
+            // poison marker into this worker's death.
+            if worker_io::ffi_panicked() {
+                ffi_death = worker_io::take_ffi_panic();
+                eprintln!(
+                    "{label}: worker died from an FFI-guarded panic \
+                     (used {steps} computrons)"
+                );
+                break 'outer;
+            }
 
             if metering_abort {
                 send_meter_report(steps, "terminated");
@@ -1728,14 +2112,29 @@ pub fn run_xs_program(
         }
 
         machine.end_metering();
-    } else {
+    } else if ffi_death.is_none() {
         // Run until idle: drain promise jobs and fire timers until
         // both queues are empty.
         machine.run_loop();
+        // Heal a `CAPTURING` flag stranded by an `fxAbort`->`longjmp` during
+        // this non-metered run before the poison drain and teardown below.
+        worker_io::reset_capturing();
+    }
+
+    // Catch a poison left by the non-metered (`run_loop`) path too.
+    if ffi_death.is_none() && worker_io::ffi_panicked() {
+        ffi_death = worker_io::take_ffi_panic();
     }
 
     unsafe { drop(Box::from_raw(powers_ptr)) };
     drop(machine);
+
+    if let Some(ffi_panic) = ffi_death {
+        return Err(XsnapError::Panicked {
+            message: ffi_panic.message,
+            location: ffi_panic.location,
+        });
+    }
     Ok(())
 }
 
@@ -1823,28 +2222,31 @@ pub fn run_xs_archive_loaded(loaded: &archive::LoadedArchive) -> Result<(), Xsna
     machine.register_worker_io();
     register_host_powers(&machine);
 
-    // Provide archive endowments.
-    machine.eval(
-        "globalThis.__archiveEndowments = { \
-            print: trace, trace, \
-            readFileText, writeFileText, readDir, mkdir, \
-            remove, rename, exists, isDir, readLink, \
-            openReader, read, closeReader, \
-            openWriter, write, closeWriter, \
-            openDir, closeDir, symlink, link, \
-            sha256, sha256Init, sha256Update, sha256Finish, \
-            randomHex256, ed25519Keygen, ed25519Sign, \
-            getPid, getEnv, joinPath, realPath \
-        };",
-    );
+    // This path skips the SES bootstrap, so evaluate the polyfills
+    // here (typeof-guarded, so a machine with native codecs keeps
+    // them) to guarantee the TextEncoder/TextDecoder globals the
+    // text endowments below hand into archive compartments.
+    machine.eval(POLYFILLS);
 
-    if !archive::install_archive(&machine, loaded) {
+    // Provide archive endowments (shared with the supervised path),
+    // then append the web-platform text codecs.
+    machine.eval(ARCHIVE_ENDOWMENTS_JS);
+    // URL/URLSearchParams ride the host's WHATWG parser; a separate
+    // statement to keep the endowments blob's conflict surface small.
+    machine.eval(URL_GLOBALS_JS);
+    machine.eval(
+        "__archiveEndowments.URL = globalThis.URL; \
+         __archiveEndowments.URLSearchParams = globalThis.URLSearchParams;",
+    );
+    machine.eval(ARCHIVE_TEXT_ENDOWMENTS_JS);
+
+    if !archive::install_archive_async(&machine, loaded) {
         return Err(XsnapError::Archive(
             "archive installation failed".to_string(),
         ));
     }
     machine.quiesce();
-    Ok(())
+    archive::entry_import_result(&machine)
 }
 
 #[cfg(test)]
@@ -1854,14 +2256,8 @@ mod debug_protocol_tests;
 mod tests {
     use super::*;
     use crate::worker_io::WorkerTransport;
-    use std::sync::Once;
-
-    static INIT: Once = Once::new();
-
     fn setup() {
-        INIT.call_once(|| {
-            initialize_shared_cluster();
-        });
+        ensure_shared_cluster();
     }
 
     fn new_machine() -> Machine {
@@ -1872,6 +2268,136 @@ mod tests {
     #[test]
     fn create_and_destroy_machine() {
         let _machine = new_machine();
+    }
+
+    /// The async `Compartment.prototype.import` path evaluates a
+    /// module using top-level await, where `importNow` would fail
+    /// with `TypeError: async module`. Foundation for the archive
+    /// loader's `loadHook` (top-level-await entry modules).
+    #[test]
+    fn async_import_evaluates_top_level_await_module() {
+        let machine = new_machine();
+        machine.eval("var __r = 'pending';");
+        machine.eval(
+            "var c = new Compartment({ \
+               resolveHook: function (s) { return s; }, \
+               loadHook: function (s) { \
+                 return { source: new ModuleSource('export const x = await Promise.resolve(42);') }; \
+               } \
+             }); \
+             c.import('./main.js').then( \
+               function (ns) { __r = 'ok:' + ns.x; }, \
+               function (e) { __r = 'err:' + e.message; }); \
+             undefined",
+        );
+        machine.quiesce();
+        match machine.eval("__r") {
+            Some(JsValue::String(s)) => assert_eq!(s, "ok:42"),
+            other => panic!("expected result string, got {:?}", other.map(|v| js_value_debug(&v))),
+        }
+    }
+
+    /// A cross-compartment edge expressed as the lazy
+    /// `{ namespace: <specifier>, compartment }` module descriptor
+    /// lets the engine drive the foreign module's async evaluation,
+    /// so top-level await works in dependencies too. (An eager
+    /// `foreignComp.import()` awaited inside `loadHook` deadlocks
+    /// the loader instead — hence the descriptor form.)
+    #[test]
+    fn async_import_links_top_level_await_dependency() {
+        let machine = new_machine();
+        machine.eval("var __r = 'pending';");
+        machine.eval(
+            "var dep = new Compartment({ \
+               resolveHook: function (s) { return s; }, \
+               loadHook: function (s) { \
+                 return { source: new ModuleSource('export const d = await Promise.resolve(7);') }; \
+               } \
+             }); \
+             var c = new Compartment({ \
+               resolveHook: function (s) { return s; }, \
+               loadHook: function (s) { \
+                 if (s === 'dep') { \
+                   return { namespace: './index.js', compartment: dep }; \
+                 } \
+                 return { source: new ModuleSource(\"import { d } from 'dep'; export const y = d + (await Promise.resolve(1));\") }; \
+               } \
+             }); \
+             c.import('./main.js').then( \
+               function (ns) { __r = 'ok:' + ns.y; }, \
+               function (e) { __r = 'err:' + e.message; }); \
+             undefined",
+        );
+        machine.quiesce();
+        match machine.eval("__r") {
+            Some(JsValue::String(s)) => assert_eq!(s, "ok:8"),
+            other => panic!("expected result string, got {:?}", other.map(|v| js_value_debug(&v))),
+        }
+    }
+
+    /// The WHATWG URL veneer end to end: parsing/normalization,
+    /// relative resolution, setter semantics (silent-ignore for
+    /// component setters, throw for `href`), and the two-way
+    /// URL <-> URLSearchParams linkage, all through the
+    /// rust-url-backed host functions.
+    #[test]
+    fn url_globals_provide_whatwg_url_and_search_params() {
+        let machine = new_machine();
+        machine.define_function("hostUrlParse", worker_io::host_url_parse, 2);
+        machine.define_function("hostUrlSet", worker_io::host_url_set, 3);
+        machine.define_function("hostFormUrlDecode", worker_io::host_form_urlencoded_decode, 1);
+        machine.define_function("hostFormUrlEncode", worker_io::host_form_urlencoded_encode, 1);
+        machine.eval(URL_GLOBALS_JS).expect("url globals eval failed");
+        let probe = r#"(function () {
+            var out = [];
+            var u = new URL('HTTPS://User:Pw@ExAmPle.com:8443/a/b/../c?x=1&y=2#frag');
+            out.push(u.href);
+            out.push([u.protocol, u.hostname, u.port, u.pathname, u.search, u.hash, u.origin].join('|'));
+            out.push(new URL('../up?q=1', 'https://example.com/a/b/c').href);
+            var d = new URL('https://example.com:443/x');
+            out.push(d.href + '|' + d.port);
+            d.port = 'nonsense';
+            d.protocol = 'not a scheme';
+            d.hash = 'h2';
+            d.pathname = 'y';
+            out.push(d.href);
+            var threw = 'no';
+            try { d.href = 'http://['; } catch (e) { threw = e.constructor.name; }
+            out.push(threw + ':' + URL.canParse('http://[') + ':' + URL.canParse('/p', 'https://e.com'));
+            var s = new URL('https://example.com/p?b=2&a=1&a=3');
+            var sp = s.searchParams;
+            out.push(sp.get('b') + '|' + sp.getAll('a').join(',') + '|' + sp.size);
+            sp.append('c', 'sp ce');
+            sp.sort();
+            out.push(s.search);
+            sp.delete('a', '3');
+            sp.set('b', '9');
+            out.push(s.href);
+            s.search = '?fresh=1';
+            out.push(sp.get('fresh') + '|' + sp.has('a') + '|' + sp.toString());
+            var solo = new URLSearchParams('a=%C3%A9&b=1+2');
+            out.push(solo.get('a') + '|' + solo.get('b') + '|' + solo.toString());
+            var it = [];
+            for (var pair of solo) it.push(pair[0] + '=' + pair[1]);
+            out.push(it.join('&'));
+            return out.join('\n');
+        })()"#;
+        let expected = "https://User:Pw@example.com:8443/a/c?x=1&y=2#frag\n\
+            https:|example.com|8443|/a/c|?x=1&y=2|#frag|https://example.com:8443\n\
+            https://example.com/a/up?q=1\n\
+            https://example.com/x|\n\
+            https://example.com/y#h2\n\
+            TypeError:false:true\n\
+            2|1,3|3\n\
+            ?a=1&a=3&b=2&c=sp+ce\n\
+            https://example.com/p?a=1&b=9&c=sp+ce\n\
+            1|false|fresh=1\n\
+            \u{e9}|1 2|a=%C3%A9&b=1+2\n\
+            a=\u{e9}&b=1 2";
+        match machine.eval(probe) {
+            Some(JsValue::String(s)) => assert_eq!(s, expected),
+            other => panic!("url probe failed: {:?}", other.map(|v| js_value_debug(&v))),
+        }
     }
 
     #[test]
@@ -2194,6 +2720,41 @@ mod tests {
             ),
             other => panic!("expected hash string, got {:?}", js_value_debug(&other)),
         }
+
+        // The binary one-shot path preserves bytes above ASCII and returns
+        // the digest as a fresh ArrayBuffer rather than a hex string.
+        match machine
+            .eval(
+                "(function () { \
+                    var digest = sha256Bytes(new Uint8Array([0, 127, 128, 255])); \
+                    return (digest instanceof ArrayBuffer) + ':' + \
+                      Array.from(new Uint8Array(digest), function (byte) { \
+                        return byte.toString(16).padStart(2, '0'); \
+                      }).join(''); \
+                })()",
+            )
+            .unwrap()
+        {
+            JsValue::String(s) => assert_eq!(
+                s,
+                "true:89273d2f70b93285bb7ddb4bcee86a5347ca7159352e3cbdd20c23e9d1e507d3"
+            ),
+            other => panic!("expected binary hash result, got {:?}", js_value_debug(&other)),
+        }
+
+        match machine
+            .eval("new Uint8Array(sha256Bytes(new Uint8Array())).length")
+            .unwrap()
+        {
+            JsValue::Integer(n) => assert_eq!(n, 32),
+            other => panic!("expected 32-byte hash, got {:?}", js_value_debug(&other)),
+        }
+
+        machine.eval(HOST_ALIASES).unwrap();
+        match machine.eval("hostSha256Bytes === sha256Bytes").unwrap() {
+            JsValue::Boolean(equal) => assert!(equal),
+            other => panic!("expected host alias comparison, got {:?}", js_value_debug(&other)),
+        }
     }
 
     #[test]
@@ -2288,6 +2849,64 @@ mod tests {
                 "host global should not be modified by guest compartment"),
             other => panic!("expected 'original', got {:?}", js_value_debug(&other)),
         }
+    }
+
+    #[test]
+    fn archive_text_endowments_provide_codecs() {
+        // The archive text endowments hand compartments working
+        // TextEncoder/TextDecoder (the POLYFILLS pair on a machine
+        // without native codecs) plus `atob`/`btoa`. The base64 codec
+        // is `@endo/base64`, bundled (see ARCHIVE_TEXT_ENDOWMENTS_JS),
+        // so it remains the behavioral oracle: the RFC 4648 §10 vectors
+        // below are lifted verbatim from `@endo/base64`'s own
+        // `test/main.test.js`. The endowment adds only the WHATWG shell:
+        // browser error semantics (`InvalidCharacterError`) and
+        // forgiving-base64 whitespace + optional-padding handling.
+        let machine = new_machine();
+        machine.eval(POLYFILLS);
+        machine.eval("globalThis.__archiveEndowments = {};");
+        machine.eval(ARCHIVE_TEXT_ENDOWMENTS_JS);
+        let verdict = machine
+            .eval_to_string(
+                "(function () { \
+                    var E = globalThis.__archiveEndowments; \
+                    var enc = new E.TextEncoder().encode('h\\u00e9\\u2603'); \
+                    var dec = new E.TextDecoder().decode(enc); \
+                    if (dec !== 'h\\u00e9\\u2603') return 'decode mismatch: ' + dec; \
+                    /* RFC 4648 §10 vectors — the @endo/base64 oracle set. */ \
+                    var vectors = [ \
+                        ['', ''], ['f', 'Zg=='], ['fo', 'Zm8='], \
+                        ['foo', 'Zm9v'], ['foob', 'Zm9vYg=='], \
+                        ['fooba', 'Zm9vYmE='], ['foobar', 'Zm9vYmFy'] \
+                    ]; \
+                    for (var i = 0; i < vectors.length; i++) { \
+                        var plain = vectors[i][0], coded = vectors[i][1]; \
+                        if (E.btoa(plain) !== coded) \
+                            return 'btoa(' + plain + '): ' + E.btoa(plain); \
+                        if (E.atob(coded) !== plain) \
+                            return 'atob(' + coded + '): ' + E.atob(coded); \
+                    } \
+                    /* Forgiving-base64: whitespace and absent padding. */ \
+                    if (E.atob(' aGVs\\nbG8= ') !== 'hello') return 'forgiving whitespace failed'; \
+                    if (E.atob('Zm8') !== 'fo') return 'forgiving unpadded failed'; \
+                    /* Binary round-trip (bytes outside ASCII). */ \
+                    if (E.atob(E.btoa('\\x0d\\x02\\x09\\xff\\xfe')) !== '\\x0d\\x02\\x09\\xff\\xfe') \
+                        return 'binary round-trip failed'; \
+                    /* Malformed / alphabet / padding edge cases reject as ICE. */ \
+                    var bad = ['a', 'Z%', 'aGVsbG8@']; \
+                    for (var j = 0; j < bad.length; j++) { \
+                        var threw = false; \
+                        try { E.atob(bad[j]); } catch (e) { threw = e.name === 'InvalidCharacterError'; } \
+                        if (!threw) return 'atob(' + bad[j] + ') must throw InvalidCharacterError'; \
+                    } \
+                    var threw2 = false; \
+                    try { E.btoa('\\u0100'); } catch (e) { threw2 = e.name === 'InvalidCharacterError'; } \
+                    if (!threw2) return 'btoa beyond U+00FF must throw InvalidCharacterError'; \
+                    return 'ok'; \
+                })()",
+            )
+            .unwrap();
+        assert_eq!(verdict, "ok");
     }
 
     #[test]
@@ -2889,6 +3508,129 @@ mod tests {
         }
     }
 
+    /// The synchronous install path (daemon-side `import_archive`)
+    /// resolves a module's relative imports against the module's own
+    /// directory: `./sibling.js` from `./lib/helper.js` is
+    /// `./lib/sibling.js`, not a package-root lookup.
+    #[test]
+    fn import_archive_nested_relative_imports() {
+        let map = make_archive_map(
+            vec![(
+                "app-v1",
+                "app",
+                vec![
+                    (".", archive::ModuleDescriptor::File {
+                        parser: "mjs".to_string(),
+                        location: Some("index.js".to_string()),
+                        sha512: None,
+                    }),
+                    ("./lib/helper.js", archive::ModuleDescriptor::File {
+                        parser: "mjs".to_string(),
+                        location: Some("lib/helper.js".to_string()),
+                        sha512: None,
+                    }),
+                    ("./lib/sibling.js", archive::ModuleDescriptor::File {
+                        parser: "mjs".to_string(),
+                        location: Some("lib/sibling.js".to_string()),
+                        sha512: None,
+                    }),
+                ],
+            )],
+            "app-v1",
+            ".",
+        );
+
+        let zip = make_test_zip(&map, &[
+            (
+                "app-v1/index.js",
+                "import { total } from './lib/helper.js'; export const result = total;",
+            ),
+            (
+                "app-v1/lib/helper.js",
+                "import { base } from './sibling.js'; export const total = base + 1;",
+            ),
+            (
+                "app-v1/lib/sibling.js",
+                "export const base = 20;",
+            ),
+        ]);
+
+        let loaded = archive::load_archive(std::io::Cursor::new(zip)).unwrap();
+        let machine = new_machine();
+        assert!(machine.import_archive(&loaded));
+
+        match machine.eval("__entryNs.result").unwrap() {
+            JsValue::Integer(n) => assert_eq!(n, 21),
+            other => panic!("expected 21, got {:?}", js_value_debug(&other)),
+        }
+    }
+
+    /// The synchronous install path (daemon-side `import_archive`)
+    /// evaluates CommonJS facades through the shared CJS loader: an
+    /// ESM entry imports a CJS module whose `require` pulls in a
+    /// sibling with `.js` completion.
+    #[test]
+    fn import_archive_cjs_require_linkage() {
+        let map = make_archive_map(
+            vec![(
+                "app-v1",
+                "app",
+                vec![
+                    (".", archive::ModuleDescriptor::File {
+                        parser: "mjs".to_string(),
+                        location: Some("index.js".to_string()),
+                        sha512: None,
+                    }),
+                    ("./calc.js", archive::ModuleDescriptor::File {
+                        parser: "mjs".to_string(),
+                        location: Some("calc.js".to_string()),
+                        sha512: None,
+                    }),
+                    ("./lib/add.js", archive::ModuleDescriptor::File {
+                        parser: "mjs".to_string(),
+                        location: Some("lib/add.js".to_string()),
+                        sha512: None,
+                    }),
+                ],
+            )],
+            "app-v1",
+            ".",
+        );
+
+        let zip = make_test_zip(&map, &[
+            (
+                "app-v1/index.js",
+                "import calc from './calc.js'; export const result = calc;",
+            ),
+            // Placeholder registry entries; the runtime loads these
+            // modules through the raw CJS sources injected below.
+            ("app-v1/calc.js", "export default 0;"),
+            ("app-v1/lib/add.js", "export default 0;"),
+        ]);
+
+        let mut loaded = archive::load_archive(std::io::Cursor::new(zip)).unwrap();
+        loaded.sources.insert(
+            ("app-v1".to_string(), "./calc.js".to_string()),
+            "export default __loadCjs(\"app-v1\", \"./calc.js\");\n".to_string(),
+        );
+        loaded.cjs_sources.insert(
+            ("app-v1".to_string(), "./calc.js".to_string()),
+            "var add = require('./lib/add');\nmodule.exports = add(1, 20);\n".to_string(),
+        );
+        loaded.cjs_sources.insert(
+            ("app-v1".to_string(), "./lib/add.js".to_string()),
+            "module.exports = function (a, b) { return a + b; };\n".to_string(),
+        );
+
+        let machine = new_machine();
+        assert!(machine.import_archive(&loaded));
+
+        match machine.eval("__entryNs.result").unwrap() {
+            JsValue::Integer(n) => assert_eq!(n, 21),
+            other => panic!("expected 21, got {:?}", js_value_debug(&other)),
+        }
+    }
+
     #[test]
     fn import_archive_make_pattern() {
         // Test the Endo convention: entry module exports make(powers)
@@ -2927,6 +3669,36 @@ mod tests {
             JsValue::String(s) => assert_eq!(s, "Hello from XS!"),
             other => panic!("expected greeting, got {:?}", js_value_debug(&other)),
         }
+    }
+
+    #[test]
+    fn import_archive_entry_throw_fails_cleanly() {
+        // A throw during the entry import — here a ReferenceError
+        // from an undefined global, the shape of a program run with
+        // a missing endowment — must come back as `false`, not
+        // crash the process.
+        let map = make_archive_map(
+            vec![(
+                "app-v1",
+                "app",
+                vec![("./main.js", archive::ModuleDescriptor::File {
+                    parser: "mjs".to_string(),
+                    location: Some("main.js".to_string()),
+                    sha512: None,
+                })],
+            )],
+            "app-v1",
+            "./main.js",
+        );
+
+        let zip = make_test_zip(&map, &[(
+            "app-v1/main.js",
+            "noSuchGlobal(42); export const unreachable = 1;",
+        )]);
+
+        let loaded = archive::load_archive(std::io::Cursor::new(zip)).unwrap();
+        let machine = new_machine();
+        assert!(!machine.import_archive(&loaded));
     }
 
     #[test]
@@ -3020,7 +3792,8 @@ mod tests {
         let polyfills = include_str!("polyfills.js");
         machine.eval(polyfills).expect("polyfills failed");
 
-        // Step 1: Evaluate SES boot (lockdown + HandledPromise)
+        // Step 1: Evaluate SES boot (HandledPromise shim; note that
+        // it does NOT lock down -- see the SES_BOOT docs above)
         let ses_boot = include_str!("ses_boot.js");
         eprintln!("ses_boot length: {}", ses_boot.len());
         // Use a very fine-grained error handler to get line info
@@ -3609,6 +4382,52 @@ mod tests {
         }
 
         debug::debug_reset();
+        worker_io::clear_transport();
+    }
+
+    #[test]
+    fn poisoned_worker_does_not_publish_debug_or_control_replies() {
+        use powers::debug;
+        debug::debug_reset();
+        let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Vec<u8>>::new()));
+        worker_io::install_transport(Box::new(MockTransport {
+            sent: std::sync::Arc::clone(&sent),
+        }));
+        // Queue real debugger output before a callback fails, so suppressing
+        // only the ack (or draining the torn buffer) does not pass this test.
+        debug::rust_debug_send(c"partial reply".as_ptr(), 13);
+        assert!(debug::debug_has_outbound());
+        worker_io::guard_ffi(|| panic!("debug callback failed"));
+        flush_debug_outbound();
+        send_control_response("debug-attached", 42);
+        assert!(sent.lock().unwrap().is_empty());
+        assert!(debug::debug_has_outbound(), "do not touch poisoned debug state");
+        assert_eq!(worker_io::take_ffi_panic().unwrap().message, "debug callback failed");
+        debug::debug_reset();
+        worker_io::clear_transport();
+    }
+
+    #[test]
+    fn suspend_rejects_open_native_handles_without_stopping_worker() {
+        let machine = new_machine();
+        machine.define_function("startHash", powers::crypto::host_sha256_init, 0);
+        machine.define_function("finishHash", powers::crypto::host_sha256_finish, 1);
+        machine.eval("var handle = startHash()");
+        assert!(powers::crypto::has_open_handles());
+        let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Vec<u8>>::new()));
+        worker_io::install_transport(Box::new(MockTransport { sent: sent.clone() }));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_str().unwrap().as_bytes();
+        assert!(matches!(handle_suspend(&machine, 123, path), EnvelopeAction::Continue));
+        let frames = sent.lock().unwrap();
+        let reply = envelope::decode_envelope(&frames[0]).unwrap();
+        assert_eq!(reply.verb, "suspend-error");
+        assert_eq!(reply.nonce, 123);
+        drop(frames);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        assert!(matches!(machine.eval("finishHash(handle)"), Some(JsValue::String(_))));
+        assert!(!powers::crypto::has_open_handles());
+        assert!(matches!(handle_suspend(&machine, 124, path), EnvelopeAction::Suspend));
         worker_io::clear_transport();
     }
 
@@ -4248,5 +5067,38 @@ mod tests {
         data.push(0x01);
 
         assert_eq!(decode_meter_config(&data), None);
+    }
+
+    #[test]
+    fn mem_read_rejects_an_overflowing_length() {
+        // `mem_read` switched `s.pos + size` to `checked_add` so a corrupted or
+        // adversarial snapshot `size` cannot wrap `usize` past the bounds check
+        // and index out of range. With `pos` at the top of the address space,
+        // any nonzero `size` overflows and must fail closed with the stream
+        // error code `1`, never write `ptr`, and never panic.
+        //
+        // Clear any poison a prior test on this reused harness thread may have
+        // left, so the guarded body actually runs rather than short-circuiting.
+        let _ = crate::worker_io::take_ffi_panic();
+        let data = [1u8, 2, 3, 4];
+        let mut s = MemReadStream {
+            data: &data,
+            pos: usize::MAX,
+        };
+        let mut dst = [0u8; 1];
+        let rc = unsafe {
+            mem_read(
+                &mut s as *mut _ as *mut c_void,
+                dst.as_mut_ptr() as *mut c_void,
+                1,
+            )
+        };
+        assert_eq!(rc, 1, "an overflowing pos+size must fail closed, not wrap");
+        assert_eq!(dst, [0u8; 1], "a failed read must not write the destination");
+        assert_eq!(s.pos, usize::MAX, "pos must be unchanged on a failed read");
+        assert!(
+            !crate::worker_io::ffi_panicked(),
+            "a bounds failure is a clean error return, not a panic",
+        );
     }
 }

@@ -1,0 +1,17 @@
+# engine=ironhorse features=default corpus=built-ins/Reflect/isExtensible tip=be13516fb6441b950ba8a3df97eb34062c186972
+built-ins/Reflect/isExtensible/isExtensible.js sloppy pass
+built-ins/Reflect/isExtensible/isExtensible.js strict pass
+built-ins/Reflect/isExtensible/length.js sloppy pass
+built-ins/Reflect/isExtensible/length.js strict pass
+built-ins/Reflect/isExtensible/name.js sloppy pass
+built-ins/Reflect/isExtensible/name.js strict pass
+built-ins/Reflect/isExtensible/not-a-constructor.js sloppy pass
+built-ins/Reflect/isExtensible/not-a-constructor.js strict pass
+built-ins/Reflect/isExtensible/return-abrupt-from-result.js sloppy pass
+built-ins/Reflect/isExtensible/return-abrupt-from-result.js strict pass
+built-ins/Reflect/isExtensible/return-boolean.js sloppy pass
+built-ins/Reflect/isExtensible/return-boolean.js strict pass
+built-ins/Reflect/isExtensible/target-is-not-object-throws.js sloppy pass
+built-ins/Reflect/isExtensible/target-is-not-object-throws.js strict pass
+built-ins/Reflect/isExtensible/target-is-symbol-throws.js sloppy pass
+built-ins/Reflect/isExtensible/target-is-symbol-throws.js strict pass

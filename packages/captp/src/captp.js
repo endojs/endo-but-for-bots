@@ -1,4 +1,5 @@
 /** @import {RemoteKit, Settler} from '@endo/eventual-send' */
+/** @import {CapData} from '@endo/marshal' */
 /** @import {CapTPSlot, TrapHost, TrapGuest, TrapImpl} from './types.js' */
 
 // Your app may need to `import '@endo/eventual-send/shim.js'` to get HandledPromise
@@ -25,7 +26,53 @@ import { makeFinalizingMap } from './finalize.js';
 
 export { E };
 
-const WELL_KNOWN_SLOT_PROPERTIES = harden(['answerID', 'questionID', 'target']);
+const { isArray } = Array;
+
+/**
+ * @param {unknown} value
+ * @returns {value is PropertyKey}
+ */
+const isPropertyKey = value =>
+  typeof value === 'string' ||
+  typeof value === 'number' ||
+  typeof value === 'symbol';
+
+/**
+ * @param {unknown} value
+ * @returns {PropertyKey}
+ */
+const assertPropertyKey = value =>
+  isPropertyKey(value) ? value : Fail`CapTP received an invalid property key`;
+
+/**
+ * @param {unknown} value
+ * @returns {value is [PropertyKey] | [null, unknown[]] | [PropertyKey, unknown[]]}
+ */
+const isDecodedMethod = value => {
+  if (!isArray(value)) {
+    return false;
+  }
+  const [prop, args] = value;
+  if (value.length === 1) {
+    return isPropertyKey(prop);
+  }
+  return (
+    value.length === 2 &&
+    (prop === null || isPropertyKey(prop)) &&
+    isArray(args)
+  );
+};
+
+/**
+ * @param {unknown} value
+ * @returns {value is [string, unknown[]]}
+ */
+const isDecodedTrapMethod = value =>
+  isArray(value) &&
+  value.length === 2 &&
+  typeof value[0] === 'string' &&
+  isArray(value[1]) &&
+  (value[0] === 'next' || value[0] === 'return' || value[0] === 'throw');
 
 const sink = () => {};
 harden(sink);
@@ -210,10 +257,21 @@ export const makeDefaultCapTPImportExportTables = ({
 };
 
 /**
+ * @typedef {object} CapTPRejectionContext context for a rejection observed by
+ * CapTP
+ * @property {'promise' | 'disconnect' | 'protocol'} kind which CapTP boundary
+ * observed the rejection
+ *
+ * @callback CapTPOnReject
+ * @param {any} error
+ * @param {CapTPRejectionContext} context
+ * @returns {void}
+ *
  * @typedef {object} CapTPOptions the options to makeCapTP
  * @property {(val: unknown, slot: CapTPSlot) => void} [exportHook]
  * @property {(val: unknown, slot: CapTPSlot) => void} [importHook]
- * @property {(err: any) => void} [onReject]
+ * @property {CapTPOnReject} [onReject] observes rejections without changing
+ * promise delivery. Callbacks that accept only `error` remain supported.
  * @property {number} [epoch] an integer tag to attach to all messages in order to
  * assist in ignoring earlier defunct instance's messages
  * @property {TrapGuest} [trapGuest] if specified, enable this CapTP (guest) to
@@ -223,6 +281,16 @@ export const makeDefaultCapTPImportExportTables = ({
  * objects marked with makeTrapHandler to synchronous clients (guests)
  * @property {boolean} [gcImports] if true, aggressively garbage collect imports
  * @property {(MakeCapTPImportExportTablesOptions) => CapTPImportExportTables} [makeCapTPImportExportTables] provide external import/export tables
+ * @property {(err: Error, errorId?: string) => void} [marshalSaveError]
+ * forwarded to the underlying `makeMarshal` call. Invoked after the
+ * marshal annotates the error with `Sent as ${errorId}`, giving callers
+ * a hook to capture the outbound errorId for tracing or correlation
+ * purposes.
+ * @property {(err: Error, errorId?: string) => void} [marshalLoadError]
+ * forwarded to the underlying `makeMarshal` call. Invoked for every
+ * error this CapTP decodes, with the wire-level errorId. Useful for a
+ * privileged downstream layer to associate the decoded error with the
+ * sender's locally captured context.
  * @property {boolean} [usePassStylePromiseInbound] When true, inbound
  *   `'p'`-prefixed slots produce a pass-style promise carrier (from
  *   `@endo/pass-style`'s `makePromise()`) rather than a native
@@ -233,6 +301,21 @@ export const makeDefaultCapTPImportExportTables = ({
  *   backward compatibility; opt in to migrate to the
  *   non-implicit-await semantics.
  */
+
+/** @type {CapTPRejectionContext} */
+const PROMISE_REJECTION = harden({
+  kind: /** @type {const} */ ('promise'),
+});
+
+/** @type {CapTPRejectionContext} */
+const DISCONNECT_REJECTION = harden({
+  kind: /** @type {const} */ ('disconnect'),
+});
+
+/** @type {CapTPRejectionContext} */
+const PROTOCOL_REJECTION = harden({
+  kind: /** @type {const} */ ('protocol'),
+});
 
 /**
  * Create a CapTP connection.
@@ -272,6 +355,8 @@ export const makeCapTP = (
     trapHost,
     gcImports = false,
     makeCapTPImportExportTables = makeDefaultCapTPImportExportTables,
+    marshalSaveError,
+    marshalLoadError,
     usePassStylePromiseInbound = false,
   } = opts;
 
@@ -292,10 +377,19 @@ export const makeCapTP = (
 
   /** @type {any} */
   let unplug = false;
-  /** @type {(reason?: any, returnIt?: boolean) => Promise<void> | Promise<never>} */
-  const quietReject = (reason = undefined, returnIt = true) => {
+  /**
+   * @param {any} [reason]
+   * @param {boolean} [returnIt]
+   * @param {CapTPRejectionContext} [context]
+   * @returns {Promise<void> | Promise<never>}
+   */
+  const quietReject = (
+    reason = undefined,
+    returnIt = true,
+    context = PROMISE_REJECTION,
+  ) => {
     if ((unplug === false || reason !== unplug) && reason !== undefined) {
-      onReject(reason);
+      onReject(reason, context);
     }
     if (!returnIt) {
       return Promise.resolve();
@@ -361,9 +455,7 @@ export const makeCapTP = (
   const send = obj => {
     sendStats[obj.type] = (sendStats[obj.type] || 0) + 1;
 
-    for (const prop of WELL_KNOWN_SLOT_PROPERTIES) {
-      sendSlot.add(obj[prop]);
-    }
+    // Commit the references that serializing this message's payload added.
     sendSlot.commit();
 
     // Don't throw here if unplugged, just don't send.
@@ -393,11 +485,55 @@ export const makeCapTP = (
       marshalName: `captp:${ourId}`,
       // TODO Temporary hack.
       // See https://github.com/Agoric/agoric-sdk/issues/2780
-      errorIdNum: 20000,
+      errorIdNum: 20_000,
       // TODO: fix captp to be compatible with smallcaps
       serializeBodyFormat: 'capdata',
+      marshalSaveError,
+      marshalLoadError,
     },
   );
+
+  /**
+   * @param {unknown} reason
+   * @returns {never}
+   */
+  const rejectMalformed = reason => {
+    // A malformed peer message can have imported slots before validation
+    // fails, so disconnect to discard all connection-local state.
+    // eslint-disable-next-line no-use-before-define
+    abortWithContext(reason, PROTOCOL_REJECTION);
+    throw reason;
+  };
+
+  /**
+   * @param {CapData<CapTPSlot>} encoded
+   * @returns {[PropertyKey] | [null, unknown[]] | [PropertyKey, unknown[]]}
+   */
+  const decodeMethod = encoded => {
+    try {
+      const decoded = unserialize(encoded);
+      return isDecodedMethod(decoded)
+        ? decoded
+        : Fail`CapTP received an invalid method`;
+    } catch (e) {
+      return rejectMalformed(e);
+    }
+  };
+
+  /**
+   * @param {CapData<CapTPSlot>} encoded
+   * @returns {[string, unknown[]]}
+   */
+  const decodeTrapMethod = encoded => {
+    try {
+      const decoded = unserialize(encoded);
+      return isDecodedTrapMethod(decoded)
+        ? decoded
+        : Fail`CapTP received an invalid trap iterator method`;
+    } catch (e) {
+      return rejectMalformed(e);
+    }
+  };
 
   /** @type {WeakMap<any, CapTPSlot>} */
   const valToSlot = new WeakMap(); // exports looked up by val
@@ -498,7 +634,7 @@ export const makeCapTP = (
 
     // Silence the unhandled rejection warning, but don't affect
     // the user's handlers.
-    promise.catch(e => quietReject(e, false));
+    promise.catch(e => quietReject(e, false, PROMISE_REJECTION));
 
     return harden({ promise, settler });
   };
@@ -514,7 +650,7 @@ export const makeCapTP = (
   const importExportTables = makeCapTPImportExportTables({
     gcImports,
     releaseSlot,
-    // eslint-disable-next-line no-use-before-define
+
     makeRemoteKit,
     usePassStylePromiseInbound,
   });
@@ -694,8 +830,17 @@ export const makeCapTP = (
         // We are dropping the last known reference to this slot.
         gcStats.DROPPED += 1;
         slotToNumRefs.delete(slot);
+        const exported = importExportTables.getExport(slot);
+        // The local object may outlive its remote references. Forget its
+        // reverse mapping too, so a later export allocates a fresh live slot.
+        if (exported !== undefined && valToSlot.get(exported) === slot) {
+          valToSlot.delete(exported);
+        }
         importExportTables.deleteExport(slot);
-        answers.delete(slot);
+        // Answers use the peer's question ID, not a locally reversed export
+        // slot. Deleting q+N would leave the stored q-N promise (and its
+        // fulfilled payload) retained for the lifetime of this connection.
+        answers.delete(slotID);
       }
     },
     // Remote is invoking a method or retrieving a property.
@@ -706,7 +851,7 @@ export const makeCapTP = (
       //   answers first; otherwise goes through unserializer
       const { questionID, target, trap } = obj;
 
-      const [prop, args] = unserialize(obj.method);
+      const [prop, args] = decodeMethod(obj.method);
       let val;
       if (answers.has(target)) {
         val = answers.get(target);
@@ -772,7 +917,7 @@ export const makeCapTP = (
       // otherwise this is property access
       let hp;
       if (!args) {
-        hp = HandledPromise.get(val, prop);
+        hp = HandledPromise.get(val, assertPropertyKey(prop));
       } else if (prop === null) {
         hp = HandledPromise.applyFunction(val, args);
       } else {
@@ -799,7 +944,7 @@ export const makeCapTP = (
       const resultP = trapIteratorResultP.get(questionID);
       resultP || Fail`CTP_TRAP_ITERATE did not expect ${questionID}`;
 
-      const [method, args] = unserialize(serialized);
+      const [method, args] = decodeTrapMethod(serialized);
 
       const getNextResultP = async () => {
         const result = await resultP;
@@ -881,19 +1026,28 @@ export const makeCapTP = (
     // The other side has signaled something has gone wrong.
     // Pull the plug!
     CTP_DISCONNECT(obj) {
-      const { reason = disconnectReason(ourId) } = obj;
+      const { reason = disconnectReason(ourId), graceful = false } = obj;
       if (unplug === false) {
-        // Reject with the original reason.
-        quietReject(obj.reason, false);
+        if (graceful !== true) {
+          // Report the original reason through `onReject`. A graceful
+          // disconnect is deliberate lifecycle, not an exception, so it
+          // still rejects pending settlers below but is never reported.
+          const rejectionContext =
+            localDisconnectContext ?? DISCONNECT_REJECTION;
+          quietReject(obj.reason, false, rejectionContext);
+        }
         unplug = reason;
         // Deliver the object, even though we're unplugged.
         Promise.resolve(rawSend(obj)).catch(sink);
       }
       // We no longer wish to subscribe to object finalization.
       importExportTables.didDisconnect();
+      trapIterator.clear();
+      trapIteratorResultP.clear();
       for (const settler of settlers.values()) {
         settler.reject(reason);
       }
+      settlers.clear();
     },
   };
 
@@ -932,25 +1086,47 @@ export const makeCapTP = (
         return false;
       }
 
-      for (const prop of WELL_KNOWN_SLOT_PROPERTIES) {
-        recvSlot.add(obj[prop]);
-      }
+      // These headers name a question or target, not a reference transfer.
+      // Payload references are already counted by convertSlotToVal.
       fn(obj);
       recvSlot.commit();
 
       return true;
     } catch (e) {
       recvSlot.abort();
-      quietReject(e, false);
+      quietReject(e, false, PROTOCOL_REJECTION);
 
       return false;
     }
   };
 
+  /** @type {CapTPRejectionContext | undefined} */
+  let localDisconnectContext;
+
+  /**
+   * @param {unknown} reason
+   * @param {CapTPRejectionContext} context
+   */
+  function abortWithContext(reason, context) {
+    localDisconnectContext = context;
+    try {
+      dispatch({ type: 'CTP_DISCONNECT', epoch, reason });
+    } finally {
+      localDisconnectContext = undefined;
+    }
+  }
+
   // Abort a connection.
   /** @param {unknown} [reason] */
   const abort = reason => {
-    dispatch({ type: 'CTP_DISCONNECT', epoch, reason });
+    abortWithContext(reason, DISCONNECT_REJECTION);
+  };
+
+  // Deliberately disconnect. Pending operations still reject with the
+  // reason, but neither side reports it through `onReject`.
+  /** @param {unknown} [reason] */
+  const shutdown = reason => {
+    dispatch({ type: 'CTP_DISCONNECT', epoch, reason, graceful: true });
   };
 
   const makeTrapHandler = (name, obj) => {
@@ -962,6 +1138,7 @@ export const makeCapTP = (
   // Put together our return value.
   const rets = {
     abort,
+    shutdown,
     dispatch,
     getBootstrap,
     getStats,

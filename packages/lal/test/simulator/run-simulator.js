@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // @ts-check
-/* global process, setTimeout */
 /**
  * Standalone runner for the Lal agent simulator.
  * Uses mock guest powers and real LLM providers (Anthropic, etc.) via env.
@@ -20,7 +19,7 @@ import '@endo/init';
 import { readFileSync, existsSync } from 'fs';
 import { resolve } from 'path';
 import { spawnWorkerLoop } from '../../agent.js';
-import { makeMockPowers } from './mock-powers.js';
+import { makeMockPowers } from '../../tools/mock-powers.js';
 
 const TIMEOUT_MS = 120_000;
 

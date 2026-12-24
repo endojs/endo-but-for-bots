@@ -1,7 +1,7 @@
 {
   "name": "@endo/ocapn",
-  "version": "1.0.0",
-  "description": null,
+  "version": "1.1.1",
+  "description": "A tentative implementation of the OCapN (Object Capability Network) protocol for Hardened JavaScript.",
   "keywords": [],
   "author": "Endo contributors",
   "license": "Apache-2.0",
@@ -21,6 +21,10 @@
     ".": "./index.js",
     "./netlayer/tcp-testing": "./src/netlayers/tcp-test-only.js",
     "./netlayer/ws": "./src/netlayers/websocket.js",
+    "./client/types": {
+      "types": "./src/client/types.js"
+    },
+    "./client/util": "./src/client/util.js",
     "./syrup": "./src/syrup/index.js",
     "./cbor": "./src/cbor/index.js",
     "./cryptography": "./src/cryptography.js",
@@ -33,11 +37,9 @@
   },
   "scripts": {
     "build": "exit 0",
-    "prepack": "git clean -fX -e node_modules/ && tsc --build tsconfig.build.json",
-    "postpack": "git clean -fX -e node_modules/",
     "lint": "yarn lint:types && yarn lint:eslint",
     "lint-fix": "yarn lint:eslint --fix && yarn lint:types",
-    "lint:eslint": "eslint '**/*.js'",
+    "lint:eslint": "eslint .",
     "lint:types": "tsc",
     "test": "ses-ava",
     "test:c8": "c8 ${C8_OPTIONS:-} ses-ava",
@@ -46,29 +48,37 @@
     "test:update-snapshots": "ses-ava --update-snapshots"
   },
   "dependencies": {
+    "@endo/ascii": "workspace:^",
+    "@endo/bytes": "workspace:^",
+    "@endo/cbor": "workspace:^",
+    "@endo/cbor-frame": "workspace:^",
     "@endo/eventual-send": "workspace:^",
     "@endo/harden": "workspace:^",
     "@endo/hex": "workspace:^",
+    "@endo/immutable-arraybuffer": "workspace:^",
     "@endo/init": "workspace:^",
     "@endo/marshal": "workspace:^",
     "@endo/nat": "workspace:^",
     "@endo/pass-style": "workspace:^",
     "@endo/promise-kit": "workspace:^",
     "@endo/stream": "workspace:^",
-    "@noble/curves": "^1.9.0",
-    "@noble/hashes": "^2.0.1",
-    "ws": "^8.20.0"
+    "@endo/syrup-frame": "workspace:^",
+    "@endo/utf8": "workspace:^",
+    "@noble/curves": "^2.4.0",
+    "@noble/hashes": "^2.4.0",
+    "ws": "^8.22.0"
   },
   "devDependencies": {
+    "@endo/chacha12": "workspace:^",
     "@endo/lockdown": "workspace:^",
+    "@endo/random": "workspace:^",
     "@endo/ses-ava": "workspace:^",
     "@types/ws": "^8",
     "ava": "catalog:dev",
     "c8": "catalog:dev",
-    "cbor": "^9.0.2",
+    "cbor": "^10.0.12",
     "eslint": "catalog:dev",
     "ses": "workspace:^",
-    "tsd": "catalog:dev",
     "typescript": "catalog:dev"
   },
   "files": [
@@ -84,11 +94,6 @@
   ],
   "publishConfig": {
     "access": "public"
-  },
-  "eslintConfig": {
-    "extends": [
-      "plugin:@endo/internal"
-    ]
   },
   "sesAvaConfigs": {
     "lockdown": "../../ava-endo-lockdown.config.mjs",

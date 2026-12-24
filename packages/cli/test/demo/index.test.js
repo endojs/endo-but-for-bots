@@ -1,4 +1,3 @@
-/* global process */
 import test from 'ava';
 import { $ } from 'execa';
 import fs from 'fs';
@@ -14,6 +13,7 @@ import * as confinedScript from './confined-script.js';
 import * as sendingMessages from './sending-messages.js';
 import * as namesInTransit from './names-in-transit.js';
 import * as mailboxesAreSymmetric from './mailboxes-are-symmetric.js';
+import * as inspectFormula from './inspect-formula.js';
 
 const testSerial = netListenAllowed ? test.serial : test.serial.skip;
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'endo-cli-'));
@@ -98,5 +98,13 @@ testSerial(
   makeSectionTest(
     execaDemo,
     withContext(daemonContext)(confinedScript.section),
+  ),
+);
+
+testSerial(
+  'inspect-formula',
+  makeSectionTest(
+    execaDemo,
+    withContext(daemonContext, counterExample.context)(inspectFormula.section),
   ),
 );

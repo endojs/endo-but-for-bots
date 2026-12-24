@@ -11,7 +11,7 @@ import harden from '@endo/harden';
 /**
  * @typedef {object} OcapnSessionCryptographyOptions
  * @property {WebAssembly.Module} wasmModule - The compiled WASM module
- * @property {(array: Uint8Array) => void} getRandomValues - Function to fill array with random values
+ * @property {(array: Uint8Array<ArrayBuffer>) => void} getRandomValues - Function to fill array with random values
  * @property {SigningKeys} [signingKeys] - Optional pre-generated signing keys
  * @property {number[]} [supportedEncodings] - Array of supported encoding versions (default: [0])
  */
@@ -101,7 +101,7 @@ export const encodeSupportedEncodingsInto = (bytes, supportedEncodings) => {
   const firstEncoding = Math.min(...supportedEncodings);
   let moreEncodingsMask = 0;
   for (const encoding of supportedEncodings) {
-    if (encoding > 65535) {
+    if (encoding > 65_535) {
       throw new Error(
         `Cannot support encoding versions beyond 65535, got ${encoding}`,
       );
@@ -111,7 +111,7 @@ export const encodeSupportedEncodingsInto = (bytes, supportedEncodings) => {
       continue;
     }
     // eslint-disable-next-line no-bitwise
-    const encodingBit = 0xff_ff & (1 << (encoding - firstEncoding - 1));
+    const encodingBit = 0xffff & (1 << (encoding - firstEncoding - 1));
     if (!encodingBit) {
       throw new Error(
         `Cannot simultaneously support encodings that are more than 16 versions apart, got ${supportedEncodings.join(', ')}`,
@@ -193,7 +193,7 @@ export const makeOcapnSessionCryptography = ({
           array = new Uint8Array(wasmInstance.exports.memory.buffer);
         }
         if (!buffer || detached) {
-          buffer = array.subarray(bufferOffset, bufferOffset + 65535);
+          buffer = array.subarray(bufferOffset, bufferOffset + 65_535);
         }
       },
     },
@@ -325,11 +325,15 @@ export const makeOcapnSessionCryptography = ({
       );
     } else if (code === 3) {
       throw new Error(
-        'OCapN Noise Protocol intended responder key is not a valid ed25519 verifying key',
+        'OCapN Noise Protocol intended responder key is not a valid, strong ed25519 verifying key',
       );
     } else if (code === 4) {
       throw new Error(
         "OCapN Noise Protocol could not write initiator's SYN message",
+      );
+    } else if (code !== 0) {
+      throw new Error(
+        `Failed invariant: OCapN Noise Protocol initiator_write_syn returned unknown code ${code}`,
       );
     }
 
@@ -390,6 +394,14 @@ export const makeOcapnSessionCryptography = ({
       throw new Error(
         "OCapN Noise Protocol responder cannot read initiator's SYN message",
       );
+    } else if (readCode === 5) {
+      throw new Error(
+        'OCapN Noise Protocol initiator verifying key does not match its Noise static key',
+      );
+    } else if (readCode !== 0) {
+      throw new Error(
+        `Failed invariant: OCapN Noise Protocol responder_read_syn returned unknown code ${readCode}`,
+      );
     }
 
     // Negotiate against the initiator's freshly-decrypted offer set.
@@ -429,6 +441,10 @@ export const makeOcapnSessionCryptography = ({
       throw new Error(
         'Failed invariant: OCapN Noise Protocol responder handshake did not complete after msg 2',
       );
+    } else if (writeCode !== 0) {
+      throw new Error(
+        `Failed invariant: OCapN Noise Protocol responder_write_synack returned unknown code ${writeCode}`,
+      );
     }
 
     synack.set(buffer.subarray(SYNACK_OFFSET, SYNACK_OFFSET + SYNACK_LENGTH));
@@ -465,6 +481,10 @@ export const makeOcapnSessionCryptography = ({
       throw new Error(
         "OCapN Noise Protocol initiator cannot read responder's SYNACK message",
       );
+    } else if (code !== 0) {
+      throw new Error(
+        `Failed invariant: OCapN Noise Protocol initiator_read_synack returned unknown code ${code}`,
+      );
     }
 
     const encoding = buffer[ACCEPTED_ENCODING_OFFSET];
@@ -485,7 +505,7 @@ export const makeOcapnSessionCryptography = ({
    * @throws {Error} If message is too long or encryption is not available
    */
   const encrypt = message => {
-    if (message.length > 65535 - 16) {
+    if (message.length > 65_535 - 16) {
       throw new Error(
         'OCapN Noise Protocol message exceeds maximum length for encryption',
       );
@@ -514,7 +534,7 @@ export const makeOcapnSessionCryptography = ({
         'OCapN Noise Protocol message not long enough for decryption',
       );
     }
-    if (message.length > 65535) {
+    if (message.length > 65_535) {
       throw new Error(
         'OCapN Noise Protocol message exceeds maximum length for decryption',
       );

@@ -5,6 +5,14 @@
   "description": "Stateless channel-mention agent — each mention starts a fresh LLM context",
   "author": "Endo contributors",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/endojs/endo.git",
+    "directory": "packages/jaine"
+  },
+  "bugs": {
+    "url": "https://github.com/endojs/endo/issues"
+  },
   "type": "module",
   "exports": {
     ".": "./agent.js",
@@ -23,21 +31,18 @@
     "@endo/errors": "workspace:^",
     "@endo/eventual-send": "workspace:^",
     "@endo/exo": "workspace:^",
+    "@endo/exo-stream": "workspace:^",
     "@endo/fae": "workspace:^",
     "@endo/far": "workspace:^",
     "@endo/init": "workspace:^",
     "@endo/lal": "workspace:^",
     "@endo/marshal": "workspace:^",
+    "@endo/pass-style": "workspace:^",
     "@endo/patterns": "workspace:^",
     "@endo/promise-kit": "workspace:^"
   },
   "devDependencies": {
     "@endo/cli": "workspace:^",
     "eslint": "catalog:dev"
-  },
-  "eslintConfig": {
-    "extends": [
-      "plugin:@endo/internal"
-    ]
   }
 }

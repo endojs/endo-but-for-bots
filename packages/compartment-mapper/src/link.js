@@ -53,6 +53,34 @@ const { apply } = Reflect;
 const { allSettled } = Promise;
 
 /**
+ * A resolve hook that passes `file://` URLs and leading-slash (absolute)
+ * paths through untouched, delegating everything else to `resolveFallback`.
+ *
+ * This is the default `resolveHook` for live-import paths. It ensures that
+ * runtime-computed dynamic `import()` specifiers of the form
+ * `file:///abs/path/mod.js` or `/abs/path/mod.js` survive the
+ * `resolveHook` stage and reach `importHook` intact, where they are resolved
+ * against the compartment map. `resolveFallback` would otherwise throw on
+ * the latter and mangle the former.
+ *
+ * Windows absolute paths such as `C:\dir\mod.js` need no case of their own:
+ * `resolveFallback` already returns them unchanged, since it recognizes only
+ * `.` and `..` segments as meaningful. They are likewise resolved in
+ * `importHook`, which unlike this hook has the `isAbsolute` power needed to
+ * distinguish them from bare package specifiers.
+ *
+ * @param {string} spec
+ * @param {string} referrer
+ * @returns {string}
+ */
+const resolveFallbackUnlessAbsolute = (spec, referrer) => {
+  if (spec.startsWith('file://') || spec.startsWith('/')) {
+    return spec;
+  }
+  return resolveFallback(spec, referrer);
+};
+
+/**
  * @template T
  * @type {(iterable: Iterable<Promise<T>>) => Promise<Array<PromiseSettledResult<T>>>}
  */
@@ -69,6 +97,13 @@ const DefaultCompartment = Compartment;
 const has = (object, key) => apply(hasOwnProperty, object, [key]);
 // q, as in quote, for strings in error messages.
 const { quote: q } = assert;
+
+// See section 3.1 of RFC 3986 URI Scheme Generic Syntax
+// https://www.rfc-editor.org/rfc/rfc3986#section-3.1
+// Scheme names are case-insensitive per the cited section, so the regex
+// accepts both cases on the prefix. Bundlers that produce specifiers like
+// `HTTP:` or `File:` are unusual but valid per the spec.
+const urlish = /^[a-zA-Z][a-zA-Z0-9+\-.]*:/;
 
 /**
  * For a full, absolute module specifier like "dependency",
@@ -105,6 +140,7 @@ const trimModuleSpecifierPrefix = (moduleSpecifier, prefix) => {
  * @param {FileUrlString} compartmentName
  * @param {Record<string, FileModuleConfiguration|CompartmentModuleConfiguration>} moduleDescriptors
  * @param {Record<string, ScopeDescriptor<FileUrlString>>} scopeDescriptors
+ * @param {boolean} archiveOnly
  * @returns {ModuleMapHook | undefined}
  */
 const makeModuleMapHook = (
@@ -113,6 +149,7 @@ const makeModuleMapHook = (
   compartmentName,
   moduleDescriptors,
   scopeDescriptors,
+  archiveOnly,
 ) => {
   // Build pattern matcher once per compartment if patterns exist.
   const { patterns } = /** @type {Partial<PackageCompartmentDescriptor>} */ (
@@ -127,6 +164,25 @@ const makeModuleMapHook = (
    */
   const moduleMapHook = moduleSpecifier => {
     compartmentDescriptor.retained = true;
+
+    if (archiveOnly && urlish.test(moduleSpecifier)) {
+      // When creating an archive of an application that imports a platform
+      // module like node:fs, we implicitly expect these to be provided by the
+      // host's importHook on the target platform. Freeze the synthesized
+      // descriptor so the cross-boundary return cannot be tampered with by a
+      // downstream caller.
+      return freeze({
+        source: freeze({
+          imports: freeze([]),
+          exports: freeze([]),
+          execute() {
+            throw new Error(
+              'Cannot import an application loaded strictly for analysis',
+            );
+          },
+        }),
+      });
+    }
 
     const moduleDescriptor = moduleDescriptors[moduleSpecifier];
     if (moduleDescriptor !== undefined) {
@@ -330,7 +386,7 @@ export const link = (
   options,
 ) => {
   const {
-    resolve = resolveFallback,
+    resolve = resolveFallbackUnlessAbsolute,
     makeImportHook,
     makeImportNowHook = impossibleImportNowHookMaker,
     parserForLanguage: parserForLanguageOption = {},
@@ -404,8 +460,7 @@ export const link = (
     /** @type {ShouldDeferError} */
     const shouldDeferError = language => {
       if (language && has(parserForLanguage, language)) {
-        return /** @type {ParserImplementation} */ (parserForLanguage[language])
-          .heuristicImports;
+        return parserForLanguage[language].heuristicImports;
       } else {
         // If language is undefined or there's no parser, the error we could consider deferring is surely related to
         // that. Nothing to throw here.
@@ -439,6 +494,7 @@ export const link = (
       compartmentName,
       modules,
       scopes,
+      archiveOnly,
     );
 
     const compartment = new Compartment({

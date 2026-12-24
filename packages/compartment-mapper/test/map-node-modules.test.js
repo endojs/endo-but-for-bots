@@ -22,7 +22,16 @@ const dirname = url.fileURLToPath(new URL('.', import.meta.url));
 
 /**
  * @import {ProjectFixture} from './test.types.js'
- * @import {FileUrlString, MapNodeModulesOptions, MaybeReadPowers, PackageCompartmentMapDescriptor, CanonicalName, SomePolicy, PackageDescriptor, UnknownCanonicalNameHook, PackageDependenciesHook, LogFn} from '../src/types.js'
+ * @import {MapNodeModulesOptions,
+ *   MaybeReadPowers,
+ *   PackageCompartmentMapDescriptor,
+ *   CanonicalName,
+ *   SomePolicy,
+ *   UnknownCanonicalNameHook,
+ *   PackageDependenciesHook,
+ *   LogFn,
+ FileUrlString,
+ * } from '../src/types.js'
  */
 
 const { keys, values } = Object;
@@ -54,7 +63,7 @@ const phonyFixture = /** @type {const} */ ({
   entrypoint: 'file:///node_modules/app/index.js',
 });
 
-test(`mapNodeModules() should return compartment descriptors containing shortest path`, async t => {
+test(`mapNodeModules - should return compartment descriptors containing shortest path`, async t => {
   const shortestPathFixture = new URL(
     'fixtures-shortest-path/node_modules/app/index.js',
     import.meta.url,
@@ -81,7 +90,7 @@ test(`mapNodeModules() should return compartment descriptors containing shortest
 });
 
 test.serial(
-  'mapNodeModules() should consider peerDependenciesMeta without corresponding peerDependencies when the dependency is present',
+  'mapNodeModules - should consider peerDependenciesMeta without corresponding peerDependencies when the dependency is present',
   async t => {
     t.plan(2);
     const moduleLocation = new URL(
@@ -100,7 +109,7 @@ test.serial(
   },
 );
 
-test('mapNodeModules() should not consider peerDependenciesMeta without corresponding peerDependencies when the dependency is missing', async t => {
+test('mapNodeModules - should not consider peerDependenciesMeta without corresponding peerDependencies when the dependency is missing', async t => {
   const moduleLocation = new URL(
     'fixtures-missing-optional-peer-dependencies/node_modules/app/index.js',
     import.meta.url,
@@ -955,5 +964,116 @@ test('mapNodeModules - packageDataHook provides all package data', async t => {
     receivedCanonicalNames,
     expectedCanonicalNames,
     'should receive exactly the expected canonical names from the project fixture',
+  );
+});
+
+test('mapNodeModules - bad project names - should throw an error if the package name is the same as the entry compartment', async t => {
+  const badNameFixture = new URL(
+    'fixtures-bad-package-name/node_modules/app/index.js',
+    import.meta.url,
+  ).href;
+
+  await t.throwsAsync(mapNodeModules(readPowers, badNameFixture), {
+    message: new RegExp(`must not have a "name" field of "\\$root\\$"`),
+  });
+});
+
+test('mapNodeModules - bad project names - should throw an error if the package name is the same as the attenuators compartment', async t => {
+  const badNameFixture = new URL(
+    'fixtures-bad-package-name/node_modules/app2/index.js',
+    import.meta.url,
+  ).href;
+
+  await t.throwsAsync(mapNodeModules(readPowers, badNameFixture), {
+    message: new RegExp(`must not have a "name" field of "<ATTENUATORS>"`),
+  });
+});
+
+test('additionalLocations - adds package to compartment map', async t => {
+  t.plan(3);
+
+  const fixtureDir = new URL(
+    'fixtures-dynamic-ancestor/node_modules/pantspack/pantspack.js',
+    import.meta.url,
+  ).href;
+  const projectLocation = new URL(
+    'fixtures-dynamic-ancestor/node_modules/webpackish-app/',
+    import.meta.url,
+  ).href;
+
+  const compartmentMap = await mapNodeModules(readPowers, fixtureDir, {
+    dev: true,
+    additionalLocations: [
+      {
+        location: /** @type {FileUrlString} */ (projectLocation),
+        modules: ['./pantspack.config.js'],
+      },
+    ],
+  });
+
+  const projectCompartment = values(compartmentMap.compartments).find(
+    c => c.name === 'webpackish-app',
+  );
+
+  t.truthy(
+    projectCompartment,
+    'webpackish-app should appear in the compartment map when added via additionalLocations',
+  );
+  t.truthy(
+    projectCompartment?.modules?.['webpackish-app/pantspack.config.js'],
+    'should contain pantspack.config.js',
+  );
+  t.truthy(
+    projectCompartment?.modules?.pantspack,
+    'should contain reference to pantspack compartment',
+  );
+});
+
+test('additionalLocations - project package absent without the option', async t => {
+  const fixtureDir = new URL(
+    'fixtures-dynamic-ancestor/node_modules/pantspack/pantspack.js',
+    import.meta.url,
+  ).href;
+
+  const compartmentMap = await mapNodeModules(readPowers, fixtureDir, {
+    dev: true,
+  });
+
+  const projectCompartment = values(compartmentMap.compartments).find(
+    c => c.name === 'webpackish-app',
+  );
+
+  t.falsy(
+    projectCompartment,
+    'webpackish-app should NOT appear when additionalLocations is not provided',
+  );
+});
+
+test('additionalLocations - empty "modules" prop graphs the package using inferred main entry point', async t => {
+  const fixtureDir = new URL(
+    'fixtures-dynamic-ancestor/node_modules/pantspack/pantspack.js',
+    import.meta.url,
+  ).href;
+  const projectLocation = new URL(
+    'fixtures-dynamic-ancestor/node_modules/webpackish-app/',
+    import.meta.url,
+  ).href;
+
+  const compartmentMap = await mapNodeModules(readPowers, fixtureDir, {
+    dev: true,
+    additionalLocations: [
+      {
+        location: /** @type {FileUrlString} */ (projectLocation),
+      },
+    ],
+  });
+
+  const projectCompartment = values(compartmentMap.compartments).find(
+    c => c.name === 'webpackish-app',
+  );
+
+  t.truthy(
+    projectCompartment,
+    'webpackish-app should appear even without explicit modules',
   );
 });

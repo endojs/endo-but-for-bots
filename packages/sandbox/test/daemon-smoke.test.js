@@ -12,9 +12,14 @@ import { E } from '@endo/eventual-send';
  * (`__getMethodNames__()`) and the documented Phase 0 contract
  * (`listBackends()` returning `[]`).
  *
- * A full end-to-end test that spins up a real daemon and uses
- * `E(host).makeUnconfined(...)` is deferred to Phase 1, where the bwrap
- * driver gives `listBackends()` a non-trivial result to round-trip.
+ * A separate `daemon-shipped provideHostPath` case spins up a real
+ * `@endo/daemon` and verifies that the host's `provideHostPath` method
+ * is wired correctly: `provideMount(path)` → grant the resulting Mount
+ * cap to a sandbox factory whose `scratchProvider` is the EndoHost →
+ * the factory's `resolveHostPath` round-trips the cap back to the
+ * original host filesystem path.  This is the daemon-side companion to
+ * the stub `provideHostPath` used by the backend-agnostic factory
+ * tests in `bwrap.test.js` / `podman.test.js`.
  */
 
 const stubScratchProvider = harden({
@@ -29,7 +34,7 @@ test('agent.js make() loads and returns a factory matching the documented shape'
 
   const factory = await agentModule.make(
     /** @type {any} */ (stubScratchProvider),
-    null,
+    undefined,
     {},
   );
   t.truthy(factory, 'make() returns a factory');
@@ -47,7 +52,7 @@ test('listBackends() round-trips the registered backends', async t => {
   const agentModule = await import('../src/agent.js');
   const factory = await agentModule.make(
     /** @type {any} */ (stubScratchProvider),
-    null,
+    undefined,
     {},
   );
   const backends = await E(factory).listBackends();
@@ -64,7 +69,7 @@ test('agent.js handles missing options gracefully', async t => {
   // argument; the agent must default `options` cleanly.
   const factory = await agentModule.make(
     /** @type {any} */ (stubScratchProvider),
-    null,
+    undefined,
   );
   const backends = await E(factory).listBackends();
   t.true(Array.isArray(backends));
@@ -72,4 +77,16 @@ test('agent.js handles missing options gracefully', async t => {
     backends.map(b => b.name).includes('bwrap'),
     'bwrap driver is registered without an options argument',
   );
+});
+
+test('an invalid owner context fences backend probes', async t => {
+  const agentModule = await import('../src/agent.js');
+  const factory = await agentModule.make(
+    /** @type {any} */ (stubScratchProvider),
+    null,
+  );
+  await new Promise(resolve => setImmediate(resolve));
+  await t.throwsAsync(E(factory).listBackends(), {
+    message: /owner has been cancelled/,
+  });
 });

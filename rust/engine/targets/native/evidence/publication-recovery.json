@@ -1,0 +1,38 @@
+{
+  "worker_sha256": {
+    "control": "34dd64aaf3e1336213af734d859e1e3d50142a636df508bd0af7ecf97a004f9e",
+    "candidate": "2ad1b13984169fb4ef0dec92ae74dbd2674094e31b9f4bfc92b94c6e25a83fb0",
+    "faults": "f545acf827276237aff5acd01c87f952fff64e19602bd118c0adb9c6193b2601"
+  },
+  "host": [
+    "native host first publication recovers after heap-sync fails",
+    "native host first publication recovers after rename fails",
+    "native host first publication recovers after directory-sync fails"
+  ],
+  "worker": [
+    "native SQLite first publication recovers after before-delete",
+    "native SQLite first publication recovers after after-delete",
+    "native SQLite first publication recovers after before-wal",
+    "native SQLite first publication recovers after after-wal",
+    "native SQLite first publication recovers after before-close",
+    "native SQLite first publication recovers after after-close",
+    "native SQLite first publication recovers after close-busy",
+    "native SQLite first publication recovers after wal-stat",
+    "native SQLite first publication recovers after journal-stat",
+    "native SQLite first publication recovers after seed-write",
+    "native SQLite first publication recovers after seed-sync",
+    "native SQLite first publication recovers after delete-write",
+    "native SQLite first publication recovers after delete-sync",
+    "native SQLite first publication recovers after checkpoint-write",
+    "native SQLite first publication recovers after checkpoint-sync",
+    "native SQLite first publication recovers after wal-write",
+    "native SQLite first publication recovers after wal-sync"
+  ],
+  "rust_revision": "d3892b0e1aa2751abd69af1f0083a2be39164059",
+  "fixture_sha256": {
+    "first-publication.patch": "47573729a4fd8a6ae86dd32a245a7bb2dd67581476aafc59376af289372ff0bd",
+    "publication-cuts.patch": "c85639851654455b1b0eb6644c4d0018c5c8fd78b444b3d3472609f55341e42a",
+    "publication-token.patch": "ec8b6111cc141ece3c9da7daa4e82579c2a682019079ea93e675dc7458713c6f",
+    "publication-fault.c": "62884b4efb976819e053b0aa9d88dcdfd193071853ec027446376825b55e379c"
+  }
+}

@@ -2,9 +2,10 @@
   "extends": "../../tsconfig.eslint-base.json",
   "include": [
     "*.js",
-    "*.ts",
     "src/**/*.js",
-    "src/**/*.ts",
+    "src/types.d.ts",
+    "src/types.test-d.ts",
     "test",
+    "tools/**/*.js",
   ]
 }

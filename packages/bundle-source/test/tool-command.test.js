@@ -1,4 +1,3 @@
-/* global Buffer, process */
 import test from '@endo/ses-ava/prepare-endo.js';
 
 import { spawn } from 'child_process';
@@ -17,7 +16,7 @@ const shellOut = () =>
     const child = spawn(
       'node',
       [
-        'bin/bundle-source',
+        'bin/bundle-source.cjs',
         '--cache-json',
         'bundles',
         'demo/circular/a.js',
@@ -54,7 +53,7 @@ const shellOutInvalidFormat = () =>
     const errorChunks = [];
     const child = spawn(
       'node',
-      ['bin/bundle-source', '--format', 'unsupported', 'demo/meaning.js'],
+      ['bin/bundle-source.cjs', '--format', 'unsupported', 'demo/meaning.js'],
       {
         cwd,
         env,

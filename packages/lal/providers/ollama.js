@@ -1,11 +1,13 @@
 // @ts-check
+import {
+  decodeImageResult,
+  imageResultText,
+} from '@endo/hosted-agent/image-result.js';
 /**
  * Native Ollama provider for the Lal agent.
  * Uses the `ollama` npm package directly for Ollama-specific features.
  * Adapted from llamadrome/ollama-backend.js.
  */
-
-import { Ollama } from 'ollama';
 
 /**
  * @typedef {object} CommonTool
@@ -44,8 +46,11 @@ const toOllamaTools = tools =>
 const toOllamaMessages = messages => {
   /** @type {import('ollama').Message[]} */
   const ollamaMessages = [];
+  /** @type {import('ollama').Message[]} */
+  const pendingImages = [];
 
   for (const msg of messages) {
+    if (msg.role !== 'tool') ollamaMessages.push(...pendingImages.splice(0));
     if (msg.role === 'system') {
       ollamaMessages.push({ role: 'system', content: msg.content });
     } else if (msg.role === 'user') {
@@ -66,15 +71,22 @@ const toOllamaMessages = messages => {
       }
       ollamaMessages.push(ollamaMsg);
     } else if (msg.role === 'tool') {
+      const image = decodeImageResult(msg.content);
       // Ollama expects tool results as a tool message
       ollamaMessages.push({
         role: 'tool',
-        content: msg.content,
+        content: imageResultText(msg.content),
       });
+      if (image)
+        pendingImages.push({
+          role: 'user',
+          content: 'Image returned by the preceding tool:',
+          images: [image.data],
+        });
     }
   }
 
-  return ollamaMessages;
+  return [...ollamaMessages, ...pendingImages];
 };
 
 /**
@@ -86,15 +98,26 @@ const toOllamaMessages = messages => {
  * @returns {{ chat: (messages: CommonChatMessage[], tools: CommonTool[]) => Promise<{ message: CommonChatMessage }> }}
  */
 export const makeOllamaProvider = ({ host, model, apiKey }) => {
-  const ollama = new Ollama({
-    ...(host && { host }),
-    headers: {
-      ...(apiKey && { Authorization: `Bearer ${apiKey}` }),
-    },
-  });
+  let clientP;
+
+  const getClient = async () => {
+    if (clientP === undefined) {
+      clientP = import('ollama').then(
+        ({ Ollama }) =>
+          new Ollama({
+            ...(host && { host }),
+            headers: {
+              ...(apiKey && { Authorization: `Bearer ${apiKey}` }),
+            },
+          }),
+      );
+    }
+    return clientP;
+  };
 
   return {
     async chat(messages, tools) {
+      const ollama = await getClient();
       console.log(
         `[LAL] Calling Ollama at ${host || 'localhost:11434'} with model: ${model}`,
       );
@@ -121,7 +144,7 @@ export const makeOllamaProvider = ({ host, model, apiKey }) => {
 
       // Handle tool calls if present
       const { tool_calls: toolCalls } = response.message || {};
-      if (toolCalls && toolCalls.length > 0) {
+      if (Array.isArray(toolCalls) && toolCalls.length > 0) {
         const idBase = `ollama_tool_${Date.now()}_`;
         message.tool_calls = toolCalls.map(
           (

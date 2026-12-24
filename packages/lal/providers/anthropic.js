@@ -1,10 +1,12 @@
 // @ts-check
+import { anthropicToolContent } from '@endo/hosted-agent/image-result.js';
 /**
  * Anthropic API provider for the Lal agent.
  * Converts our common message/tool format to Anthropic's API and back.
  */
 
-import Anthropic from '@anthropic-ai/sdk';
+/** @import { Anthropic } from '@anthropic-ai/sdk' */
+/** @typedef {import('@anthropic-ai/sdk').default} AnthropicClient */
 
 /**
  * @typedef {object} CommonTool
@@ -82,7 +84,7 @@ const toAnthropicMessages = messages => {
           {
             type: 'tool_result',
             tool_use_id: toolUseId,
-            content: msg.content,
+            content: anthropicToolContent(msg.content),
           },
         ],
       });
@@ -95,20 +97,30 @@ const toAnthropicMessages = messages => {
 /**
  * Create an Anthropic-backed chat provider.
  * @param {{ apiKey: string, model: string }} options
- * @returns {{ chat: (messages: CommonChatMessage[], tools: CommonTool[]) => Promise<{ message: CommonChatMessage }> }}
+ * @returns {{ chat: (messages: CommonChatMessage[], tools: CommonTool[]) => Promise<{ message: CommonChatMessage, usage?: Record<string, unknown> }> }}
  */
 export const makeAnthropicProvider = ({ apiKey, model }) => {
-  const client = new Anthropic({ apiKey });
+  /** @type {Promise<AnthropicClient> | undefined} */
+  let clientP;
+
+  /** @returns {Promise<AnthropicClient>} */
+  const getClient = async () => {
+    if (clientP === undefined) {
+      clientP = import('@anthropic-ai/sdk').then(
+        ({ default: AnthropicClient }) => new AnthropicClient({ apiKey }),
+      );
+    }
+    return clientP;
+  };
 
   return {
     async chat(messages, tools) {
+      const client = await getClient();
       const { system, messages: anthropicMessages } =
         toAnthropicMessages(messages);
       console.log('[LAL] Calling Anthropic API...');
-      console.log(
-        '[LAL] Messages:',
-        JSON.stringify(anthropicMessages, null, 2),
-      );
+      console.log('[LAL] Message count:', anthropicMessages.length);
+      /** @type {Anthropic.Message} */
       let response;
       try {
         response = await client.messages.create({
@@ -121,13 +133,17 @@ export const makeAnthropicProvider = ({ apiKey, model }) => {
         console.log('[LAL] Anthropic response received');
       } catch (error) {
         console.error('[LAL] Anthropic API error:', error);
-        const status = error?.status ?? error?.statusCode;
-        const errBody = error?.error ?? error?.body;
+        const err =
+          /** @type {{ status?: number, statusCode?: number, error?: { type?: string, message?: string }, body?: { type?: string, message?: string }, message?: string }} */ (
+            error
+          );
+        const status = err.status ?? err.statusCode;
+        const errBody = err.error ?? err.body;
         const isAuthError =
           status === 401 ||
           errBody?.type === 'authentication_error' ||
           /invalid x-api-key|api key|authentication/i.test(
-            errBody?.message || error?.message || '',
+            errBody?.message || err.message || '',
           );
         if (isAuthError) {
           throw new Error(
@@ -160,7 +176,36 @@ export const makeAnthropicProvider = ({ apiKey, model }) => {
         message.tool_calls = toolCalls;
       }
 
-      return { message };
+      // Anthropic's three input kinds are already disjoint, and it does not
+      // count thinking apart from output. The API does not say how large the
+      // model's window is, so that is reported as unknown.
+      const reported = response.usage;
+      if (!reported || typeof reported !== 'object') return { message };
+      const count = (/** @type {unknown} */ value) =>
+        typeof value === 'number' && Number.isFinite(value) && value > 0
+          ? Math.trunc(value)
+          : 0;
+      const usage = {
+        inputTokens: count(reported.input_tokens),
+        outputTokens: count(reported.output_tokens),
+        cachedInputTokens: count(reported.cache_read_input_tokens),
+        cacheWriteInputTokens: count(reported.cache_creation_input_tokens),
+        reasoningOutputTokens: 0,
+      };
+      return {
+        message,
+        usage: {
+          ...usage,
+          context: {
+            usedTokens:
+              usage.inputTokens +
+              usage.outputTokens +
+              usage.cachedInputTokens +
+              usage.cacheWriteInputTokens,
+            windowTokens: 0,
+          },
+        },
+      };
     },
   };
 };

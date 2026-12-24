@@ -36,8 +36,10 @@ import removeUnpermittedIntrinsics from './permits-intrinsics.js';
 import tameFunctionConstructors from './tame-function-constructors.js';
 import tameDateConstructor from './tame-date-constructor.js';
 import tameMathObject from './tame-math-object.js';
+import tameTemporalObject from './tame-temporal-object.js';
 import { tameNaNSideChannel } from './tame-nan-sidechannel.js';
 import tameRegExpConstructor from './tame-regexp-constructor.js';
+import tameUrlConstructor from './tame-url-constructor.js';
 import enablePropertyOverrides from './enable-property-overrides.js';
 import tameLocaleMethods from './tame-locale-methods.js';
 import {
@@ -242,6 +244,9 @@ export const repairIntrinsics = (options = {}) => {
     __hardenTaming__ = /** @type {'safe' | 'unsafe'} */ (
       getenv('LOCKDOWN_HARDEN_TAMING', 'safe', ['unsafe'])
     ),
+    urlBlobTaming = /** @type {'retain' | 'remove'} */ (
+      getenv('LOCKDOWN_URL_BLOB_TAMING', 'retain', ['remove'])
+    ),
     dateTaming, // deprecated
     mathTaming, // deprecated
     ...extraOptions
@@ -354,9 +359,11 @@ export const repairIntrinsics = (options = {}) => {
   addIntrinsics(tameDateConstructor());
   addIntrinsics(tameErrorConstructor(errorTaming, stackFiltering));
   addIntrinsics(tameMathObject());
+  addIntrinsics(tameTemporalObject());
   tameNaNSideChannel();
   addIntrinsics(tameRegExpConstructor(regExpTaming));
   addIntrinsics(tameSymbolConstructor());
+  addIntrinsics(tameUrlConstructor(urlBlobTaming));
   addIntrinsics(shimArrayBufferTransfer());
   addIntrinsics(tameModuleSource());
 
