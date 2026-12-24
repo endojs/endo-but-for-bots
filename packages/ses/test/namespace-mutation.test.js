@@ -107,7 +107,8 @@ test('cross-module namespace mutation: Node.js vs SES Compartment', async t => {
 
   // 1. Property descriptor shape.
   //    Node.js exposes a data descriptor (writable: true, with a value).
-  //    SES exposes an accessor descriptor (get/set, no value).
+  //    SES exposes an accessor descriptor (a getter with set: undefined, no
+  //    value); the JSON round trip drops get and set, so neither appears here.
   t.deepEqual(nodeOut.result.descriptor, {
     value: 'foo',
     writable: true,
