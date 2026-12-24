@@ -4,13 +4,14 @@ import '@endo/lockdown/commit-debug.js';
 
 import test from 'ava';
 
-import { HandledPromise, E } from './_get-hp.js';
 import {
   makeSubscribableKit,
   registerExternalPassStylePromise,
   resolveExternalPassStylePromise,
   rejectExternalPassStylePromise,
 } from '@endo/eventual-send/src/pass-style-promise.js';
+
+import { HandledPromise, E } from './_get-hp.js';
 
 test('makeSubscribableKit: returns a non-thenable promise carrier', t => {
   const { promise } = makeSubscribableKit();
@@ -532,7 +533,7 @@ test('subscribe after settle with throwing callback does not corrupt other subsc
 });
 
 test('onFirstSubscribe (Option A): fires once via HandledPromise.subscribe; second subscriber does not refire', async t => {
-  t.timeout(5_000);
+  t.timeout(5000);
   let count = 0;
   const { promise, settle } = makeSubscribableKit({
     onFirstSubscribe: () => {
@@ -565,7 +566,7 @@ test('onFirstSubscribe (Option A): fires once via HandledPromise.subscribe; seco
 });
 
 test('onFirstSubscribe (Option A): same-turn double subscribe yields exactly one notification', async t => {
-  t.timeout(5_000);
+  t.timeout(5000);
   let count = 0;
   const { promise } = makeSubscribableKit({
     onFirstSubscribe: () => {
@@ -581,7 +582,7 @@ test('onFirstSubscribe (Option A): same-turn double subscribe yields exactly one
 });
 
 test('onFirstSubscribe (Option A): fires when subscriber arrives transitively via HandledPromise.settle', async t => {
-  t.timeout(5_000);
+  t.timeout(5000);
   let count = 0;
   const { promise, settle } = makeSubscribableKit({
     onFirstSubscribe: () => {
@@ -598,7 +599,7 @@ test('onFirstSubscribe (Option A): fires when subscriber arrives transitively vi
 });
 
 test('onFirstSubscribe (Option A): producer settles before any subscriber; hook fires on the first late subscriber', async t => {
-  t.timeout(5_000);
+  t.timeout(5000);
   let count = 0;
   const { promise, settle } = makeSubscribableKit({
     onFirstSubscribe: () => {
@@ -628,7 +629,7 @@ test('onFirstSubscribe (Option A): producer settles before any subscriber; hook 
 });
 
 test('onFirstSubscribe (Option A): omitting the option is a no-op (existing behavior unchanged)', async t => {
-  t.timeout(5_000);
+  t.timeout(5000);
   // No options at all: the historical no-arg call form must still work.
   const { promise: a, settle: settleA } = makeSubscribableKit();
   /** @type {any} */
