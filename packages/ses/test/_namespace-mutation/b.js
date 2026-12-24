@@ -1,9 +1,9 @@
-// The whole point of this fixture is to observe the runtime's response to
-// writing to an `import * as` namespace, so the no-import-assign lint must
-// not interfere.
-/* eslint-disable no-import-assign */
-
-import * as foo from './a.js';
+// @ts-nocheck -- this fixture intentionally violates several typing
+// invariants to probe the runtime's handling of namespace mutation.
+/* eslint-disable no-import-assign -- the point of this fixture is to verify
+   that mutating the namespace object is rejected, both via direct assignment
+   and via Reflect.set. */
+import * as foo from './a.cjs';
 
 const result = {
   before: foo.x,
@@ -13,14 +13,12 @@ const result = {
 };
 
 try {
-  // @ts-expect-error TS2540 — namespace properties are read-only; the throw
-  // (or its absence) is exactly what we are measuring.
   foo.x = 'bar';
   result.assignThrew = false;
   result.afterAssign = foo.x;
 } catch (e) {
   result.assignThrew = true;
-  result.assignErrorName = /** @type {Error} */ (e).name;
+  result.assignErrorName = e.name;
 }
 
 result.reflectSetReturn = Reflect.set(foo, 'x', 'bar');
