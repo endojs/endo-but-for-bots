@@ -23,7 +23,7 @@
 //! first [`ParseError`] short-circuits the parse. No byte sequence
 //! panics the parser (the fuzz target in a later child depends on this).
 
-use crate::ast::{flags, node_name, Item, Node, Value};
+use crate::ast::{flags, node_name, Children, Item, Node, Value};
 use crate::error::LexError;
 use crate::lexer::{Lexeme, Lexer};
 use crate::meter::ParseMeter;
@@ -344,7 +344,7 @@ impl<'a> Parser<'a> {
         token: Token,
         line: u32,
         flags: u32,
-        children: Vec<Item>,
+        children: impl Into<Children>,
         value: Value,
     ) -> Node {
         let id = self.next_node_id.get().unwrap_or(u32::MAX);
@@ -625,8 +625,11 @@ impl<'a> Parser<'a> {
         if count > self.stack.len() {
             return Err(self.error(&format!("invalid {}", node_name(token))));
         }
-        let start = self.stack.len() - count;
-        let children: Vec<Item> = self.stack.split_off(start);
+        let children = if count == 1 {
+            Children::one(self.stack.pop().expect("one stack item"))
+        } else {
+            Children::from(self.stack.split_off(self.stack.len() - count))
+        };
         let node = self.new_node(
             token,
             line,

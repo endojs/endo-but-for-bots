@@ -201,8 +201,8 @@ pub struct Node {
     /// The `node->flags` word (see `flags`).
     pub flags: u32,
     /// Child slots, in XS's field order (`children[0]` is the
-    /// first-pushed / deepest-on-stack slot).
-    pub children: Vec<Item>,
+    /// first-pushed / deepest-on-stack slot). A lone child is held inline.
+    pub children: Children,
     /// Leaf payload for value-bearing nodes.
     pub value: Value,
     /// The height of this subtree in node and list levels (a leaf is 1),
@@ -214,7 +214,14 @@ pub struct Node {
 impl Node {
     /// A node of `token` at `line` over `children`, its depth computed from
     /// theirs.
-    pub fn new(token: Token, line: u32, flags: u32, children: Vec<Item>, value: Value) -> Node {
+    pub fn new(
+        token: Token,
+        line: u32,
+        flags: u32,
+        children: impl Into<Children>,
+        value: Value,
+    ) -> Node {
+        let children = children.into();
         let depth = 1 + children.iter().map(item_depth).max().unwrap_or(0);
         Node {
             id: u32::MAX,
@@ -229,7 +236,136 @@ impl Node {
 
     /// A childless node of `token` at `line` with no flags.
     pub fn leaf(token: Token, line: u32) -> Node {
-        Node::new(token, line, 0, Vec::new(), Value::None)
+        Node::new(token, line, 0, Children::default(), Value::None)
+    }
+}
+
+/// A node's child slots: a slice of [`Item`]s, the one-child case held inline.
+///
+/// Most nodes have exactly one child (a `Block` its `Statements`, a
+/// `Statements` its list, a `Statement` its expression), and a `Vec` of one
+/// is a second heap block per node: 48 bytes of malloc chunk beside the
+/// node's own 96. Holding the lone child in the node halves the allocations
+/// of such a tree and cuts about a third of its resident size
+/// (`regress-610026.js`'s `{}{}…` evals, two one-child nodes per block,
+/// went from about 290 to about 190 bytes per block). The slots read and
+/// write as a slice; only a change in their number goes through
+/// [`Children::push`], [`Children::pop`] or a conversion from `Vec<Item>`.
+#[derive(Clone)]
+pub struct Children(ChildSlots);
+
+#[derive(Clone)]
+enum ChildSlots {
+    Many(Vec<Item>),
+    One([Item; 1]),
+}
+
+impl Children {
+    /// One child, held inline.
+    pub fn one(item: Item) -> Children {
+        Children(ChildSlots::One([item]))
+    }
+
+    /// Append a child slot.
+    pub fn push(&mut self, item: Item) {
+        match &mut self.0 {
+            ChildSlots::Many(items) if !items.is_empty() => items.push(item),
+            ChildSlots::Many(_) => self.0 = ChildSlots::One([item]),
+            ChildSlots::One(_) => {
+                let ChildSlots::One([first]) =
+                    std::mem::replace(&mut self.0, ChildSlots::Many(Vec::new()))
+                else {
+                    unreachable!()
+                };
+                self.0 = ChildSlots::Many(vec![first, item]);
+            }
+        }
+    }
+
+    /// Remove and return the last child slot.
+    pub fn pop(&mut self) -> Option<Item> {
+        match &mut self.0 {
+            ChildSlots::Many(items) => items.pop(),
+            ChildSlots::One(_) => {
+                let ChildSlots::One([only]) =
+                    std::mem::replace(&mut self.0, ChildSlots::Many(Vec::new()))
+                else {
+                    unreachable!()
+                };
+                Some(only)
+            }
+        }
+    }
+
+    /// The child slots as a vector.
+    pub fn into_vec(self) -> Vec<Item> {
+        match self.0 {
+            ChildSlots::Many(items) => items,
+            ChildSlots::One([only]) => vec![only],
+        }
+    }
+}
+
+impl Default for Children {
+    fn default() -> Children {
+        Children(ChildSlots::Many(Vec::new()))
+    }
+}
+
+impl From<Vec<Item>> for Children {
+    fn from(mut items: Vec<Item>) -> Children {
+        if items.len() == 1 {
+            Children::one(items.pop().expect("one item"))
+        } else {
+            Children(ChildSlots::Many(items))
+        }
+    }
+}
+
+impl std::ops::Deref for Children {
+    type Target = [Item];
+    fn deref(&self) -> &[Item] {
+        match &self.0 {
+            ChildSlots::Many(items) => items,
+            ChildSlots::One(one) => one,
+        }
+    }
+}
+
+impl std::ops::DerefMut for Children {
+    fn deref_mut(&mut self) -> &mut [Item] {
+        match &mut self.0 {
+            ChildSlots::Many(items) => items,
+            ChildSlots::One(one) => one,
+        }
+    }
+}
+
+impl IntoIterator for Children {
+    type Item = Item;
+    type IntoIter = std::vec::IntoIter<Item>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.into_vec().into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a Children {
+    type Item = &'a Item;
+    type IntoIter = std::slice::Iter<'a, Item>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl PartialEq for Children {
+    fn eq(&self, other: &Children) -> bool {
+        **self == **other
+    }
+}
+
+impl std::fmt::Debug for Children {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (**self).fmt(f)
     }
 }
 
@@ -558,16 +694,37 @@ fn dump_string(units: &[u16]) -> String {
 /// wide and branching trees on a small stack and requires no allocation.
 impl Drop for Node {
     fn drop(&mut self) {
-        if self.children.is_empty() {
-            return;
-        }
-        let mut work = std::mem::take(&mut self.children);
+        let mut work = match std::mem::take(&mut self.children).0 {
+            ChildSlots::Many(items) if !items.is_empty() => items,
+            ChildSlots::Many(_) => return,
+            // A run of one-child nodes needs no worklist: each node gives up
+            // its child and drops childless, until a node with several
+            // children (or a list) supplies the worklist.
+            ChildSlots::One([mut item]) => loop {
+                match item {
+                    Item::Node(mut node) => match std::mem::take(&mut node.children).0 {
+                        ChildSlots::One([child]) => item = child,
+                        ChildSlots::Many(items) if !items.is_empty() => break items,
+                        ChildSlots::Many(_) => return,
+                    },
+                    Item::List(items) if !items.is_empty() => break items,
+                    Item::List(_) | Item::Symbol(_) | Item::Null => return,
+                }
+            },
+        };
         // How many outer worklists are parked, each at index 0 of the next.
         let mut links = 0usize;
         loop {
             if work.len() > usize::from(links > 0) {
                 let mut children = match work.pop() {
-                    Some(Item::Node(mut node)) => std::mem::take(&mut node.children),
+                    Some(Item::Node(mut node)) => match std::mem::take(&mut node.children).0 {
+                        // A lone child takes its parent's slot.
+                        ChildSlots::One([child]) => {
+                            push_in_place(&mut work, child);
+                            continue;
+                        }
+                        ChildSlots::Many(items) => items,
+                    },
                     Some(Item::List(list)) => list,
                     Some(Item::Symbol(_) | Item::Null) => continue,
                     None => break,
