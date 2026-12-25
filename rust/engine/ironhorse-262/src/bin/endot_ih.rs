@@ -43,6 +43,7 @@
 //! number of cases per process; each subprocess frees everything on exit.
 
 use ironhorse_262::expectations::{compare, Expectations, Header};
+use ironhorse_262::grade::{grade, Exceptions, GradeMode, KnownFailures};
 use ironhorse_262::report::RunReport;
 use ironhorse_262::test262::{collect_js, collect_js_batch, collect_js_direct, locate_test262};
 use ironhorse_262::xst::{run_files, Config, SesMode, DEFAULT_CASE_TIMEOUT_SECONDS};
@@ -63,6 +64,9 @@ fn main() {
     let mut expectations_path: Option<PathBuf> = None;
     let mut update_expectations: Option<PathBuf> = None;
     let mut strict_skip_reasons = false;
+    let mut known_failures_path: Option<PathBuf> = None;
+    let mut exceptions_path: Option<PathBuf> = None;
+    let mut grade_mode: Option<GradeMode> = None;
     let mut subtrees: Vec<String> = Vec::new();
 
     let mut args = std::env::args().skip(1);
@@ -179,6 +183,26 @@ fn main() {
                     })));
             }
             "--strict-skip-reasons" => strict_skip_reasons = true,
+            "--known-failures" => {
+                known_failures_path = Some(PathBuf::from(
+                    args.next()
+                        .unwrap_or_else(|| fail("--known-failures needs a path")),
+                ));
+            }
+            "--exceptions" => {
+                exceptions_path = Some(PathBuf::from(
+                    args.next()
+                        .unwrap_or_else(|| fail("--exceptions needs a path")),
+                ));
+            }
+            "--grade" => {
+                grade_mode = Some(
+                    args.next()
+                        .as_deref()
+                        .and_then(GradeMode::parse)
+                        .unwrap_or_else(|| fail("--grade needs normal or strict")),
+                );
+            }
             "-h" | "--help" => {
                 print!("{}", HELP);
                 return;
@@ -297,7 +321,38 @@ fn main() {
         fail(&msg);
     }
 
+    // The spec grade's records are read before any case runs, so a malformed
+    // list fails closed without a sweep.
+    let grading =
+        known_failures_path.is_some() || exceptions_path.is_some() || grade_mode.is_some();
+    let grade_mode = grade_mode.unwrap_or(GradeMode::Normal);
+    let read_list = |path: &PathBuf| {
+        std::fs::read_to_string(path)
+            .unwrap_or_else(|e| fail(&format!("could not read {}: {}", path.display(), e)))
+    };
+    let known_failures = known_failures_path
+        .as_ref()
+        .map(|path| {
+            KnownFailures::parse(&read_list(path)).unwrap_or_else(|e| {
+                fail(&format!(
+                    "bad known-failures list {}: {}",
+                    path.display(),
+                    e
+                ))
+            })
+        })
+        .unwrap_or_default();
+    let exceptions = exceptions_path
+        .as_ref()
+        .map(|path| {
+            Exceptions::parse(&read_list(path)).unwrap_or_else(|e| {
+                fail(&format!("bad exceptions table {}: {}", path.display(), e))
+            })
+        })
+        .unwrap_or_default();
+
     let rep = run_files(&cfg, &harness, &root, &files);
+    let spec_grade = grading.then(|| grade(&rep.observed, &known_failures, &exceptions));
 
     println!("{}", "=".repeat(72));
     println!(
@@ -330,10 +385,21 @@ fn main() {
             println!("  {}\n    {}", path, detail);
         }
     }
+    if let Some(g) = &spec_grade {
+        println!("{}", "-".repeat(72));
+        print!("{}", g.to_yaml(grade_mode));
+    }
     println!("{}", "=".repeat(72));
 
     if let Some(path) = &report_path {
-        match std::fs::write(path, rep.to_yaml()) {
+        let mut yaml = rep.to_yaml();
+        if let Some(g) = &spec_grade {
+            if !yaml.ends_with('\n') {
+                yaml.push('\n');
+            }
+            yaml.push_str(&g.to_yaml(grade_mode));
+        }
+        match std::fs::write(path, yaml) {
             Ok(()) => eprintln!("wrote report to {}", path.display()),
             Err(e) => fail(&format!(
                 "could not write report to {}: {}",
@@ -426,6 +492,18 @@ fn main() {
                 "RATCHET: {} gating drift(s); re-baseline with --update-expectations {}",
                 gating.len(),
                 path.display()
+            );
+            gate_failed = true;
+        }
+    }
+
+    // The spec grade gates beside the oracle axis, never instead of it.
+    if let Some(g) = &spec_grade {
+        if !g.passes(grade_mode) {
+            println!(
+                "GRADE NOT MET ({}): {} failing row(s)",
+                grade_mode.as_str(),
+                g.failing(grade_mode).count()
             );
             gate_failed = true;
         }
@@ -564,6 +642,15 @@ OPTIONS:
                              (the re-baseline that accepts a ratchet drift)
     --strict-skip-reasons    also gate when a skip's named reason moves (off by
                              default while the opcode surface still grows)
+    --known-failures FILE    the spec grade's exact case:mode known failures
+                             (a listed miss is XFAIL, a listed pass XPASS)
+    --exceptions FILE        the spec grade's exceptions table: case, kind
+                             (EXCEPTION, CONFLICT, INVALID_TEST), exact
+                             observation, reason
+    --grade normal|strict    gate on the spec grade (normal fails on FAIL and
+                             XPASS; strict also on XFAIL). Any of these three
+                             flags adds the report's grade: section; the
+                             oracle-agreement gate still applies
     -h, --help               print this help
 
 THIRD-HOST (ses-xs-parity axis, alongside `xst -l` and node+SES prelude):

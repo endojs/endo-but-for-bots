@@ -158,6 +158,7 @@ pub fn compile_failure_name(error: &ironhorse_compile::ParseError) -> &'static s
 pub mod compile_diff;
 pub mod expectations;
 pub mod frontmatter;
+pub mod grade;
 pub mod report;
 pub mod test262;
 pub mod xst;

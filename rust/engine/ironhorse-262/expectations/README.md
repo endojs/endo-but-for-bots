@@ -71,3 +71,31 @@ To compare an existing baseline:
 bash rust/engine/ironhorse-262/scripts/full-run.sh \
   --expectations-dir rust/engine/ironhorse-262/expectations/whole-tree
 ```
+
+## The spec grade
+
+`endot-ih` also grades each case and mode on Iron Horse's own observation,
+beside oracle agreement (`designs/ironhorse-test262-grading-discipline.md`).
+Only a pass earns credit: a shared failure, a limit abort, an
+oracle-dependent skip and a named gap are all misses on this axis.
+
+- `--known-failures FILE` lists exact `case:mode` IDs
+  (`language/x.js:strict`), one per line, `#` comments allowed, no
+  wildcards and no duplicates. A listed miss is `XFAIL`; a listed pass is
+  `XPASS`.
+- `--exceptions FILE` is a TSV of case path, kind, exact observation and
+  reason, with `\\`, `\t`, `\n` and `\r` escaped. The kinds are
+  `EXCEPTION` (an accepted gap), `CONFLICT` (the reason cites the
+  contradicting test by path) and `INVALID_TEST` (the reason cites the
+  40-hex upstream commit that fixed the test; the row is `EXCLUDED`). A
+  row matches only when every mode reproduces its observation exactly, the
+  token the observation lists record (`fail:"…"`, `skip:…`); a
+  "missing prerequisite" reason matches only an explicit missing-feature
+  skip, never a throw.
+- `--grade normal|strict`: normal fails on `FAIL` and `XPASS`, strict
+  also on `XFAIL`. Both come from the same run, and the report's `grade:`
+  section shows both with counts per tree.
+
+A panic (`ironhorse-worker-panic`), an interrupted run (`ironhorse-hang`)
+or a quarantined worker is always `FAIL`: neither list can excuse it, the
+known-failures writer refuses it, and the exceptions parser rejects it.
