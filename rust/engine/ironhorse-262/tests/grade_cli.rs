@@ -1,5 +1,5 @@
-//! The spec grade through the real CLI (design
-//! `designs/ironhorse-test262-grading-discipline.md`, rollout step 1):
+//! The spec grade through the real CLI (see
+//! `expectations/README.md`, "The spec grade"):
 //! `--known-failures`, `--exceptions` and `--grade` change the exit status
 //! and add the report's `grade:` section, beside the oracle-axis gate.
 

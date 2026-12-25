@@ -951,8 +951,8 @@ pub fn discover_batches(test_root: &Path) -> Vec<String> {
 }
 
 /// Discover the bounded batches of the `staging/` tree alone, the scope that
-/// is scored apart from the whole tree and never fails the grade (design
-/// `designs/ironhorse-test262-grading-discipline.md`, rollout step 3). The
+/// is scored apart from the whole tree and never fails the grade (see
+/// `expectations/README.md`, "The committed records"). The
 /// batches are named as [`discover_batches`] names them (`staging/…@@NNNN`),
 /// and the two plans are disjoint: together they partition `test/**` less
 /// `harness/`, so a case is graded once, under staging when it is staging's.

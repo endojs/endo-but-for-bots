@@ -1,5 +1,5 @@
-//! Staging is scored apart (design
-//! `designs/ironhorse-test262-grading-discipline.md`, rollout step 3): the
+//! Staging is scored apart (see
+//! `expectations/README.md`, "The committed records"): the
 //! whole-tree sweep never discovers `staging/`, `full-run.sh --staging`
 //! sweeps it alone into its own shards and known-failures list, a case in
 //! both staging and a proposal counts once, under staging, and staging's

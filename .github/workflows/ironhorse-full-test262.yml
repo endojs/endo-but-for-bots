@@ -145,7 +145,7 @@ jobs:
 
       - name: Known-failures ratchet
         # The spec grade's list may only shrink: an ID the previous commit's
-        # list lacks fails the night (designs/ironhorse-test262-grading-discipline.md).
+        # list lacks fails the night (rust/engine/ironhorse-262/expectations/README.md, "The spec grade").
         run: |
           set -euo pipefail
           base=""
@@ -190,7 +190,7 @@ jobs:
       - name: Sweep staging, scored apart (informational)
         # test262's staging/ tree is graded as its own tree against its own
         # shards and known-failures list. Its grade is informational until
-        # parity closes (designs/ironhorse-test262-grading-discipline.md,
+        # parity closes (rust/engine/ironhorse-262/expectations/README.md,
         # rollout step 3), so this step never fails the night; the summary
         # reports its grade and its exit status.
         if: always()

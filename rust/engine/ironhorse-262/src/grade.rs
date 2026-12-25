@@ -1,6 +1,6 @@
 //! The spec grade: test262 graded on Iron Horse's own observations, beside
-//! the oracle-agreement axis (design
-//! `designs/ironhorse-test262-grading-discipline.md`, rollout step 1).
+//! the oracle-agreement axis (see
+//! `expectations/README.md`, "The spec grade").
 //!
 //! Every observed (case, mode) receives one verdict:
 //!
@@ -455,8 +455,8 @@ pub fn tree(path: &str) -> &str {
 }
 
 /// The test262 tree a sweep scores apart from the whole tree: its grade is
-/// reported, never gated (Kris's answer 5: staging is informational until
-/// parity closes).
+/// reported, never gated (staging is informational until parity with XS
+/// closes).
 pub const STAGING: &str = "staging";
 
 /// Is this case in the staging tree?

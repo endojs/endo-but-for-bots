@@ -594,8 +594,8 @@ struct Eval {
     spec_pass: bool,
 }
 
-/// The spec grade's verdict on one run, judged on ironhorse alone (design
-/// `designs/ironhorse-test262-grading-discipline.md`, § Two axes in one run):
+/// The spec grade's verdict on one run, judged on ironhorse alone (see
+/// `expectations/README.md`, "The spec grade"):
 /// a covered pass, or what the runner would call covered with the oracle's
 /// vote removed. A positive case passes when ironhorse ran it to a normal
 /// return; an async case must also have called `$DONE` without error and left

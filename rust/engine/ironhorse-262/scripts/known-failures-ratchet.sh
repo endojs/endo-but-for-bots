@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # known-failures-ratchet.sh — the shrink-only rule on the spec grade's records
-# (designs/ironhorse-test262-grading-discipline.md, § Three records).
+# (expectations/README.md, "The committed records").
 #
 # Usage: known-failures-ratchet.sh [--base REF]
 #

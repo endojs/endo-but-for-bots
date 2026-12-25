@@ -1,5 +1,5 @@
 # The 100 rows grade-migrate could not place, sorted by hand (step 2 of
-# designs/ironhorse-test262-grading-discipline.md) against the spec-grade
+# ../README.md, "The spec grade") against the spec-grade
 # sweep of endot-ih at test262 be13516fb6441b950ba8a3df97eb34062c186972,
 # on the whole-tree lists as llm holds them.
 # grade: PASS (Iron Horse alone passes; nothing recorded) or MISS (in

@@ -75,7 +75,7 @@ bash rust/engine/ironhorse-262/scripts/full-run.sh \
 ## The spec grade
 
 `endot-ih` also grades each case and mode on Iron Horse's own observation,
-beside oracle agreement (`designs/ironhorse-test262-grading-discipline.md`).
+beside oracle agreement.
 The oracle has no vote: a positive case passes when Iron Horse runs it to
 a normal return (an async case also signals `$DONE` success), an early
 negative when Iron Horse's front end rejects it, and a runtime negative

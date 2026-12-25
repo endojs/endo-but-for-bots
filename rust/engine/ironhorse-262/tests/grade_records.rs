@@ -1,5 +1,5 @@
-//! The spec grade's committed records (design
-//! `designs/ironhorse-test262-grading-discipline.md`, rollout step 2):
+//! The spec grade's committed records (see
+//! `expectations/README.md`, "The committed records"):
 //! `expectations/known-failures.txt` and `expectations/exceptions.tsv` parse
 //! as the grader reads them, the list is sorted and holds no panic, and the
 //! hand sort of the 100 rows grade-migrate could not place covers exactly

@@ -197,7 +197,7 @@ tree the whole-tree discovery leaves out, so no case is graded twice. It has
 its own shards and manifest, `../expectations/staging/`, and its own
 known-failures list, `../expectations/known-failures-staging.txt`; the
 whole-tree records are untouched. Its spec grade is informational until
-parity closes (design rollout step 3, Kris's answer 5): the runner reports
+parity with XS closes: the runner reports
 it under `--grade-informational` and a `FAIL` or `XPASS` never fails the
 sweep, though an observation drift or an incomplete sweep still does. The
 nightly runs it after the whole tree in a `continue-on-error` step, and the
