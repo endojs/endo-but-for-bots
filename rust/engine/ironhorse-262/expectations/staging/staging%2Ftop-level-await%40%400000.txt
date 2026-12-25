@@ -1,0 +1,2 @@
+# engine=ironhorse features=default corpus=staging/top-level-await tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/top-level-await/tla-hang-entry.js sloppy skip:unsupported-opcode:module:dynamic-import

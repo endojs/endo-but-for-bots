@@ -1,0 +1,11 @@
+# engine=ironhorse features=default corpus=staging/sm/ArrayBuffer tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/ArrayBuffer/CloneArrayBuffer.js sloppy pass
+staging/sm/ArrayBuffer/CloneArrayBuffer.js strict pass
+staging/sm/ArrayBuffer/bug1777413.js sloppy pass
+staging/sm/ArrayBuffer/bug1777413.js strict pass
+staging/sm/ArrayBuffer/constructorNotCallable.js sloppy pass
+staging/sm/ArrayBuffer/constructorNotCallable.js strict pass
+staging/sm/ArrayBuffer/getter-name.js sloppy pass
+staging/sm/ArrayBuffer/getter-name.js strict pass
+staging/sm/ArrayBuffer/slice-species.js sloppy skip:shared-positive-test-failure
+staging/sm/ArrayBuffer/slice-species.js strict skip:shared-positive-test-failure

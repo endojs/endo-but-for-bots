@@ -1,0 +1,25 @@
+# engine=ironhorse features=default corpus=staging/sm/Iterator/prototype/forEach tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Iterator/prototype/forEach/check-fn-after-getting-iterator.js sloppy pass
+staging/sm/Iterator/prototype/forEach/check-fn-after-getting-iterator.js strict pass
+staging/sm/Iterator/prototype/forEach/descriptor.js sloppy pass
+staging/sm/Iterator/prototype/forEach/descriptor.js strict pass
+staging/sm/Iterator/prototype/forEach/error-from-correct-realm.js sloppy skip:shared-positive-test-failure
+staging/sm/Iterator/prototype/forEach/error-from-correct-realm.js strict skip:shared-positive-test-failure
+staging/sm/Iterator/prototype/forEach/fn-not-callable-throws.js sloppy pass
+staging/sm/Iterator/prototype/forEach/fn-not-callable-throws.js strict pass
+staging/sm/Iterator/prototype/forEach/fn-throws-close-iterator.js sloppy pass
+staging/sm/Iterator/prototype/forEach/fn-throws-close-iterator.js strict pass
+staging/sm/Iterator/prototype/forEach/forEach.js sloppy pass
+staging/sm/Iterator/prototype/forEach/forEach.js strict pass
+staging/sm/Iterator/prototype/forEach/length.js sloppy pass
+staging/sm/Iterator/prototype/forEach/length.js strict pass
+staging/sm/Iterator/prototype/forEach/name.js sloppy pass
+staging/sm/Iterator/prototype/forEach/name.js strict pass
+staging/sm/Iterator/prototype/forEach/next-throws-iterator-not-closed.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/Iterator/prototype/forEach/next-throws-iterator-not-closed.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/Iterator/prototype/forEach/proxy.js sloppy pass
+staging/sm/Iterator/prototype/forEach/proxy.js strict pass
+staging/sm/Iterator/prototype/forEach/this-not-iterator-throws.js sloppy pass
+staging/sm/Iterator/prototype/forEach/this-not-iterator-throws.js strict pass
+staging/sm/Iterator/prototype/forEach/value-throws-iterator-not-closed.js sloppy pass
+staging/sm/Iterator/prototype/forEach/value-throws-iterator-not-closed.js strict pass

@@ -1,0 +1,5 @@
+# engine=ironhorse features=default corpus=staging/explicit-resource-management/Symbol/dispose tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/explicit-resource-management/Symbol/dispose/cross-realm.js sloppy skip:shared-positive-test-failure
+staging/explicit-resource-management/Symbol/dispose/cross-realm.js strict skip:shared-positive-test-failure
+staging/explicit-resource-management/Symbol/dispose/prop-desc.js sloppy pass
+staging/explicit-resource-management/Symbol/dispose/prop-desc.js strict pass

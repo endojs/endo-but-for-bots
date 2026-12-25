@@ -1,0 +1,5 @@
+# engine=ironhorse features=default corpus=staging/sm/Boolean tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Boolean/15.6.4.2.js sloppy pass
+staging/sm/Boolean/15.6.4.2.js strict pass
+staging/sm/Boolean/no-boolean-toJSON.js sloppy pass
+staging/sm/Boolean/no-boolean-toJSON.js strict pass

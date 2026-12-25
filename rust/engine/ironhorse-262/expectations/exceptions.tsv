@@ -1,0 +1,6 @@
+# The spec grade's exceptions: case, kind (EXCEPTION, CONFLICT, INVALID_TEST),
+# exact escaped observation, reason; tab-separated
+# (README.md, "The spec grade"). A row lands only in a
+# pull request a named human maintainer approves; until
+# then every miss is a known failure. Drafts for review:
+# grade-drafts/exceptions.tsv.

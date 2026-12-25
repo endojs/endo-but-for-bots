@@ -1,6 +1,8 @@
 # A bounded, resumable whole-tree sweep runs nightly with a committed
-# per-mode expectation ratchet. Manual bounded subtrees remain useful for
-# investigation; ordinary PR CI gates the complete checked-in Ironhorse corpus.
+# per-mode expectation ratchet and the spec grade (Iron Horse alone, normal
+# grading against expectations/known-failures.txt, whose list may only
+# shrink). Manual bounded subtrees remain useful for investigation; ordinary
+# PR CI gates the complete checked-in Ironhorse corpus.
 name: Ironhorse full test262 sweep
 
 on:
@@ -137,6 +139,20 @@ jobs:
           persist-credentials: false
           # The XS oracle links the moddable C submodule.
           submodules: true
+          # The known-failures ratchet compares the list with the previous
+          # commit's.
+          fetch-depth: 2
+
+      - name: Known-failures ratchet
+        # The spec grade's list may only shrink: an ID the previous commit's
+        # list lacks fails the night (rust/engine/ironhorse-262/expectations/README.md, "The spec grade").
+        run: |
+          set -euo pipefail
+          base=""
+          if git rev-parse --verify --quiet HEAD^ >/dev/null; then
+            base=HEAD^
+          fi
+          bash rust/engine/ironhorse-262/scripts/known-failures-ratchet.sh ${base:+--base "$base"}
 
       - name: Cache Cargo downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -160,9 +176,51 @@ jobs:
           if [ "${SUBTREE}" != "full" ]; then
             arguments+=(--subtree "${SUBTREE}")
           elif [ "${ORACLE:-on}" = "on" ]; then
-            arguments+=(--expectations-dir "$GITHUB_WORKSPACE/rust/engine/ironhorse-262/expectations/whole-tree")
+            expectations="$GITHUB_WORKSPACE/rust/engine/ironhorse-262/expectations"
+            # The observation ratchet and the spec grade gate together: a new
+            # spec-grade failure (FAIL) or a fixed known failure still listed
+            # (XPASS) fails the night, as a drifted observation does.
+            arguments+=(--expectations-dir "$expectations/whole-tree"
+              --known-failures "$expectations/known-failures.txt"
+              --exceptions "$expectations/exceptions.tsv"
+              --grade normal)
           fi
           bash rust/engine/ironhorse-262/scripts/full-run.sh "${arguments[@]}"
+
+      - name: Sweep staging, scored apart (informational)
+        # test262's staging/ tree is graded as its own tree against its own
+        # shards and known-failures list. Its grade is informational until
+        # parity closes (rust/engine/ironhorse-262/expectations/README.md,
+        # rollout step 3), so this step never fails the night; the summary
+        # reports its grade and its exit status.
+        if: always()
+        continue-on-error: true
+        env:
+          SUBTREE: ${{ github.event.inputs.subtree }}
+          JOBS: ${{ github.event.inputs.jobs }}
+          ORACLE: ${{ github.event.inputs.oracle }}
+        run: |
+          set -euo pipefail
+          if [ "${SUBTREE:-full}" != "full" ] || [ "${ORACLE:-on}" != "on" ]; then
+            echo "staging is swept only with the whole tree, oracle on"
+            exit 0
+          fi
+          expectations="$GITHUB_WORKSPACE/rust/engine/ironhorse-262/expectations"
+          arguments=(--staging --output "$GITHUB_WORKSPACE/test262-report-staging"
+            --jobs "${JOBS:-4}" --oracle on
+            --expectations-dir "$expectations/staging"
+            --known-failures "$expectations/known-failures-staging.txt"
+            --exceptions "$expectations/exceptions.tsv"
+            --grade normal)
+          # Reuse the whole-tree sweep's vendored corpus when it has one.
+          corpus="$GITHUB_WORKSPACE/test262-report/test262-src"
+          if [ -f "$corpus/harness/sta.js" ]; then
+            arguments+=(--test262-dir "$corpus" --no-fetch)
+          fi
+          status=0
+          bash rust/engine/ironhorse-262/scripts/full-run.sh "${arguments[@]}" || status=$?
+          echo "$status" > "$GITHUB_WORKSPACE/test262-report-staging.status"
+          exit "$status"
 
       - name: Summarize
         if: always()
@@ -177,6 +235,21 @@ jobs:
           else
             echo 'No report.json produced.' >> "$GITHUB_STEP_SUMMARY"
           fi
+          grade="$GITHUB_WORKSPACE/test262-report/grade-summary.txt"
+          if [ -f "$grade" ]; then
+            echo '## Spec grade (Iron Horse alone)' >> "$GITHUB_STEP_SUMMARY"
+            echo '```yaml' >> "$GITHUB_STEP_SUMMARY"
+            head -n 200 "$grade" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          staging="$GITHUB_WORKSPACE/test262-report-staging/grade-summary.txt"
+          if [ -f "$staging" ]; then
+            echo '## Spec grade: staging, scored apart (informational)' >> "$GITHUB_STEP_SUMMARY"
+            echo "Staging sweep exit status: $(cat "$GITHUB_WORKSPACE/test262-report-staging.status" 2>/dev/null || echo unknown); it never fails the night." >> "$GITHUB_STEP_SUMMARY"
+            echo '```yaml' >> "$GITHUB_STEP_SUMMARY"
+            head -n 200 "$staging" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload report
         if: always()
@@ -187,6 +260,11 @@ jobs:
             test262-report/report.json
             test262-report/report.html
             test262-report/provenance.json
+            test262-report/grade-summary.txt
+            test262-report-staging/report.json
+            test262-report-staging/report.html
+            test262-report-staging/provenance.json
+            test262-report-staging/grade-summary.txt
           if-no-files-found: warn
 
       # Preserve the validated resume state (the completed per-batch results) and

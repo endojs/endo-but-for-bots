@@ -1,0 +1,7 @@
+# engine=ironhorse features=default corpus=staging/sm/Iterator/prototype/drop tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Iterator/prototype/drop/drop-more-than-available.js sloppy pass
+staging/sm/Iterator/prototype/drop/drop-more-than-available.js strict pass
+staging/sm/Iterator/prototype/drop/length.js sloppy pass
+staging/sm/Iterator/prototype/drop/length.js strict pass
+staging/sm/Iterator/prototype/drop/name.js sloppy pass
+staging/sm/Iterator/prototype/drop/name.js strict pass

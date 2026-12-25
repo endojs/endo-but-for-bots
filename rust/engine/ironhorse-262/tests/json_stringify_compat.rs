@@ -71,6 +71,69 @@ fn property_list_gets_inherited_values_despite_the_xs_oracle_bug() {
     assert_eq!(run.oracle_result, "{}", "update if the pinned XS is fixed");
 }
 
+/// SerializeJSONObject fixes its key list before serializing any member, so
+/// a member deleted by an earlier getter or toJSON is still visited: Get
+/// answers undefined (or a re-added value) and the replacer sees it. The
+/// pinned XS drops the member instead, which is why
+/// built-ins/JSON/stringify/replacer-function-object-deleted-property.js is
+/// an over-acceptance row in the whole-tree expectations.
+#[test]
+fn replacer_sees_members_deleted_during_serialization_despite_the_xs_oracle_bug() {
+    for (source, spec, xs) in [
+        (
+            "var o={get a(){delete this.b;return 1},b:2};JSON.stringify(o,function(k,v){return k==='b'?'<r>':v})",
+            "{\"a\":1,\"b\":\"<r>\"}",
+            "{\"a\":1}",
+        ),
+        (
+            "var o={a:{toJSON:function(){delete o.b;return 1}},b:2};JSON.stringify(o,function(k,v){return k==='b'?'<r>':v})",
+            "{\"a\":1,\"b\":\"<r>\"}",
+            "{\"a\":1}",
+        ),
+        (
+            "var o={get a(){delete this.b;Object.defineProperty(this,'b',{value:5,enumerable:false,configurable:true});return 1},b:2};JSON.stringify(o)",
+            "{\"a\":1,\"b\":5}",
+            "{\"a\":1}",
+        ),
+        (
+            "var o={get a(){delete this.b;return 1},b:2,c:3};JSON.stringify(o,function(k,v){return v===undefined?'<u:'+k+'>':v})",
+            "{\"a\":1,\"b\":\"<u:b>\",\"c\":3}",
+            "{\"a\":1,\"c\":3}",
+        ),
+        (
+            "var log=[];var o={get a(){delete this.b;return 1},b:2};JSON.stringify(o,function(k,v){log.push(k);return v});log.join()",
+            ",a,b",
+            ",a",
+        ),
+    ] {
+        let run = dual_run(source).expect("the XS oracle machine must start");
+        assert_eq!(
+            run.agreement,
+            Agreement::BothComplete,
+            "`{source}` must complete on both engines (halt: {:?})",
+            run.ironhorse_halt,
+        );
+        assert_eq!(run.ironhorse_result, spec, "`{source}`");
+        assert_eq!(
+            run.oracle_result, xs,
+            "`{source}`: update if the pinned XS is fixed"
+        );
+    }
+
+    // Without a replacer function an undefined member is omitted from an
+    // object (also under a property list) and written as null in an array,
+    // and an array's indexes are read by length, so both engines agree here.
+    for source in [
+        "var o={get a(){delete this.b;return 1},b:2};JSON.stringify(o)",
+        "var a=[1,2];Object.defineProperty(a,'0',{get:function(){delete a[1];return 3},enumerable:true,configurable:true});JSON.stringify(a)",
+        "var a=[1,2];Object.defineProperty(a,'0',{get:function(){delete a[1];return 3},enumerable:true,configurable:true});JSON.stringify(a,function(k,v){return k==='1'?'<r>':v})",
+        "var o={get a(){delete this.b;return 1},b:2};JSON.stringify(o,['a','b'])",
+        "var o={get a(){delete this.b;return 1},b:2};JSON.stringify(o,['a','b'],1)",
+    ] {
+        agrees(source);
+    }
+}
+
 #[test]
 fn stringify_reads_keys_descriptors_and_values_live_through_the_mop() {
     for source in [

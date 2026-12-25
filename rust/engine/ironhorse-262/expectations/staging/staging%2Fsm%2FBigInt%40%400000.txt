@@ -1,0 +1,11 @@
+# engine=ironhorse features=default corpus=staging/sm/BigInt tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/BigInt/Number-conversion-rounding.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«9293855677986144142487890613436878500820376260371215369098574120724629107252527334657301965600977191186242023688706081565341157784655660673692691131889966411143567752796624212141790061464360855438994973639696482537923429"
+staging/sm/BigInt/Number-conversion-rounding.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«9293855677986144142487890613436878500820376260371215369098574120724629107252527334657301965600977191186242023688706081565341157784655660673692691131889966411143567752796624212141790061464360855438994973639696482537923429"
+staging/sm/BigInt/decimal.js sloppy pass
+staging/sm/BigInt/decimal.js strict pass
+staging/sm/BigInt/large-bit-length.js sloppy skip:oracle-host-stack-limit
+staging/sm/BigInt/large-bit-length.js strict skip:oracle-host-stack-limit
+staging/sm/BigInt/mod.js sloppy pass
+staging/sm/BigInt/mod.js strict pass
+staging/sm/BigInt/property-name.js sloppy skip:shared-positive-test-failure
+staging/sm/BigInt/property-name.js strict skip:shared-positive-test-failure

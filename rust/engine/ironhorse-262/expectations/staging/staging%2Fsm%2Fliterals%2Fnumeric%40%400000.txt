@@ -1,0 +1,3 @@
+# engine=ironhorse features=default corpus=staging/sm/literals/numeric tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/literals/numeric/idstart-after-numeric.js sloppy pass
+staging/sm/literals/numeric/idstart-after-numeric.js strict pass

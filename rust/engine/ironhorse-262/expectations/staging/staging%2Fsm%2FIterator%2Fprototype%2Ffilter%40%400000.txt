@@ -1,0 +1,6 @@
+# engine=ironhorse features=default corpus=staging/sm/Iterator/prototype/filter tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Iterator/prototype/filter/coerce-result-to-boolean.js sloppy skip:feature:IsHTMLDDA
+staging/sm/Iterator/prototype/filter/length.js sloppy pass
+staging/sm/Iterator/prototype/filter/length.js strict pass
+staging/sm/Iterator/prototype/filter/name.js sloppy pass
+staging/sm/Iterator/prototype/filter/name.js strict pass
