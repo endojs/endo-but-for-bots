@@ -120,9 +120,11 @@ known-failures writer refuses it, and the exceptions parser rejects it.
   spec grade 2,314 case modes pass and 460 fail, all 460 listed). Staging is
   scored apart and its grade is informational: it never fails the sweep.
   One case, `sm/generators/iterator-next-non-object.js`, sits at the case
-  bound: XS gives up after about 58 s a mode, so it is recorded as
-  `ironhorse-aborted-limit` on a quick run and `oracle-nontermination` on a
-  slow one, and a slow run reports its row as expectation drift.
+  bound: XS gives up after about 58 s a mode, against 60 s. Iron Horse alone
+  stops at its heap ceiling in every mode, and a completed run records that
+  as `ironhorse-aborted-limit` whatever XS does, so a run that times out on
+  the case records the same row (`oracle_independent_limit_result`,
+  `src/xst.rs`) rather than `oracle-nontermination`.
 - `exceptions.tsv` is empty. A row lands only in a pull request a named
   maintainer approves; until then an accepted gap stays a known failure.
   `grade-drafts/exceptions.tsv` holds 364 drafts for that review.
