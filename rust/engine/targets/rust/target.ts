@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -5,10 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 import type {
   BehaviourNode, CheckResult, ChecksRun, FileAnalysis, Host, MutantEdit, Spec, TargetFactory, UnitView,
-} from '../../.specgraph/workflow/tools/target-api.ts';
+} from '../../workflow/tools/target-api.ts';
 
 import { expectedManifest, manifestMatches, manifestTemplate, unitId } from './profile.ts';
-import { retainedTraceFile, retainedTraceNotes } from './retained.ts';
+import { retainedStatus, retainedTraceFile, retainedTraceNotes } from './retained.ts';
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const runner = join(directory, 'runner.ts');
@@ -369,8 +370,17 @@ const target: TargetFactory = (host, name) => ({
     return [unit.id, { byRequirement, warnings: [] }];
   })),
   runChecks: (unit, opts) => runChecks(host, unit, opts?.timeoutMs),
+  statusFields: (node, spec) => ({
+    retained: retainedStatus(spec.root, node.requirements.map(req => req.id)),
+  }),
   statusNotes: (node, spec) => {
-    if (node.target !== name || !existsSync(join(spec.root, 'gen', node.id))) return { notes: [] };
+    if (node.target !== name) return { notes: [] };
+    if (!existsSync(join(spec.root, 'gen', node.id))) {
+      const mapped = retainedStatus(spec.root, node.requirements.map(req => req.id));
+      return { notes: mapped ? [
+        `retained code: ${mapped.paths.length} paths, ${mapped.checks.length} check files. ${mapped.command}`,
+      ] : [] };
+    }
     const problem = inputProblem(host, { id: node.id, node, spec, root: spec.root, dir: join(spec.root, 'gen', node.id) });
     return { notes: problem ? [problem] : [] };
   },
@@ -422,6 +432,21 @@ const target: TargetFactory = (host, name) => ({
     },
   },
   commands: {
+    'worker-check': {
+      usage: 'worker-check                build and test the retained Rust worker and boot bundles',
+      async: false,
+      run(ctx, _extra, readSpec) {
+        const spec = readSpec();
+        if (ctx.args.length || ctx.json || spec.errors.length ||
+            spec.nodes.get('worker-checkpoint-recovery')?.target !== name) {
+          return { code: 1, stdout: '', stderr: 'worker-check needs a valid recovery node and no options\n' };
+        }
+        const run = spawnSync('python3', ['-B', 'rust/engine/targets/native/workflow.py', 'worker-check'], {
+          cwd: join(spec.root, '../..'), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+        });
+        return { code: run.status ?? 1, stdout: run.stdout ?? '', stderr: run.error?.message ?? run.stderr ?? '' };
+      },
+    },
     'rust-manifest': {
       usage: 'rust-manifest <unit>        print its canonical generated Cargo manifest',
       async: false,

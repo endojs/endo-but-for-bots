@@ -21,6 +21,8 @@
  *   (each through its own scratch file, `<path>.<id>.tmp`; one left behind by
  *   a crash before the rename is never read as a record and may be deleted)
  * @property {(path: string, text: string) => void} appendTextDurable
+ * @property {(path: string) => void} syncFileAndDirectory sync the file
+ *   and its containing directory
  * @property {(path: string) => void} makeDirectory create the directory and
  *   any missing ancestors, and persist the new directory entries up to
  *   their nearest existing ancestor

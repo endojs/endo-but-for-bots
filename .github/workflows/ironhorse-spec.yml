@@ -12,6 +12,13 @@ on:
       - 'rust-toolchain.toml'
       - 'rust/engine/**'
       - 'rust/endo/ironhorse-store-sqlite/**'
+      - 'rust/endo/xsnap/src/polyfills.js'
+      - 'rust/thixotrope-ironhorse-worker/**'
+      - 'packages/ironhorse-prelude/**'
+      - 'packages/ocapn/src/syrup/decode.js'
+      - 'packages/ocapn/src/syrup/encode.js'
+      - 'packages/ses/src/make-hardener.js'
+      - 'packages/thixotrope/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -40,10 +47,18 @@ jobs:
           package-manager-cache: false
       - name: Check the graph and production inventory
         run: |
-          "$GRAPH" setup
-          npm --prefix rust/engine/.specgraph/workflow install --ignore-scripts --no-package-lock --no-audit --no-fund
-          rust/engine/.specgraph/workflow/node_modules/.bin/tsc -p rust/engine/targets/rust/tsconfig.json
+          cargo --version
+          "$GRAPH" doctor
+          npm --prefix rust/engine/workflow install --ignore-scripts --no-package-lock --no-audit --no-fund
+          npm --prefix rust/engine/workflow run typecheck
+          rust/engine/workflow/node_modules/.bin/tsc -p rust/engine/targets/rust/tsconfig.json
+          npm --prefix rust/engine/workflow test
           "$GRAPH" status
+          "$GRAPH" check checkpoint-policy
+          "$GRAPH" impact IH-POLICY-BOOT-1 IH-RECOVERY-HEAP-1
+          node --test rust/engine/spec/test-cli.mjs
+          "$GRAPH" trace rust/thixotrope-ironhorse-worker/src/main.rs
+          python3 "$GATE" impact IH-RECOVERY-CUT-1
           python3 "$GATE" audit
           python3 "$GATE" impact IH-U8H-WORK-1
           python3 "$GATE" impact rust/engine/ironhorse-vm/src/interp/property/integrity.rs
@@ -73,3 +88,21 @@ jobs:
             ${{ runner.temp }}/native-pilot
             ${{ runner.temp }}/native-primitives
           if-no-files-found: warn
+
+  worker-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: corepack enable
+      - run: corepack yarn install --immutable
+      - name: Run the native checkpoint and recovery witnesses
+        run: |
+          cargo --version
+          rust/engine/spec/specgraph worker-check
