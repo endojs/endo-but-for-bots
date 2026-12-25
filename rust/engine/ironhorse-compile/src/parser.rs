@@ -628,7 +628,7 @@ impl<'a> Parser<'a> {
         let children = if count == 1 {
             Children::one(self.stack.pop().expect("one stack item"))
         } else {
-            Children::from(self.stack.split_off(self.stack.len() - count))
+            Children::from(self.take_stack_top(count))
         };
         let node = self.new_node(
             token,
@@ -656,10 +656,22 @@ impl<'a> Parser<'a> {
         if count > self.stack.len() {
             return Err(self.error("invalid list"));
         }
-        let start = self.stack.len() - count;
-        let items: Vec<Item> = self.stack.split_off(start);
+        let items = self.take_stack_top(count);
         self.push(Item::List(items));
         Ok(())
+    }
+
+    /// Pop the top `count` stack items, in stack order. Taking the whole
+    /// stack moves its buffer rather than copying it, so a program's
+    /// top-level statement list does not hold a second copy of the items
+    /// while the stack keeps the first for the rest of the compile.
+    fn take_stack_top(&mut self, count: usize) -> Vec<Item> {
+        let start = self.stack.len() - count;
+        if start == 0 {
+            std::mem::take(&mut self.stack)
+        } else {
+            self.stack.split_off(start)
+        }
     }
 
     /// `fxSwapNodes` — swap the top two stack items.
