@@ -259,6 +259,21 @@ fn ironhorse_match(
     )
 }
 
+/// Whether ironhorse matches `pattern` over `subject` (scanning from offset
+/// 0) inside [`REGEXP_MATCH_STEP_BUDGET`]; a pattern that does not compile
+/// is bounded too. The whole-program regexp surface generator uses this to
+/// keep a catastrophic pattern out of `differential_regexp_surface`, whose
+/// whole-program oracle run has no computron limit: the timeout input of
+/// `differential_regexp` folded into a surface program ran past 40 s.
+/// Ironhorse's step count tracks the pin's (the meter drift is advisory but
+/// small), so a case bounded here is bounded on XS too.
+pub fn regexp_case_is_bounded(pattern: &str, flags: &str, subject: &str) -> bool {
+    match ironhorse_regexp::compile(pattern, flags) {
+        Ok(program) => !ironhorse_match(&program, subject, 0).aborted,
+        Err(_) => true,
+    }
+}
+
 /// Differentially check one case, returning `Ok(true)` when both engines
 /// compiled AND matched (a "real match", used to prove the corpus
 /// exercises hits), `Ok(false)` on an honest skip / agreed no-match /
@@ -391,6 +406,31 @@ mod tests {
             case,
             "the fixture still folds to the case"
         );
+    }
+
+    /// The regexp surface generator keeps these cases out of whole-program
+    /// runs, whose oracle has no computron limit: the timeout input above
+    /// (which, folded into a surface program, ran past 40 s) and the
+    /// `differential_regexp_surface` slow unit of the same CI run
+    /// (`tests/fixtures/finding-0eea3f9a2923e83b.input.bin`, 18 s in CI: a
+    /// `split` by `(?:a*a?|.+?\\w?(.*.*.*){2}|0*)…` over `" 1bc0001"`, 174
+    /// million computrons on each engine, which agreed). Both now fold to a
+    /// literal pattern.
+    #[test]
+    fn the_surface_generator_replaces_unbounded_patterns() {
+        let timeout = include_bytes!("../tests/fixtures/finding-f6302579fdfdffa5.input.bin");
+        let slow = include_bytes!("../tests/fixtures/finding-0eea3f9a2923e83b.input.bin");
+        let (pattern, flags, subject, _) = gen_regexp(slow);
+        assert!(!regexp_case_is_bounded(&pattern, &flags, &subject));
+        assert_eq!(
+            crate::gen_stage3b_regexp_program(timeout),
+            r#"var m = new RegExp("a", "i").exec("0 caaaa"); m ? m[0] : null"#
+        );
+        assert_eq!(
+            crate::gen_stage3b_regexp_program(slow),
+            r#"" 1bc0001".split(new RegExp("a", "m")).length"#
+        );
+        assert!(regexp_case_is_bounded("(a+)b", "", "caab"));
     }
 
     /// The budget is invisible below it: an ordinary match through

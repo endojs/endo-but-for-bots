@@ -95,6 +95,13 @@ pub fn regression_seeds(target: &str) -> Vec<Vec<u8>> {
         "differential_regexp" => {
             vec![include_bytes!("../tests/fixtures/finding-f6302579fdfdffa5.input.bin").to_vec()]
         }
+        // The same timeout input, and the 18 s `differential_regexp_surface`
+        // slow unit of the same run: both fold to patterns the surface
+        // generator must replace (`regexp::regexp_case_is_bounded`).
+        "differential_regexp_surface" => vec![
+            include_bytes!("../tests/fixtures/finding-f6302579fdfdffa5.input.bin").to_vec(),
+            include_bytes!("../tests/fixtures/finding-0eea3f9a2923e83b.input.bin").to_vec(),
+        ],
         _ => Vec::new(),
     }
 }
