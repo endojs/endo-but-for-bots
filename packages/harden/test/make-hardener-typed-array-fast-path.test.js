@@ -217,19 +217,26 @@ for (const traversePrototypes of [false, true]) {
     assertExpandoHardened(t, Symbol('x'), 0);
   });
 
-  test(`an accessor expando still fails as before (traversePrototypes: ${traversePrototypes})`, t => {
+  test(`an accessor expando forces the slow path and is hardened (traversePrototypes: ${traversePrototypes})`, t => {
+    // https://github.com/endojs/endo/issues/3402
     const h = makeHardener();
     const a = new Uint8Array(2);
-    Object.defineProperty(a, 'x', { get: () => 1, configurable: true });
-    let count;
-    t.throws(
-      () => {
-        count = fastPathsDuring(() => h(a));
-      },
-      { instanceOf: TypeError },
+    const get = () => 1;
+    Object.defineProperty(a, 'x', { get, configurable: true });
+    t.is(
+      fastPathsDuring(() => t.is(h(a), a)),
+      0,
+      'x forces the slow path',
     );
-    t.is(count, undefined);
     t.false(Object.isExtensible(a));
+    t.deepEqual(Object.getOwnPropertyDescriptor(a, 'x'), {
+      get,
+      set: undefined,
+      enumerable: false,
+      configurable: false,
+    });
+    t.true(Object.isFrozen(get), 'the getter is hardened');
+    assertIndicesUntouched(t, a);
   });
 
   test(`engine invariant: out-of-range canonical numeric keys are not definable (traversePrototypes: ${traversePrototypes})`, t => {

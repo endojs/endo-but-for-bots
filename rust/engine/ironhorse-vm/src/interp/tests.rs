@@ -1,5 +1,6 @@
 #![cfg(test)]
 
+mod buffer_checkpoint;
 mod gc_chunk_roster;
 mod gc_consumer_schedules;
 

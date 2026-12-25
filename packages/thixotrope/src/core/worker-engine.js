@@ -23,6 +23,7 @@
  *   only — it must not influence engine behavior. Engines may use the optional
  *   batch callback instead of the single-frame callback for a completed crank;
  *   preserve frame order and emit each frame through exactly one callback.
+ *   Incremental engines wait for a delivery before emitting any outbound.
  * @property {(ref: unknown) => Promise<void>} [releaseSnapshot] release a
  *   superseded snapshot ref (e.g. drop its content-addressed store root);
  *   called after a newer snapshot is durably recorded
@@ -32,12 +33,18 @@
  * One running incarnation of a worker.
  *
  * @typedef {object} WorkerIncarnation
+ * @property {string} [checkpointToken] the 32 lowercase hexadecimal digits of
+ *   the heap token read at startup, present on incremental engines
  * @property {(message: Record<string, unknown>) => Promise<void>} deliver
  *   deliver one duct message and run the guest to quiescence; resolves
  *   after the guest's outbound effects have been emitted
- * @property {() => Promise<unknown>} snapshot capture the guest heap as
- *   a durable snapshot ref (engines with `canSnapshot: false` return
- *   null)
+ * @property {(prepare?: (ref: string, token: string) => void, sleeping?: boolean) => Promise<unknown>}
+ *   snapshot capture the guest heap as a durable snapshot ref. Incremental
+ *   engines pass the stable ref and reserved successor token to `prepare`
+ *   before requesting a commit. If `prepare` throws, do not request it.
+ *   If `sleeping` is true, the caller will terminate the incarnation after
+ *   the snapshot, so the engine need not reopen a heap closed to publish it.
+ *   Engines with `canSnapshot: false` return null.
  * @property {() => Promise<void>} terminate kill the incarnation; the
  *   guest heap is recoverable only from a snapshot plus the journal
  */
