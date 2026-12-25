@@ -176,7 +176,86 @@ impl Interp {
             }
             return self.to_string_units(code, flags);
         }
+        self.regexp_flags_units_from_accessors(code, inst, receiver)
+    }
 
+    /// A `%RegExp.prototype%` accessor getter called with `this`
+    /// (`fx_RegExp_prototype_get_*`). `flags` is generic over any object.
+    /// `source` and the per-flag getters read a RegExp instance's compiled
+    /// pattern, answer `"(?:)"` and `undefined` for `%RegExp.prototype%`
+    /// itself, and throw a TypeError for anything else.
+    pub(in crate::interp) fn regexp_accessor_getter(
+        &mut self,
+        code: &[u8],
+        index: u8,
+        this: Slot,
+    ) -> Result<Slot, Step> {
+        let name = REGEXP_ACCESSOR_NAMES
+            .get(usize::from(index))
+            .copied()
+            .unwrap_or("source");
+        let inst = match this.value {
+            Payload::Reference(inst) if this.kind == Kind::Reference => inst,
+            // XS's messages: `source` names the missing RegExp, the others
+            // the missing object.
+            _ if name == "source" => {
+                return Err(self.catchable_type_error_msg("this: not a RegExp instance".into()))
+            }
+            _ => return Err(self.catchable_type_error_msg("this: not an object".into())),
+        };
+        if name == "flags" {
+            let units = self.regexp_flags_units_from_accessors(code, inst, this)?;
+            return Ok(self.new_string_units(&units));
+        }
+        if !self.regexps.contains_key(&inst) {
+            if inst == self.regexp_proto {
+                return Ok(if name == "source" {
+                    self.new_string_metered(b"(?:)")
+                } else {
+                    Slot::undefined()
+                });
+            }
+            return Err(self.catchable_type_error_msg(
+                if name == "source" {
+                    "this: not a RegExp instance"
+                } else {
+                    "this: not an object"
+                }
+                .into(),
+            ));
+        }
+        self.meter.tick_raw(REGEXP_GETTER_METERING);
+        if name == "source" {
+            let (units, _) = self.regexp_source_units_metered(inst)?;
+            return Ok(self.new_string_units(&units));
+        }
+        use ironhorse_regexp::{
+            XS_REGEXP_D, XS_REGEXP_G, XS_REGEXP_I, XS_REGEXP_M, XS_REGEXP_S, XS_REGEXP_U,
+            XS_REGEXP_V, XS_REGEXP_Y,
+        };
+        let bit = match name {
+            "dotAll" => XS_REGEXP_S,
+            "global" => XS_REGEXP_G,
+            "hasIndices" => XS_REGEXP_D,
+            "ignoreCase" => XS_REGEXP_I,
+            "multiline" => XS_REGEXP_M,
+            "sticky" => XS_REGEXP_Y,
+            "unicode" => XS_REGEXP_U,
+            _ => XS_REGEXP_V,
+        };
+        Ok(Slot::boolean(self.regexps[&inst].program.flags() & bit != 0))
+    }
+
+    /// `get RegExp.prototype.flags` steps 4-19 for an object `inst`: read
+    /// each flag accessor in order and collect the letters. An instance
+    /// whose accessor is still the intact intrinsic reads its compiled
+    /// flags without a call, as the getter would answer.
+    fn regexp_flags_units_from_accessors(
+        &mut self,
+        code: &[u8],
+        inst: crate::value::SlotIndex,
+        receiver: Slot,
+    ) -> Result<Vec<u16>, Step> {
         use ironhorse_regexp::{
             XS_REGEXP_D, XS_REGEXP_G, XS_REGEXP_I, XS_REGEXP_M, XS_REGEXP_S, XS_REGEXP_U,
             XS_REGEXP_V, XS_REGEXP_Y,
@@ -193,7 +272,9 @@ impl Interp {
             ("sticky", XS_REGEXP_Y, b'y' as u16),
         ] {
             let id = self.intern_static_key(name);
-            let value = if self.regexp_getter_uses_default(inst, id) {
+            let value = if self.regexps.contains_key(&inst)
+                && self.regexp_getter_uses_default(inst, id)
+            {
                 Slot::boolean(self.regexps[&inst].program.flags() & flag != 0)
             } else {
                 self.mop_get(code, inst, id, receiver)?
@@ -232,11 +313,11 @@ impl Interp {
                 if self.proxies.contains_key(&current) {
                     return false;
                 }
+                if current == self.regexp_proto {
+                    return self.regexp_intrinsic_accessor_intact(id);
+                }
                 if self.find_property(current, id).is_some() {
                     return false;
-                }
-                if current == self.regexp_proto {
-                    return true;
                 }
                 current = self.instance_prototype(current);
             }
@@ -2482,6 +2563,7 @@ impl Interp {
         let flags_id = self.intern_static_key("flags");
         let flags = if self.regexps.contains_key(&inst)
             && self.regexp_getter_uses_default(inst, flags_id)
+            && self.regexp_flag_accessors_default(inst)
         {
             self.meter.tick_raw(REGEXP_FLAGS_GETTER_METERING);
             let flags = self.regexps[&inst].flags.clone();
