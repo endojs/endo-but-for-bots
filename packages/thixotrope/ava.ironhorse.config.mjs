@@ -7,6 +7,7 @@ export default {
     'test/ironhorse/scenarios.js',
     'test/ironhorse/delivery.js',
     'test/ironhorse/reliability.js',
+    'test/ironhorse/storage-faults.js',
     'test/ironhorse/limits.js',
     'test/ironhorse/native-install.js',
     'test/ironhorse/remote-delivery.js',

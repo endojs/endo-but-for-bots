@@ -449,6 +449,11 @@ impl Interp {
         }
         let a_value = self.stack[n - 2];
         let b_value = self.stack[n - 1];
+        if is_number(a_value) && is_number(b_value) {
+            self.stack.truncate(n - 2);
+            self.push(apply_arith(op, &a_value, &b_value));
+            return Ok(());
+        }
         let a = self.to_number_value(code, a_value)?;
         let b = self.to_number_value(code, b_value)?;
         self.stack.truncate(n - 2);
@@ -550,8 +555,17 @@ impl Interp {
         }
         let a_value = self.stack[n - 2];
         let b_value = self.stack[n - 1];
-        let a = self.to_primitive(code, a_value, false)?;
-        let b = self.to_primitive(code, b_value, false)?;
+        // ToPrimitive returns every non-reference unchanged.
+        let a = if a_value.kind == Kind::Reference {
+            self.to_primitive(code, a_value, false)?
+        } else {
+            a_value
+        };
+        let b = if b_value.kind == Kind::Reference {
+            self.to_primitive(code, b_value, false)?
+        } else {
+            b_value
+        };
         self.stack.truncate(n - 2);
         if a.kind == Kind::String && b.kind == Kind::String {
             if let (Payload::String(x), Payload::String(y)) = (a.value, b.value) {
@@ -858,6 +872,10 @@ impl Interp {
         value: Slot,
         hint: PrimitiveHint,
     ) -> Result<Slot, Step> {
+        #[cfg(test)]
+        {
+            super::view_work::primitive_coercion();
+        }
         let inst = match value.value {
             Payload::Reference(inst) if value.kind == Kind::Reference => inst,
             _ => return Ok(value),
@@ -970,6 +988,9 @@ impl Interp {
     /// Symbol. Callers whose abstract operation is specifically `ToNumber`
     /// reject the preserved BigInt at their boundary.
     pub(super) fn to_number_value(&mut self, code: &[u8], value: Slot) -> Result<Slot, Step> {
+        if is_number(value) {
+            return Ok(value);
+        }
         let primitive = self.to_primitive(code, value, false)?;
         match primitive.kind {
             Kind::Integer | Kind::Number => Ok(primitive),
@@ -1021,6 +1042,13 @@ impl Interp {
         if n < 2 {
             return Err(Step::Host(Halt::EngineInvariant("add:stack-underflow")));
         }
+        let a_value = self.stack[n - 2];
+        let b_value = self.stack[n - 1];
+        if is_number(a_value) && is_number(b_value) {
+            self.stack.truncate(n - 2);
+            self.push(apply_arith(ArithOp::Add, &a_value, &b_value));
+            return Ok(());
+        }
         let a = self.to_primitive_default(code, self.stack[n - 2])?;
         let b = self.to_primitive_default(code, self.stack[n - 1])?;
         // After ToPrimitive, either String selects concatenation and ToString
@@ -1064,5 +1092,35 @@ impl Interp {
                 .ok_or_else(|| self.catchable_type_error_msg("this: not a symbol".into())),
             _ => Err(self.catchable_type_error_msg("this: not a symbol".into())),
         }
+    }
+}
+
+/// A Number, in either payload kind, is its own `ToPrimitive` and `ToNumeric`,
+/// and neither conversion charges the meter for it.
+#[inline]
+fn is_number(value: Slot) -> bool {
+    matches!(value.kind, Kind::Integer | Kind::Number)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Interp;
+
+    #[test]
+    fn arithmetic_and_comparison_on_numbers_skip_to_primitive() {
+        let mut vm = Interp::new();
+        let (code, names) = ironhorse_compile::compile_atoms(
+            "var t = 0; for (var i = 0; i < 1000; i++) { t = t + (i % 7); if (t < 0) t = 0; } t",
+        )
+        .unwrap();
+        vm.link_intrinsics(&crate::parse_symbols(&names));
+        let mut result = None;
+        let coercions = super::super::view_work::primitive_coercions(|| {
+            result = Some(vm.run(&code));
+        });
+        let result = result.unwrap();
+        assert!(result.completed, "{:?}", result.halt);
+        assert_eq!(result.result, "2997");
+        assert_eq!(coercions, 0);
     }
 }

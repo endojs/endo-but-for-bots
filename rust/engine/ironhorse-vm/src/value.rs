@@ -2695,14 +2695,57 @@ impl ChunkArena {
     /// not leave placeholder bytes beside fresh ones.
     #[inline]
     pub fn slice_mut(&mut self, off: ChunkOffset, len: usize) -> &mut [u8] {
+        self.payload_range_mut(off, 0..len)
+    }
+
+    /// A mutable subrange of one payload. Preserve the untouched bytes of
+    /// each covering extent by faulting it in before permitting mutation.
+    // req: IH-NATIVE-CHECKPOINT-1
+    // req: IH-RECOVERY-HEAP-1
+    #[inline]
+    pub(crate) fn payload_range_mut(
+        &mut self,
+        off: ChunkOffset,
+        range: std::ops::Range<usize>,
+    ) -> &mut [u8] {
         assert!(
-            len <= self.len_of(off),
+            range.start <= range.end && range.end <= self.len_of(off),
             "mutable chunk slice exceeds allocation"
         );
+        let start = off.0 as usize + range.start;
+        let end = off.0 as usize + range.end;
+        self.ensure_range_resident(start, end);
+        self.mark_dirty_range(start, end);
+        &mut self.bytes_mut()[start..end]
+    }
+
+    /// Copy within one payload in ascending byte order, so an overlapping
+    /// copy may read bytes the copy has already written.
+    pub(crate) fn copy_payload_forward(
+        &mut self,
+        off: ChunkOffset,
+        source: std::ops::Range<usize>,
+        target: usize,
+    ) {
+        let count = source
+            .end
+            .checked_sub(source.start)
+            .expect("reversed chunk range");
+        let target_end = target.checked_add(count).expect("chunk range overflow");
+        assert!(
+            source.end.max(target_end) <= self.len_of(off),
+            "chunk copy exceeds allocation"
+        );
         let start = off.0 as usize;
-        self.ensure_range_resident(start, start + len);
-        self.mark_dirty_range(start, start + len);
-        &mut self.bytes_mut()[start..start + len]
+        let from = start + source.start;
+        let to = start + target;
+        self.ensure_range_resident(from, from + count);
+        self.ensure_range_resident(to, to + count);
+        self.mark_dirty_range(to, to + count);
+        let bytes = self.bytes_mut();
+        for index in 0..count {
+            bytes[to + index] = bytes[from + index];
+        }
     }
 
     /// Check that non-null references name allocated payload boundaries with

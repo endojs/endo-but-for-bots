@@ -1,0 +1,1132 @@
+[
+  {
+    "boots": [
+      {
+        "action": "writes-incremental-16",
+        "termination": "unmounted"
+      }
+    ],
+    "worker": "fc1ae3ddf9d02cb10ee67c90208e3d9432e68bef2dbafc67f7d3a75ec3f3b884",
+    "script": "f03761af662e5f3bb40a322d87f9c391fb5353eb25eb374f4faa63af87d4bc9d",
+    "stack": "7.0.14-linuxkit v22.23.4 /dev/vda /state ext4 rw,noatime,data=ordered 0 0 write back",
+    "samples": [
+      {
+        "payloadMiB": 16,
+        "mode": "incremental",
+        "workload": "control",
+        "imageBytes": 17031168,
+        "samples": [
+          {
+            "sectorsBefore": 94296,
+            "sectorsAfter": 94296,
+            "writesBefore": 136,
+            "writesAfter": 137,
+            "flushesBefore": 81,
+            "flushesAfter": 82,
+            "elapsedMs": 0.009624999999999773
+          }
+        ],
+        "heapCopies": 0,
+        "heapHashes": 0,
+        "workerStarts": 0,
+        "snapshotRequests": 0,
+        "metadataAndJournalWrites": 0,
+        "finalCut": 1,
+        "verifiedCounter": 1
+      },
+      {
+        "payloadMiB": 16,
+        "mode": "incremental",
+        "workload": "clean",
+        "imageBytes": 17031168,
+        "samples": [
+          {
+            "sectorsBefore": 188720,
+            "sectorsAfter": 188816,
+            "writesBefore": 296,
+            "writesAfter": 303,
+            "flushesBefore": 165,
+            "flushesAfter": 167,
+            "elapsedMs": 5.392667000000017
+          },
+          {
+            "sectorsBefore": 188816,
+            "sectorsAfter": 188912,
+            "writesBefore": 304,
+            "writesAfter": 311,
+            "flushesBefore": 168,
+            "flushesAfter": 170,
+            "elapsedMs": 4.813709000000017
+          },
+          {
+            "sectorsBefore": 188912,
+            "sectorsAfter": 189008,
+            "writesBefore": 312,
+            "writesAfter": 319,
+            "flushesBefore": 171,
+            "flushesAfter": 173,
+            "elapsedMs": 5.280875000000037
+          },
+          {
+            "sectorsBefore": 189008,
+            "sectorsAfter": 189104,
+            "writesBefore": 320,
+            "writesAfter": 327,
+            "flushesBefore": 174,
+            "flushesAfter": 176,
+            "elapsedMs": 5.052416999999991
+          },
+          {
+            "sectorsBefore": 189104,
+            "sectorsAfter": 189200,
+            "writesBefore": 328,
+            "writesAfter": 335,
+            "flushesBefore": 177,
+            "flushesAfter": 179,
+            "elapsedMs": 5.192124999999976
+          }
+        ],
+        "transportFiles": [
+          {
+            "before": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146004895000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146004902000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146004909000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146004916000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146004923000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          }
+        ],
+        "directSamples": [
+          {
+            "sectorsBefore": 189200,
+            "sectorsAfter": 189296,
+            "writesBefore": 336,
+            "writesAfter": 343,
+            "flushesBefore": 180,
+            "flushesAfter": 182,
+            "elapsedMs": 5.39391599999999
+          },
+          {
+            "sectorsBefore": 189296,
+            "sectorsAfter": 189392,
+            "writesBefore": 344,
+            "writesAfter": 351,
+            "flushesBefore": 183,
+            "flushesAfter": 185,
+            "elapsedMs": 5.206708999999989
+          },
+          {
+            "sectorsBefore": 189392,
+            "sectorsAfter": 189488,
+            "writesBefore": 352,
+            "writesAfter": 359,
+            "flushesBefore": 186,
+            "flushesAfter": 188,
+            "elapsedMs": 4.9858749999999645
+          },
+          {
+            "sectorsBefore": 189488,
+            "sectorsAfter": 189584,
+            "writesBefore": 360,
+            "writesAfter": 367,
+            "flushesBefore": 189,
+            "flushesAfter": 191,
+            "elapsedMs": 4.814040999999975
+          },
+          {
+            "sectorsBefore": 189584,
+            "sectorsAfter": 189680,
+            "writesBefore": 368,
+            "writesAfter": 375,
+            "flushesBefore": 192,
+            "flushesAfter": 194,
+            "elapsedMs": 4.645417000000009
+          }
+        ],
+        "directFiles": [
+          {
+            "before": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146004931000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146004937000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146004946000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146004952000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146004961000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "17031168",
+                "blocks": "33264",
+                "mtimeNs": "1797146004866000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          }
+        ],
+        "emptyFiles": [
+          {
+            "sectorsBefore": 189680,
+            "sectorsAfter": 189776,
+            "writesBefore": 376,
+            "writesAfter": 383,
+            "flushesBefore": 195,
+            "flushesAfter": 197,
+            "elapsedMs": 0.30637500000000273
+          },
+          {
+            "sectorsBefore": 189776,
+            "sectorsAfter": 189872,
+            "writesBefore": 384,
+            "writesAfter": 391,
+            "flushesBefore": 198,
+            "flushesAfter": 200,
+            "elapsedMs": 0.15033399999998664
+          },
+          {
+            "sectorsBefore": 189872,
+            "sectorsAfter": 189968,
+            "writesBefore": 392,
+            "writesAfter": 399,
+            "flushesBefore": 201,
+            "flushesAfter": 203,
+            "elapsedMs": 0.14337500000004866
+          },
+          {
+            "sectorsBefore": 189968,
+            "sectorsAfter": 190064,
+            "writesBefore": 400,
+            "writesAfter": 407,
+            "flushesBefore": 204,
+            "flushesAfter": 206,
+            "elapsedMs": 0.21504199999998264
+          },
+          {
+            "sectorsBefore": 190064,
+            "sectorsAfter": 190160,
+            "writesBefore": 408,
+            "writesAfter": 415,
+            "flushesBefore": 207,
+            "flushesAfter": 209,
+            "elapsedMs": 0.14187499999997044
+          }
+        ],
+        "heapCopies": 0,
+        "heapHashes": 0,
+        "workerStarts": 5,
+        "snapshotRequests": 0,
+        "metadataAndJournalWrites": 0,
+        "finalCut": 1,
+        "verifiedCounter": 1
+      }
+    ]
+  },
+  {
+    "boots": [
+      {
+        "action": "writes-incremental-100",
+        "termination": "unmounted"
+      }
+    ],
+    "worker": "fc1ae3ddf9d02cb10ee67c90208e3d9432e68bef2dbafc67f7d3a75ec3f3b884",
+    "script": "f03761af662e5f3bb40a322d87f9c391fb5353eb25eb374f4faa63af87d4bc9d",
+    "stack": "7.0.14-linuxkit v22.23.4 /dev/vda /state ext4 rw,noatime,data=ordered 0 0 write back",
+    "samples": [
+      {
+        "payloadMiB": 100,
+        "mode": "incremental",
+        "workload": "control",
+        "imageBytes": 105799680,
+        "samples": [
+          {
+            "sectorsBefore": 442096,
+            "sectorsAfter": 442096,
+            "writesBefore": 180,
+            "writesAfter": 181,
+            "flushesBefore": 82,
+            "flushesAfter": 83,
+            "elapsedMs": 0.00970799999998917
+          }
+        ],
+        "heapCopies": 0,
+        "heapHashes": 0,
+        "workerStarts": 0,
+        "snapshotRequests": 0,
+        "metadataAndJournalWrites": 0,
+        "finalCut": 1,
+        "verifiedCounter": 1
+      },
+      {
+        "payloadMiB": 100,
+        "mode": "incremental",
+        "workload": "clean",
+        "imageBytes": 105799680,
+        "samples": [
+          {
+            "sectorsBefore": 884320,
+            "sectorsAfter": 884416,
+            "writesBefore": 365,
+            "writesAfter": 372,
+            "flushesBefore": 168,
+            "flushesAfter": 170,
+            "elapsedMs": 5.374709000000053
+          },
+          {
+            "sectorsBefore": 884416,
+            "sectorsAfter": 884512,
+            "writesBefore": 373,
+            "writesAfter": 380,
+            "flushesBefore": 171,
+            "flushesAfter": 173,
+            "elapsedMs": 4.978917000000024
+          },
+          {
+            "sectorsBefore": 884512,
+            "sectorsAfter": 884608,
+            "writesBefore": 381,
+            "writesAfter": 388,
+            "flushesBefore": 174,
+            "flushesAfter": 176,
+            "elapsedMs": 5.007292000000007
+          },
+          {
+            "sectorsBefore": 884608,
+            "sectorsAfter": 884704,
+            "writesBefore": 389,
+            "writesAfter": 396,
+            "flushesBefore": 177,
+            "flushesAfter": 179,
+            "elapsedMs": 5.013459000000012
+          },
+          {
+            "sectorsBefore": 884704,
+            "sectorsAfter": 884800,
+            "writesBefore": 397,
+            "writesAfter": 404,
+            "flushesBefore": 180,
+            "flushesAfter": 182,
+            "elapsedMs": 5.162042000000042
+          }
+        ],
+        "transportFiles": [
+          {
+            "before": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146006245000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146006253000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146006259000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146006266000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146006273000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          }
+        ],
+        "directSamples": [
+          {
+            "sectorsBefore": 884800,
+            "sectorsAfter": 884896,
+            "writesBefore": 405,
+            "writesAfter": 412,
+            "flushesBefore": 183,
+            "flushesAfter": 185,
+            "elapsedMs": 4.860291000000075
+          },
+          {
+            "sectorsBefore": 884896,
+            "sectorsAfter": 884992,
+            "writesBefore": 413,
+            "writesAfter": 420,
+            "flushesBefore": 186,
+            "flushesAfter": 188,
+            "elapsedMs": 4.97687499999995
+          },
+          {
+            "sectorsBefore": 884992,
+            "sectorsAfter": 885088,
+            "writesBefore": 421,
+            "writesAfter": 428,
+            "flushesBefore": 189,
+            "flushesAfter": 191,
+            "elapsedMs": 4.912958000000003
+          },
+          {
+            "sectorsBefore": 885088,
+            "sectorsAfter": 885184,
+            "writesBefore": 429,
+            "writesAfter": 436,
+            "flushesBefore": 192,
+            "flushesAfter": 194,
+            "elapsedMs": 5.413959000000091
+          },
+          {
+            "sectorsBefore": 885184,
+            "sectorsAfter": 885280,
+            "writesBefore": 437,
+            "writesAfter": 444,
+            "flushesBefore": 195,
+            "flushesAfter": 197,
+            "elapsedMs": 4.844875000000002
+          }
+        ],
+        "directFiles": [
+          {
+            "before": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146006280000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146006287000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146006295000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146006305000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          },
+          {
+            "before": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            },
+            "ready": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": {
+                "size": "0",
+                "blocks": "0",
+                "mtimeNs": "1797146006314000000",
+                "inode": "29"
+              },
+              "shm": null
+            },
+            "after": {
+              "heap": {
+                "size": "105799680",
+                "blocks": "206640",
+                "mtimeNs": "1797146006195000000",
+                "inode": "30"
+              },
+              "wal": null,
+              "shm": null
+            }
+          }
+        ],
+        "emptyFiles": [
+          {
+            "sectorsBefore": 885280,
+            "sectorsAfter": 885376,
+            "writesBefore": 445,
+            "writesAfter": 452,
+            "flushesBefore": 198,
+            "flushesAfter": 200,
+            "elapsedMs": 0.3336669999999913
+          },
+          {
+            "sectorsBefore": 885376,
+            "sectorsAfter": 885472,
+            "writesBefore": 453,
+            "writesAfter": 460,
+            "flushesBefore": 201,
+            "flushesAfter": 203,
+            "elapsedMs": 0.1560420000000704
+          },
+          {
+            "sectorsBefore": 885472,
+            "sectorsAfter": 885568,
+            "writesBefore": 461,
+            "writesAfter": 468,
+            "flushesBefore": 204,
+            "flushesAfter": 206,
+            "elapsedMs": 0.14712499999995998
+          },
+          {
+            "sectorsBefore": 885568,
+            "sectorsAfter": 885664,
+            "writesBefore": 469,
+            "writesAfter": 476,
+            "flushesBefore": 207,
+            "flushesAfter": 209,
+            "elapsedMs": 0.21583299999997507
+          },
+          {
+            "sectorsBefore": 885664,
+            "sectorsAfter": 885760,
+            "writesBefore": 477,
+            "writesAfter": 484,
+            "flushesBefore": 210,
+            "flushesAfter": 212,
+            "elapsedMs": 0.13779199999999037
+          }
+        ],
+        "heapCopies": 0,
+        "heapHashes": 0,
+        "workerStarts": 5,
+        "snapshotRequests": 0,
+        "metadataAndJournalWrites": 0,
+        "finalCut": 1,
+        "verifiedCounter": 1
+      }
+    ]
+  }
+]

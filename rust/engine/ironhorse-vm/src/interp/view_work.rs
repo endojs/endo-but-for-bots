@@ -10,6 +10,7 @@ struct Work {
     reads: usize,
     largest_scratch_request: usize,
     index_names: usize,
+    primitive_coercions: usize,
     raw: u64,
 }
 
@@ -45,6 +46,21 @@ pub(super) fn indexed_key() {
 
 pub(super) fn scratch(bytes: usize) {
     record(|p| p.work.largest_scratch_request = p.work.largest_scratch_request.max(bytes));
+}
+
+pub(super) fn primitive_coercion() {
+    record(|p| p.work.primitive_coercions += 1);
+}
+
+/// Count the `ToPrimitive` entries `run` makes.
+pub(super) fn primitive_coercions(run: impl FnOnce()) -> usize {
+    ACTIVE.set(Some(Probe {
+        first: 0,
+        end: 0,
+        work: Work::default(),
+    }));
+    run();
+    ACTIVE.take().unwrap().work.primitive_coercions
 }
 
 fn measure(

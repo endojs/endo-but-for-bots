@@ -83,12 +83,10 @@ export const makeFsStore = ({ syncFiles, paths }, statePath) => {
     // The journal's first line is a header recording the absolute index
     // of the first entry line, so truncation can drop a prefix while
     // keeping absolute indices stable. Truncation rewrites the file via
-    // rename so the base and the entries change atomically. Appends are
-    // plain appends, so a crash mid-append can leave a torn final line;
-    // it is dropped on the first read (safe, because the host journals
-    // before delivering: a torn entry was never delivered) and the file
-    // is repaired before any further append so the tear cannot swallow
-    // the next entry.
+    // rename so the base and the entries change atomically. Appends can
+    // leave an uncertain suffix if the write or sync fails.
+
+    /** @typedef {{ base: number, lines: string[] }} Journal */
 
     /** @param {string} line */
     const isWholeJsonLine = line => {
@@ -100,62 +98,82 @@ export const makeFsStore = ({ syncFiles, paths }, statePath) => {
       }
     };
 
-    let journalRepaired = false;
-    // The journal's length, from the file the first time and from memory
-    // after: this store is the directory's only writer under the lease, and
-    // the length is asked for every frame written, so it must not cost a
-    // read of the whole journal each time.
+    // This store is the only writer under the lease, so successful appends
+    // can advance the count without rereading the journal.
     let journalBase = 0;
     let journalCount = 0;
-    let journalCounted = false;
 
-    /** @returns {{ base: number, lines: Array<string> }} */
+    /** @returns {Journal & { exists: boolean, needsRewrite: boolean }} */
     const readJournalFile = () => {
       if (!syncFiles.exists(journalPath)) {
-        journalBase = 0;
-        journalCount = 0;
-        journalCounted = true;
-        return { base: 0, lines: [] };
+        return { base: 0, lines: [], exists: false, needsRewrite: false };
       }
       const text = syncFiles.readText(journalPath);
       const lines = text.split('\n').filter(line => line !== '');
       const header = JSON.parse(lines[0] ?? '{}');
       typeof header.base === 'number' ||
         Fail`Journal at ${q(journalPath)} is missing its base header`;
-      let entries = lines.slice(1);
-      if (entries.length > 0 && !isWholeJsonLine(entries[entries.length - 1])) {
-        // Torn final line from a crash mid-append: the entry was never
-        // delivered, so forgetting it is correct.
-        entries = entries.slice(0, -1);
-        writeJournalFile(header.base, entries);
+      const entries = lines.slice(1);
+      const torn =
+        entries.length > 0 && !isWholeJsonLine(entries[entries.length - 1]);
+      if (torn) {
+        entries.pop();
       }
-      journalBase = header.base;
-      journalCount = entries.length;
-      journalCounted = true;
-      return { base: header.base, lines: entries };
+      return {
+        base: header.base,
+        lines: entries,
+        exists: true,
+        needsRewrite: torn || !text.endsWith('\n'),
+      };
     };
 
-    /**
-     * @param {number} base
-     * @param {Array<string>} lines
-     */
-    const writeJournalFile = (base, lines) => {
+    /** @param {Journal} journal */
+    const writeJournalFile = ({ base, lines }) => {
       const text = [JSON.stringify({ base }), ...lines, ''].join('\n');
       syncFiles.writeTextAtomic(journalPath, text);
-      journalRepaired = true;
-      journalBase = base;
-      journalCount = lines.length;
-      journalCounted = true;
     };
 
-    const ensureJournalRepaired = () => {
-      if (!journalRepaired) {
-        // Reading repairs a torn tail (rewriting the file) so a
-        // subsequent append cannot concatenate onto a partial line.
-        readJournalFile();
-        journalRepaired = true;
+    const reopenJournal = () => {
+      const journal = readJournalFile();
+      // A complete tail from a predecessor may still be in the OS cache.
+      // Make it durable before any replay or duplicate suppression.
+      if (journal.needsRewrite) {
+        writeJournalFile(journal);
+      } else if (journal.exists) {
+        syncFiles.syncFileAndDirectory(journalPath);
       }
+      return journal;
     };
+
+    const repairAppend = () => {
+      const { base, lines } = readJournalFile();
+      (base === journalBase &&
+        lines.length >= journalCount &&
+        lines.length <= journalCount + 1) ||
+        Fail`Journal at ${q(journalPath)} has an unexpected acknowledged prefix`;
+      const prefix = { base, lines: lines.slice(0, journalCount) };
+      writeJournalFile(prefix);
+      return prefix;
+    };
+
+    /** @type {(() => Journal) | undefined} */
+    let pendingJournalRepair = reopenJournal;
+
+    /** @param {Journal} journal */
+    const rememberJournal = ({ base, lines }) => {
+      journalBase = base;
+      journalCount = lines.length;
+      pendingJournalRepair = undefined;
+    };
+
+    const repairJournalIfNeeded = () => {
+      if (pendingJournalRepair === undefined) return undefined;
+      const journal = pendingJournalRepair();
+      rememberJournal(journal);
+      return journal;
+    };
+
+    const readJournal = () => repairJournalIfNeeded() ?? readJournalFile();
 
     /** @type {WorkerStore} */
     const workerStore = {
@@ -166,33 +184,58 @@ export const makeFsStore = ({ syncFiles, paths }, statePath) => {
       setMeta: meta =>
         syncFiles.writeTextAtomic(metaPath, `${JSON.stringify(meta)}\n`),
       appendJournal: entry => {
+        repairJournalIfNeeded();
+        const text = `${JSON.stringify(entry)}\n`;
+        pendingJournalRepair = repairAppend;
         if (!syncFiles.exists(journalPath)) {
-          writeJournalFile(0, []);
+          (journalBase === 0 && journalCount === 0) ||
+            Fail`Journal at ${q(journalPath)} is missing`;
+          writeJournalFile({ base: 0, lines: [] });
         }
-        ensureJournalRepaired();
-        if (!journalCounted) readJournalFile();
-        syncFiles.appendTextDurable(journalPath, `${JSON.stringify(entry)}\n`);
-        // Counted once durable: a failed append leaves the length as it was.
+        syncFiles.appendTextDurable(journalPath, text);
         journalCount += 1;
+        pendingJournalRepair = undefined;
       },
       readJournal: (from = 0) => {
-        const { base, lines } = readJournalFile();
+        const { base, lines } = readJournal();
         return lines
           .slice(Math.max(0, from - base))
           .map(line => JSON.parse(line));
       },
       journalLength: () => {
-        if (!journalCounted) readJournalFile();
+        repairJournalIfNeeded();
         return journalBase + journalCount;
       },
+      inspectJournal: () => {
+        pendingJournalRepair !== reopenJournal ||
+          Fail`Journal at ${q(journalPath)} has not been initialized`;
+        return harden({
+          length: journalBase + journalCount,
+          pending: pendingJournalRepair !== undefined,
+        });
+      },
       truncateJournal: upTo => {
-        const { base, lines } = readJournalFile();
+        const { base, lines } = readJournal();
         if (upTo <= base) {
           return;
         }
-        upTo <= base + lines.length ||
-          Fail`Cannot truncate journal beyond its length`;
-        writeJournalFile(upTo, lines.slice(upTo - base));
+        const end = base + lines.length;
+        upTo <= end || Fail`Cannot truncate journal beyond its length`;
+        // A sync failure after rename can leave either base visible. Verify
+        // that the absolute end survives before accepting that base.
+        pendingJournalRepair = () => {
+          const journal = readJournalFile();
+          (journal.exists &&
+            !journal.needsRewrite &&
+            (journal.base === base || journal.base === upTo) &&
+            journal.base + journal.lines.length === end) ||
+            Fail`Journal at ${q(journalPath)} has an unexpected truncation`;
+          syncFiles.syncFileAndDirectory(journalPath);
+          return journal;
+        };
+        const trimmed = { base: upTo, lines: lines.slice(upTo - base) };
+        writeJournalFile(trimmed);
+        rememberJournal(trimmed);
       },
     };
     return harden(workerStore);
