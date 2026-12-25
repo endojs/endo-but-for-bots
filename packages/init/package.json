@@ -57,11 +57,6 @@
     "url": "https://github.com/endojs/endo/issues"
   },
   "homepage": "https://github.com/endojs/endo#readme",
-  "ava": {
-    "files": [
-      "test/**/*.test.*"
-    ]
-  },
   "publishConfig": {
     "access": "public"
   },

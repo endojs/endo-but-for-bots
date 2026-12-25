@@ -66,11 +66,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "ava": {
-    "files": [
-      "test/**/*.test.*"
-    ]
-  },
   "typeCoverage": {
     "atLeast": 69.54
   }
