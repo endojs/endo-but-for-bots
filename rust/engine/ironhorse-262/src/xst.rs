@@ -2768,13 +2768,20 @@ fn run_case_bounded_with(
             // the `ironhorse-hang` failure the bar forbids.
             cancel.store(1, std::sync::atomic::Ordering::Relaxed);
             drop(handle);
-            let verdict = if ironhorse_terminates_alone(
+            let alone = ironhorse_terminates_alone(
                 harness_dir,
                 src,
                 bound,
                 cfg.prelude.as_deref(),
                 cfg.ses_mode,
-            ) {
+            );
+            if let Some(result) = alone
+                .as_deref()
+                .and_then(|modes| oracle_independent_limit_result(cfg, src, modes))
+            {
+                return result;
+            }
+            let verdict = if alone.is_some() {
                 Verdict::RunSkip(format!(
                     "oracle-nontermination: oracle failed to terminate within {}s (ironhorse terminates alone)",
                     timeout.as_secs()
@@ -2819,25 +2826,38 @@ fn run_case_bounded_with(
     }
 }
 
+/// One mode of a case run on Ironhorse alone, for timeout attribution.
+struct AloneMode {
+    mode: Mode,
+    /// Ironhorse's subject halt (`Ok`), or its setup halt when setup did not
+    /// complete (`Err`).
+    ironhorse: Result<Halt, Halt>,
+    /// Whether XS completes the mode's setup script alone. Asked only when
+    /// the subject halted at a deterministic limit
+    /// ([`oracle_independent_limit_result`] needs it), otherwise `None`.
+    oracle_setup_completed: Option<bool>,
+}
+
 /// Attribute a per-case wall-clock hang: does ironhorse terminate on this
 /// source *alone* (no oracle) within `timeout`? Reassembles every mode selected
-/// for the case and runs [`crate::ironhorse_only_run`] on its own
-/// wall-clock-bounded thread. `true`
+/// for the case and runs [`crate::ironhorse_only_scripts`] on its own
+/// wall-clock-bounded thread. `Some` (each run mode's halts)
 /// means ironhorse terminates independently, so the timeout was the oracle's
 /// non-termination, not ironhorse's. A missing-harness assembly error is itself
-/// a prompt terminal (ironhorse never even ran a dispatch loop → `true`); a
+/// a prompt terminal (ironhorse never even ran a dispatch loop; the mode is
+/// left out of the list); a
 /// worker panic (`Disconnected`, the sender dropped before sending) is *also* a
 /// prompt terminal — ironhorse stopped, it did not hang — so it counts as
-/// terminated (`true`), never a `false` that would mislabel an oracle hang as
+/// terminated (the mode is left out), never a `None` that would mislabel an oracle hang as
 /// the bar-forbidden `ironhorse-hang`. A thread-spawn failure forfeits
-/// attribution conservatively toward `ironhorse-hang` (`false`).
+/// attribution conservatively toward `ironhorse-hang` (`None`).
 fn ironhorse_terminates_alone(
     harness_dir: &Path,
     src: &str,
     timeout: std::time::Duration,
     prelude: Option<&str>,
     ses_mode: SesMode,
-) -> bool {
+) -> Option<Vec<AloneMode>> {
     let fm = frontmatter::parse(src);
     let (mut run_sloppy, mut run_strict, only_strict) = strict_mode_status(&fm.flags);
     if fm
@@ -2846,7 +2866,7 @@ fn ironhorse_terminates_alone(
         .any(|feature| is_exact_meter_feature(feature))
     {
         if only_strict {
-            return true;
+            return Some(Vec::new());
         }
         run_sloppy = true;
         run_strict = false;
@@ -2854,16 +2874,17 @@ fn ironhorse_terminates_alone(
     let mut sources = Vec::new();
     if run_sloppy {
         if let Ok(source) = assemble(harness_dir, src, &fm, prelude, ses_mode) {
-            sources.push(source);
+            sources.push((Mode::Sloppy, source));
         }
     }
     if run_strict {
         if let Ok(source) = assemble_strict(harness_dir, src, &fm, prelude, ses_mode) {
-            sources.push(source);
+            sources.push((Mode::Strict, source));
         }
     }
     let attribution_started = std::time::Instant::now();
-    for mut source in sources {
+    let mut modes = Vec::new();
+    for (mode, mut source) in sources {
         if fm.flags.iter().any(|flag| flag == "async") {
             source.setup = format!("{ASYNC_PRELUDE}{}", source.setup);
         }
@@ -2872,20 +2893,113 @@ fn ironhorse_terminates_alone(
             .name("ironhorse-xst-attribute".into())
             .stack_size(CASE_THREAD_STACK_BYTES)
             .spawn(move || {
-                let _ = tx.send(crate::ironhorse_only_scripts(&source.setup, &source.body));
+                let ironhorse = crate::ironhorse_only_scripts(&source.setup, &source.body);
+                // The dual run stops after setup when either engine does
+                // not complete it, so a limit verdict also needs XS through
+                // setup: the harness alone, no job checkpoint, as the dual
+                // run's first phase runs it.
+                let oracle_setup_completed =
+                    matches!(&ironhorse, Ok(halt) if is_deterministic_limit(halt)).then(|| {
+                        xs_oracle::run_scripts_with_checkpoint(&[&source.setup], false)
+                            .is_some_and(|outcomes| outcomes.first().is_some_and(|o| o.completed))
+                    });
+                let _ = tx.send(AloneMode {
+                    mode,
+                    ironhorse,
+                    oracle_setup_completed,
+                });
             });
         if spawn.is_err() {
-            return false;
+            return None;
         }
-        let Some(remaining) = timeout.checked_sub(attribution_started.elapsed()) else {
-            return false;
-        };
+        let remaining = timeout.checked_sub(attribution_started.elapsed())?;
         match rx.recv_timeout(remaining) {
-            Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return false,
+            Ok(alone) => modes.push(alone),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return None,
         }
     }
-    true
+    Some(modes)
+}
+
+/// The halts at which Ironhorse stops for one of its own limits, the same
+/// on every host: the stack geometry, the meter, the heap ceilings, the step
+/// and reentry ceilings. [`evaluate_positive`] names each of them
+/// `ironhorse-aborted-limit` whatever the oracle did.
+/// [`Halt::HostAllocationFailed`] is a limit too but belongs to the host,
+/// so it stays out.
+fn is_deterministic_limit(halt: &Halt) -> bool {
+    matches!(
+        halt,
+        Halt::MeterAbort
+            | Halt::HeapExhausted
+            | Halt::StackOverflow(_)
+            | Halt::StepLimit(_)
+            | Halt::ReentryLimit { .. }
+    )
+}
+
+/// The result a completed run would give a case whose dual run timed out,
+/// when that result does not depend on what XS does with the subject.
+///
+/// For a positive, synchronous Script case run once, each mode's verdict
+/// comes from [`evaluate_positive`] once both engines complete setup. When
+/// Ironhorse's subject halts at a deterministic limit
+/// ([`is_deterministic_limit`]), none of the early arms applies and both
+/// arms an aborted Ironhorse can reach (`BothAbort`, `OracleOnlyComplete`)
+/// give `ironhorse-aborted-limit`, so the oracle's subject run cannot move
+/// it. A case XS takes about as long as the bound to finish (test262's
+/// `staging/sm/generators/iterator-next-non-object.js`, about 58 s a mode
+/// against 60 s) then records the same row on a quick machine and a slow
+/// one, rather than `oracle-nontermination` on slow runs only.
+///
+/// `None` (keep the timeout verdict) unless every selected mode ran alone
+/// to such a halt with XS completing its setup: a negative, async, module,
+/// exact-meter or repeated case keeps an oracle-dependent verdict.
+fn oracle_independent_limit_result(
+    cfg: &Config,
+    src: &str,
+    modes: &[AloneMode],
+) -> Option<CaseResult> {
+    let fm = frontmatter::parse(src);
+    if fm.negative.is_some()
+        || cfg.repeat > 1
+        || fm
+            .flags
+            .iter()
+            .any(|flag| flag == "async" || flag == "module")
+        || fm
+            .features
+            .iter()
+            .any(|feature| is_exact_meter_feature(feature))
+    {
+        return None;
+    }
+    let (run_sloppy, run_strict, _) = strict_mode_status(&fm.flags);
+    let selected: Vec<Mode> = [(run_sloppy, Mode::Sloppy), (run_strict, Mode::Strict)]
+        .into_iter()
+        .filter_map(|(run, mode)| run.then_some(mode))
+        .collect();
+    let limited = modes.len() == selected.len()
+        && modes.iter().zip(&selected).all(|(alone, mode)| {
+            alone.mode == *mode
+                && matches!(&alone.ironhorse, Ok(halt) if is_deterministic_limit(halt))
+                && alone.oracle_setup_completed == Some(true)
+        });
+    if !limited {
+        return None;
+    }
+    let reason = "ironhorse-aborted-limit";
+    Some(CaseResult {
+        verdict: Verdict::RunSkip(reason.into()),
+        strict_skipped: false,
+        computron_gap: false,
+        mode_outcomes: selected
+            .into_iter()
+            .map(|mode| (mode, Outcome::Skip(reason.into())))
+            .collect(),
+        spec_pass_modes: Vec::new(),
+    })
 }
 
 /// Run a set of test262 files (absolute paths) against the harness in
@@ -4160,6 +4274,72 @@ mod tests {
     }
 
     #[test]
+    fn a_timed_out_case_ironhorse_ends_at_a_limit_records_the_limit() {
+        // XS took about as long as the bound on test262's
+        // `staging/sm/generators/iterator-next-non-object.js` (about 58 s a
+        // mode against 60 s), where Ironhorse alone stops at its heap ceiling.
+        // The verdict must not turn on which engine finished first: a
+        // completed run records `ironhorse-aborted-limit` whatever XS does,
+        // so a timed-out one records it too. The sleeping runner stands in
+        // for the slow oracle.
+        let Some((_root, harness)) = crate::test262::locate_test262() else {
+            return;
+        };
+        let slow = |_: &Config, _: &Path, _: &str| {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            CaseResult {
+                verdict: Verdict::Covered,
+                strict_skipped: false,
+                computron_gap: false,
+                mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
+            }
+        };
+        let bound = std::time::Duration::from_millis(500);
+        let cfg = Config::default();
+        let overflow = "function f() { f(); }\nf();\n";
+        let limit = || Outcome::Skip("ironhorse-aborted-limit".into());
+        let timed_out = run_case_bounded_with(&cfg, &harness, overflow, bound, slow);
+        assert_eq!(
+            timed_out.verdict,
+            Verdict::RunSkip("ironhorse-aborted-limit".into())
+        );
+        assert_eq!(
+            timed_out.mode_outcomes,
+            vec![(Mode::Sloppy, limit()), (Mode::Strict, limit())]
+        );
+        let completed = run_case(&cfg, &harness, overflow);
+        assert_eq!(completed.verdict, timed_out.verdict);
+        assert_eq!(completed.mode_outcomes, timed_out.mode_outcomes);
+        assert_eq!(completed.spec_pass_modes, timed_out.spec_pass_modes);
+        assert_eq!(completed.strict_skipped, timed_out.strict_skipped);
+
+        // Where the oracle's run could still move the verdict, the timeout
+        // stays an oracle non-result: a negative case (XS's error is the
+        // other half of its verdict), a repeated run (its determinism check
+        // reruns the oracle), and a case Ironhorse completes.
+        let nontermination = Verdict::RunSkip(
+            "oracle-nontermination: oracle failed to terminate within 0s (ironhorse terminates alone)"
+                .into(),
+        );
+        let negative =
+            format!("/*---\nnegative:\n  phase: runtime\n  type: RangeError\n---*/\n{overflow}");
+        let repeated = Config {
+            repeat: 2,
+            ..Config::default()
+        };
+        for (cfg, source) in [
+            (&cfg, negative.as_str()),
+            (&repeated, overflow),
+            (&cfg, "1;"),
+        ] {
+            let result = run_case_bounded_with(cfg, &harness, source, bound, slow);
+            assert_eq!(result.verdict, nontermination, "{source}");
+            assert!(result.mode_outcomes.is_empty(), "{source}");
+        }
+    }
+
+    #[test]
     fn a_timed_out_case_stops_its_oracle_run() {
         // The abandoned worker's XS run must stop at the bound, not loop on
         // (and, for test262's `staging/sm/generators/iterator-next-non-object.js`,
@@ -4267,7 +4447,8 @@ mod tests {
                 std::time::Duration::from_secs(10),
                 None,
                 SesMode::None,
-            ),
+            )
+            .is_some(),
             "an onlyStrict case must be probed via its strict assembly (a strict early error terminates), not the sloppy infinite loop"
         );
 
@@ -4275,13 +4456,14 @@ mod tests {
         // (ironhorse does not terminate), never laundered onto the oracle.
         let strict_hang = "/*---\nflags: [onlyStrict]\n---*/\nwhile (true) {}\n";
         assert!(
-            !ironhorse_terminates_alone(
+            ironhorse_terminates_alone(
                 &harness,
                 strict_hang,
                 std::time::Duration::from_secs(2),
                 None,
                 SesMode::None,
-            ),
+            )
+            .is_none(),
             "a strict-only infinite loop is an ironhorse hang, not oracle non-termination"
         );
     }

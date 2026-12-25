@@ -717,27 +717,31 @@ pub(crate) fn run_setup(interp: &mut ironhorse_vm::Interp, setup: &str) -> RunOu
 }
 
 /// Run the same setup/subject phases without an oracle for timeout attribution.
-pub(crate) fn ironhorse_only_scripts(setup: &str, source: &str) -> Halt {
+/// `Ok` carries the subject's halt; `Err` the setup's, when setup did not
+/// complete and the subject never ran.
+pub(crate) fn ironhorse_only_scripts(setup: &str, source: &str) -> Result<Halt, Halt> {
     let mut interp = interp_with_source_bridge(&[]);
     let setup_result = run_setup(&mut interp, setup);
     if !setup_result.completed {
-        return setup_result.halt;
+        return Err(setup_result.halt);
     }
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        ironhorse_compile::compile_atoms(source)
-    })) {
-        Ok(Ok((code, names))) => {
-            run_compiled_script(
-                &mut interp,
-                &code,
-                &names,
-                &IronhorseCompile::Accepted,
-                true,
-            )
-            .halt
-        }
-        _ => Halt::Decode(ironhorse_vm::DecodeError::MissingBytecode),
-    }
+    Ok(
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            ironhorse_compile::compile_atoms(source)
+        })) {
+            Ok(Ok((code, names))) => {
+                run_compiled_script(
+                    &mut interp,
+                    &code,
+                    &names,
+                    &IronhorseCompile::Accepted,
+                    true,
+                )
+                .halt
+            }
+            _ => Halt::Decode(ironhorse_vm::DecodeError::MissingBytecode),
+        },
+    )
 }
 
 /// Assemble a [`DualRun`] record from an oracle outcome and ironhorse's run of
