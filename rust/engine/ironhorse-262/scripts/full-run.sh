@@ -17,7 +17,7 @@
 #     ordering and totals are stable for the same corpus + engine.
 #
 # Usage:
-#   full-run.sh [--test262-dir DIR] [--subtree PREFIX] [--output DIR]
+#   full-run.sh [--test262-dir DIR] [--subtree PREFIX] [--staging] [--output DIR]
 #               [--jobs N] [--oracle on|off] [--no-fetch]
 #               [--expectations-dir DIR | --update-expectations-dir DIR]
 #               [--known-failures FILE] [--exceptions FILE] [--grade normal|strict]
@@ -27,7 +27,14 @@
 #                      harness/). Default: clone tc39/test262 at the pinned
 #                      revision (TEST262_REVISION) into <output>/test262-src.
 #   --subtree PREFIX   restrict the sweep to a subtree, e.g. built-ins/Proxy.
-#                      Default: the whole test/ tree.
+#                      Default: the whole test/ tree, less staging/.
+#   --staging          sweep test262's staging/ tree alone, the scope the
+#                      whole tree excludes and scores apart: its own shards
+#                      and manifest (expectations/staging/) and its own
+#                      known-failures list (expectations/known-failures-staging.txt).
+#                      Its spec grade is informational: reported, never a
+#                      failing sweep (designs/ironhorse-test262-grading-discipline.md,
+#                      rollout step 3). With --subtree, PREFIX is under staging/.
 #   --output DIR       output directory. Default:
 #                      rust/engine/target/test262-report
 #   --jobs N           batch parallelism. Default: min(nproc/2, 8). This bounds
@@ -73,6 +80,7 @@ TEST262_SHA="${TEST262_SHA:?TEST262_REVISION must define TEST262_SHA}"
 
 test262_dir=""
 subtree=""
+staging=""
 output="$engine_directory/target/test262-report"
 jobs=""
 oracle="on"
@@ -89,6 +97,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --test262-dir) test262_dir="$2"; shift 2 ;;
     --subtree) subtree="$2"; shift 2 ;;
+    --staging) staging="yes"; shift ;;
     --output) output="$2"; shift 2 ;;
     --jobs) jobs="$2"; shift 2 ;;
     --oracle) oracle="$2"; shift 2 ;;
@@ -133,6 +142,22 @@ if [ "$oracle" != "on" ] && [ "$oracle" != "off" ]; then
   echo "full-run: --oracle must be on or off" >&2; exit 2
 fi
 
+# Staging is its own scope: the whole tree never discovers it, and a staging
+# sweep discovers nothing else.
+case "$subtree" in
+  staging|staging/*)
+    if [ -z "$staging" ]; then
+      echo "full-run: staging is scored apart; sweep it with --staging" >&2; exit 2
+    fi
+    ;;
+  '')
+    ;;
+  *)
+    if [ -n "$staging" ]; then
+      echo "full-run: --staging takes a --subtree under staging/" >&2; exit 2
+    fi
+    ;;
+esac
 if [ -n "$expectations_dir" ] && [ -n "$update_expectations_dir" ]; then
   echo "full-run: choose either comparison or generation of expectation shards" >&2; exit 2
 fi
@@ -283,9 +308,13 @@ host="redacted"
 oracle_flag=""; [ "$oracle" = "off" ] && oracle_flag="--no-oracle"
 ses_mode="none"
 scope="whole-corpus"; [ -n "$subtree" ] && scope="subtree=$subtree"
+if [ -n "$staging" ]; then
+  scope="staging"; [ -n "$subtree" ] && scope="staging subtree=$subtree"
+fi
 config="oracle=$oracle max-cases-per-batch=$batch_size jobs=$jobs case-timeout=$case_timeout subtree=${subtree:-<all>}"
+[ -n "$staging" ] && config="$config staging=apart"
 [ -n "$expectations_mode" ] && config="$config expectations=$expectations_mode"
-command_line="full-run.sh --subtree ${subtree:-<all>} --jobs $jobs --oracle $oracle --case-timeout $case_timeout"
+command_line="full-run.sh --subtree ${subtree:-<all>}${staging:+ --staging} --jobs $jobs --oracle $oracle --case-timeout $case_timeout"
 
 # The run identity every batch is stamped with: the fingerprint of the
 # result-affecting inputs. Reusing a results dir after ANY of these changes
@@ -295,6 +324,7 @@ command_line="full-run.sh --subtree ${subtree:-<all>} --jobs $jobs --oracle $ora
 # gate that decides every case's verdict, so bumping c/moddable must re-run the
 # affected batches rather than retain results scored against the old oracle.
 run_id="test262=$test262_sha;endo=$endo_sha;oracle=$oracle;moddable=$moddable_sha;ses=$ses_mode;cap=$batch_size;case-timeout=$case_timeout;scope=${subtree:-<all>}"
+[ -z "$staging" ] || run_id="$run_id;staging"
 if [ -n "$expectations_dir" ]; then
   expectations_digest=$(expectation_shards_digest "$expectations_dir")
   run_id="$run_id;expectations=$expectations_digest"
@@ -313,6 +343,7 @@ provenance="$output/provenance.json"
 # Discover and plan the resumable run.
 discover_arguments=(--test262-dir "$test262_dir")
 [ -n "$subtree" ] && discover_arguments+=(--subtree "$subtree")
+[ -n "$staging" ] && discover_arguments+=(--staging)
 
 discovery_file="$output/discovery.txt"
 pending_file="$output/pending.txt"
@@ -390,6 +421,8 @@ run_one_batch() {
   known_final=""
   if [ -n "$grading" ]; then
     [ -n "$update_known_failures_file" ] || grade_arguments=(--grade "${grade_mode:-normal}")
+    # Staging's grade is informational: reported, never a failing batch.
+    [ -z "$staging" ] || grade_arguments+=(--grade-informational)
     [ -z "$known_failures_file" ] || grade_arguments+=(--known-failures "$known_failures_file")
     [ -z "$exceptions_file" ] || grade_arguments+=(--exceptions "$exceptions_file")
     if [ -n "$update_known_failures_file" ]; then
@@ -499,7 +532,7 @@ run_one_batch() {
   fi
 }
 export -f run_one_batch expectation_shard_name
-export xst_binary report_binary results test262_dir test_root oracle_flag case_timeout batch_size run_id logs attempts quarantines ratchets expectations_dir update_expectations_dir grading grade_mode known_failures_file exceptions_file update_known_failures_file known_parts
+export staging xst_binary report_binary results test262_dir test_root oracle_flag case_timeout batch_size run_id logs attempts quarantines ratchets expectations_dir update_expectations_dir grading grade_mode known_failures_file exceptions_file update_known_failures_file known_parts
 export GARDEN_TEST262_TIP="$test262_sha"
 
 if [ "${#pending[@]}" -gt 0 ]; then
@@ -583,17 +616,38 @@ if [ -n "$grading" ]; then
     [ -n "$batch" ] || continue
     batch_file=$("$report_binary" batch-filename "$batch")
     cat "$logs/${batch_file%.json}.log" 2>/dev/null || true
-  done < "$discovery_file" | awk -v mode="${grade_mode:-normal}" '
-    /^  total: \{/ {
-      line = $0; sub(/^  total: \{/, "", line); sub(/\}$/, "", line)
-      n = split(line, parts, /, /)
-      for (i = 1; i <= n; i++) { split(parts[i], kv, /: /); sum[kv[1]] += kv[2] }
+  done < "$discovery_file" | awk -v mode="${grade_mode:-normal}" -v staging="$staging" '
+    function add(table, key, text,    n, i, parts, kv) {
+      n = split(text, parts, /, /)
+      for (i = 1; i <= n; i++) { split(parts[i], kv, /: /); table[key, kv[1]] += kv[2] }
+    }
+    function counts(key) {
+      return sprintf("{PASS: %d, FAIL: %d, XFAIL: %d, XPASS: %d, EXCEPTION: %d, EXCLUDED: %d}",
+        sum[key, "PASS"], sum[key, "FAIL"], sum[key, "XFAIL"], sum[key, "XPASS"],
+        sum[key, "EXCEPTION"], sum[key, "EXCLUDED"])
+    }
+    /^  total: \{/ { line = $0; sub(/^  total: \{/, "", line); sub(/\}$/, "", line); add(sum, " total", line) }
+    /^  proposals: \{/ { line = $0; sub(/^  proposals: \{/, "", line); sub(/\}$/, "", line); add(sum, " proposals", line) }
+    /^  trees:$/ { in_trees = 1; next }
+    in_trees && !/^    "[^"]*": \{/ { in_trees = 0 }
+    in_trees {
+      line = $0; sub(/^    "/, "", line); tree = line; sub(/".*/, "", tree)
+      sub(/^[^{]*\{/, "", line); sub(/\}$/, "", line); add(sum, tree, line); trees[tree] = 1
     }
     /^    - ".*": (FAIL|XPASS|XFAIL)$/ { failing[++count] = $0 }
     END {
-      printf "grade: %s\n", mode
-      printf "  total: {PASS: %d, FAIL: %d, XFAIL: %d, XPASS: %d, EXCEPTION: %d, EXCLUDED: %d}\n",
-        sum["PASS"], sum["FAIL"], sum["XFAIL"], sum["XPASS"], sum["EXCEPTION"], sum["EXCLUDED"]
+      if (staging == "yes") {
+        printf "grade: %s (informational: staging is scored apart and never fails the sweep)\n", mode
+      } else {
+        printf "grade: %s\n", mode
+      }
+      printf "  total: %s\n", counts(" total")
+      printf "  trees:\n"
+      ntrees = 0
+      for (t in trees) names[++ntrees] = t
+      for (i = 2; i <= ntrees; i++) { v = names[i]; for (j = i - 1; j >= 1 && names[j] > v; j--) names[j + 1] = names[j]; names[j + 1] = v }
+      for (i = 1; i <= ntrees; i++) printf "    \"%s\": %s\n", names[i], counts(names[i])
+      printf "  proposals: %s\n", counts(" proposals")
       printf "  failing: # %d\n", count
       for (i = 1; i <= count; i++) print failing[i]
     }' > "$grade_summary"

@@ -454,6 +454,46 @@ pub fn tree(path: &str) -> &str {
     path.split('/').next().unwrap_or(path)
 }
 
+/// The test262 tree a sweep scores apart from the whole tree: its grade is
+/// reported, never gated (Kris's answer 5: staging is informational until
+/// parity closes).
+pub const STAGING: &str = "staging";
+
+/// Is this case in the staging tree?
+pub fn is_staging(path: &str) -> bool {
+    tree(path) == STAGING
+}
+
+/// The unfinished-proposal feature flags of a test262 `features.txt`: the
+/// names under `## Proposed language features`, up to `## Standard language
+/// features`, less comments.
+pub fn proposal_features(features_txt: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut in_proposals = false;
+    for line in features_txt.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("## ") {
+            let heading = trimmed.trim_start_matches('#').trim();
+            if heading == "Proposed language features" {
+                in_proposals = true;
+                continue;
+            }
+            if heading == "Standard language features" || heading == "Test-Harness Features" {
+                in_proposals = false;
+                continue;
+            }
+        }
+        if !in_proposals {
+            continue;
+        }
+        let name = trimmed.split('#').next().unwrap_or("").trim();
+        if !name.is_empty() {
+            out.insert(name.to_string());
+        }
+    }
+    out
+}
+
 /// A run's spec grade.
 #[derive(Debug, Clone, Default)]
 pub struct Grade {
@@ -463,6 +503,11 @@ pub struct Grade {
     /// Listed IDs the run did not observe: informational (a slice run sees
     /// only its slice).
     pub unobserved_known: usize,
+    /// The observed cases that declare an unfinished-proposal feature. The
+    /// `proposals:` line counts them apart, less any staging case: a case in
+    /// both staging and a proposal counts once, under staging (design § The
+    /// corpus is the whole pin; jillclimb's conformance skill).
+    pub proposal_cases: BTreeSet<String>,
 }
 
 impl Grade {
@@ -474,6 +519,17 @@ impl Grade {
                 .or_default()
                 .entry(row.verdict)
                 .or_default() += 1;
+        }
+        out
+    }
+
+    /// Counts per verdict of the proposal cases outside staging.
+    pub fn proposals(&self) -> BTreeMap<Verdict, usize> {
+        let mut out = BTreeMap::new();
+        for row in &self.rows {
+            if self.proposal_cases.contains(&row.path) && !is_staging(&row.path) {
+                *out.entry(row.verdict).or_default() += 1;
+            }
         }
         out
     }
@@ -524,6 +580,7 @@ impl Grade {
                 counts(&m)
             ));
         }
+        s.push_str(&format!("  proposals: {{{}}}\n", counts(&self.proposals())));
         let failing: Vec<_> = self.failing(mode).collect();
         s.push_str(&format!("  failing: # {}\n", failing.len()));
         for row in failing {
@@ -600,6 +657,7 @@ pub fn grade(
             .iter()
             .filter(|k| !observed.contains_key(*k))
             .count(),
+        proposal_cases: BTreeSet::new(),
     }
 }
 
@@ -1108,6 +1166,63 @@ mod tests {
             a.contains("    \"staging\": {PASS: 0, FAIL: 0, XFAIL: 1,"),
             "{a}"
         );
+    }
+
+    #[test]
+    fn a_case_in_staging_and_a_proposal_counts_once_under_staging() {
+        let observed = obs(&[
+            ("staging/decorators/d.js", S, fail("SyntaxError: x")),
+            ("staging/decorators/d.js", T, fail("SyntaxError: x")),
+            ("language/statements/class/decorator/a.js", S, Outcome::Pass),
+            ("language/statements/class/c.js", S, Outcome::Pass),
+        ]);
+        let mut g = grade(&observed, &KnownFailures::default(), &Exceptions::default());
+        g.proposal_cases = [
+            "staging/decorators/d.js",
+            "language/statements/class/decorator/a.js",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        // Every row is in exactly one tree; the proposal line takes the
+        // language proposal case and not the staging one.
+        let trees = g.by_tree();
+        assert_eq!(trees["staging"].values().sum::<usize>(), 2);
+        assert_eq!(trees["language"].values().sum::<usize>(), 2);
+        assert_eq!(
+            trees.values().flat_map(|m| m.values()).sum::<usize>(),
+            g.rows.len()
+        );
+        assert_eq!(g.proposals().values().sum::<usize>(), 1);
+        assert_eq!(g.proposals()[&Verdict::Pass], 1);
+        let yaml = g.to_yaml(GradeMode::Normal);
+        assert!(
+            yaml.contains(
+                "  proposals: {PASS: 1, FAIL: 0, XFAIL: 0, XPASS: 0, EXCEPTION: 0, EXCLUDED: 0}\n"
+            ),
+            "{yaml}"
+        );
+        assert!(
+            yaml.contains("    \"staging\": {PASS: 0, FAIL: 2,"),
+            "{yaml}"
+        );
+    }
+
+    #[test]
+    fn proposal_features_read_the_proposed_section_only() {
+        let text = "## Proposed language features\n#\n# Decorators\n# https://x\ndecorators\n\n## https://y\n## test262 special specifier\nsource-phase-imports-module-source\nImmutable-ArrayBuffer  # note\n\n## Standard language features\n#\nAggregateError\n\n## Test-Harness Features\nIsHTMLDDA\n";
+        let features = proposal_features(text);
+        assert_eq!(
+            features.into_iter().collect::<Vec<_>>(),
+            vec![
+                "Immutable-ArrayBuffer",
+                "decorators",
+                "source-phase-imports-module-source"
+            ]
+        );
+        assert!(is_staging("staging/sm/x.js"));
+        assert!(is_staging("test/staging/x.js"));
+        assert!(!is_staging("language/staging/x.js"));
     }
 
     #[test]

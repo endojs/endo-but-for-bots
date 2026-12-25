@@ -88,7 +88,8 @@ gitignored `rust/engine/target/`.
   provenance timestamps intentionally differ between runs.
 - **Honest coverage.** Discovery walks the authoritative `test/**` case trees,
   including `annexB/` and `intl402/`. It excludes non-authoritative `staging/`,
-  harness support files, all named in the report lede. Synchronous single-file
+  which `--staging` sweeps and grades apart, and harness support files, all
+  named in the report lede. Synchronous single-file
   module cases run; loader-dependent module shapes surface as named gaps. An
   unsupported language feature surfaces as a named `unsupported` gap, never
   hidden. The report distinguishes a genuine **Ironhorse failure** (a
@@ -188,3 +189,31 @@ sections. Before the sweep, `known-failures-ratchet.sh --base HEAD^` fails
 the night if the list grew. Regenerate the list after a fix with
 `--update-known-failures FILE` on a complete sweep; the records' digest is
 part of the resume identity.
+
+### Staging, scored apart
+
+`full-run.sh --staging` sweeps test262's `staging/` tree alone, the one
+tree the whole-tree discovery leaves out, so no case is graded twice. It has
+its own shards and manifest, `../expectations/staging/`, and its own
+known-failures list, `../expectations/known-failures-staging.txt`; the
+whole-tree records are untouched. Its spec grade is informational until
+parity closes (design rollout step 3, Kris's answer 5): the runner reports
+it under `--grade-informational` and a `FAIL` or `XPASS` never fails the
+sweep, though an observation drift or an incomplete sweep still does. The
+records and the nightly step come with the first complete staging sweep at
+the pin. Four staging cases do not terminate in Iron Horse today, and their
+`ironhorse-hang` rows are ones the list writer refuses. `--subtree` with `--staging`
+takes a prefix under `staging/`; a `staging/` prefix without `--staging` is
+refused.
+
+Each grade section also counts `proposals:`, the cases that declare a
+feature `features.txt` lists as an unfinished proposal. A case in both
+staging and a proposal counts once, under staging, as jillclimb counts it.
+
+```sh
+bash rust/engine/ironhorse-262/scripts/full-run.sh --staging \
+  --expectations-dir rust/engine/ironhorse-262/expectations/staging \
+  --known-failures rust/engine/ironhorse-262/expectations/known-failures-staging.txt \
+  --exceptions rust/engine/ironhorse-262/expectations/exceptions.tsv \
+  --grade normal
+```

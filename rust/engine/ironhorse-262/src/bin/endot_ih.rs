@@ -43,7 +43,9 @@
 //! number of cases per process; each subprocess frees everything on exit.
 
 use ironhorse_262::expectations::{compare, Expectations, Header};
-use ironhorse_262::grade::{grade, Exceptions, GradeMode, KnownFailures, Verdict};
+use ironhorse_262::grade::{
+    grade, proposal_features, Exceptions, GradeMode, KnownFailures, Verdict,
+};
 use ironhorse_262::report::RunReport;
 use ironhorse_262::test262::{collect_js, collect_js_batch, collect_js_direct, locate_test262};
 use ironhorse_262::xst::{run_files, Config, SesMode, DEFAULT_CASE_TIMEOUT_SECONDS};
@@ -67,6 +69,7 @@ fn main() {
     let mut known_failures_path: Option<PathBuf> = None;
     let mut exceptions_path: Option<PathBuf> = None;
     let mut grade_mode: Option<GradeMode> = None;
+    let mut grade_informational = false;
     let mut update_known_failures: Option<PathBuf> = None;
     let mut subtrees: Vec<String> = Vec::new();
 
@@ -202,6 +205,7 @@ fn main() {
                         fail("--update-known-failures needs a path")
                     })));
             }
+            "--grade-informational" => grade_informational = true,
             "--grade" => {
                 grade_mode = Some(
                     args.next()
@@ -333,6 +337,7 @@ fn main() {
     let grading = known_failures_path.is_some()
         || exceptions_path.is_some()
         || grade_mode.is_some()
+        || grade_informational
         || update_known_failures.is_some();
     let grade_mode = grade_mode.unwrap_or(GradeMode::Normal);
     let read_list = |path: &PathBuf| {
@@ -361,7 +366,11 @@ fn main() {
         .unwrap_or_default();
 
     let rep = run_files(&cfg, &harness, &root, &files);
-    let spec_grade = grading.then(|| grade(&rep.spec_observed, &known_failures, &exceptions));
+    let spec_grade = grading.then(|| {
+        let mut g = grade(&rep.spec_observed, &known_failures, &exceptions);
+        g.proposal_cases = proposal_cases(&root, &rep.spec_observed);
+        g
+    });
 
     // `--update-known-failures`: the run's spec-grade misses not matched by an
     // exception row, as a known-failures list. The writer refuses a panic, an
@@ -548,11 +557,18 @@ fn main() {
     {
         if !g.passes(grade_mode) {
             println!(
-                "GRADE NOT MET ({}): {} failing row(s)",
+                "GRADE NOT MET ({}{}): {} failing row(s)",
                 grade_mode.as_str(),
+                if grade_informational {
+                    ", informational"
+                } else {
+                    ""
+                },
                 g.failing(grade_mode).count()
             );
-            gate_failed = true;
+            // An informational grade (the staging tree, scored apart) is
+            // reported, never gated; the oracle axis still gates.
+            gate_failed |= !grade_informational;
         }
     }
 
@@ -593,6 +609,41 @@ fn features_label(features_include: &[String]) -> String {
 
 /// The selected corpus paths in canonical set order, so invocation ordering
 /// does not create a distinct expectation-list parameterization.
+/// The observed cases that declare a feature the corpus's `features.txt`
+/// lists as an unfinished proposal (none when the corpus has no
+/// `features.txt`, as the checked-in subset has none).
+fn proposal_cases(
+    root: &std::path::Path,
+    observed: &std::collections::BTreeMap<
+        (String, ironhorse_262::expectations::Mode),
+        ironhorse_262::expectations::Outcome,
+    >,
+) -> std::collections::BTreeSet<String> {
+    let features_txt = root
+        .parent()
+        .map(|corpus| corpus.join("features.txt"))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    let proposals = proposal_features(&features_txt);
+    let mut out = std::collections::BTreeSet::new();
+    if proposals.is_empty() {
+        return out;
+    }
+    for (path, _mode) in observed.keys() {
+        if out.contains(path) {
+            continue;
+        }
+        let Ok(source) = std::fs::read_to_string(root.join(path)) else {
+            continue;
+        };
+        let front = ironhorse_262::frontmatter::parse(&source);
+        if front.features.iter().any(|f| proposals.contains(f)) {
+            out.insert(path.clone());
+        }
+    }
+    out
+}
+
 fn corpus_label(subtrees: &[String]) -> String {
     let mut corpus = subtrees.to_vec();
     corpus.sort();
@@ -698,6 +749,9 @@ OPTIONS:
                              XPASS; strict also on XFAIL). Any of these four
                              flags adds the report's grade: section; the
                              oracle-agreement gate still applies
+    --grade-informational    report the spec grade without gating on it, as
+                             the staging tree is scored (design rollout step
+                             3); the oracle-agreement gate still applies
     --update-known-failures FILE
                              write the run's spec-grade misses (FAIL or XFAIL,
                              less exception rows) as a known-failures list;
