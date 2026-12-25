@@ -1,6 +1,8 @@
 # A bounded, resumable whole-tree sweep runs nightly with a committed
-# per-mode expectation ratchet. Manual bounded subtrees remain useful for
-# investigation; ordinary PR CI gates the complete checked-in Ironhorse corpus.
+# per-mode expectation ratchet and the spec grade (Iron Horse alone, normal
+# grading against expectations/known-failures.txt, whose list may only
+# shrink). Manual bounded subtrees remain useful for investigation; ordinary
+# PR CI gates the complete checked-in Ironhorse corpus.
 name: Ironhorse full test262 sweep
 
 on:
@@ -137,6 +139,20 @@ jobs:
           persist-credentials: false
           # The XS oracle links the moddable C submodule.
           submodules: true
+          # The known-failures ratchet compares the list with the previous
+          # commit's.
+          fetch-depth: 2
+
+      - name: Known-failures ratchet
+        # The spec grade's list may only shrink: an ID the previous commit's
+        # list lacks fails the night (designs/ironhorse-test262-grading-discipline.md).
+        run: |
+          set -euo pipefail
+          base=""
+          if git rev-parse --verify --quiet HEAD^ >/dev/null; then
+            base=HEAD^
+          fi
+          bash rust/engine/ironhorse-262/scripts/known-failures-ratchet.sh ${base:+--base "$base"}
 
       - name: Cache Cargo downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -160,7 +176,14 @@ jobs:
           if [ "${SUBTREE}" != "full" ]; then
             arguments+=(--subtree "${SUBTREE}")
           elif [ "${ORACLE:-on}" = "on" ]; then
-            arguments+=(--expectations-dir "$GITHUB_WORKSPACE/rust/engine/ironhorse-262/expectations/whole-tree")
+            expectations="$GITHUB_WORKSPACE/rust/engine/ironhorse-262/expectations"
+            # The observation ratchet and the spec grade gate together: a new
+            # spec-grade failure (FAIL) or a fixed known failure still listed
+            # (XPASS) fails the night, as a drifted observation does.
+            arguments+=(--expectations-dir "$expectations/whole-tree"
+              --known-failures "$expectations/known-failures.txt"
+              --exceptions "$expectations/exceptions.tsv"
+              --grade normal)
           fi
           bash rust/engine/ironhorse-262/scripts/full-run.sh "${arguments[@]}"
 
@@ -177,6 +200,13 @@ jobs:
           else
             echo 'No report.json produced.' >> "$GITHUB_STEP_SUMMARY"
           fi
+          grade="$GITHUB_WORKSPACE/test262-report/grade-summary.txt"
+          if [ -f "$grade" ]; then
+            echo '## Spec grade (Iron Horse alone)' >> "$GITHUB_STEP_SUMMARY"
+            echo '```yaml' >> "$GITHUB_STEP_SUMMARY"
+            head -n 200 "$grade" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload report
         if: always()
@@ -187,6 +217,7 @@ jobs:
             test262-report/report.json
             test262-report/report.html
             test262-report/provenance.json
+            test262-report/grade-summary.txt
           if-no-files-found: warn
 
       # Preserve the validated resume state (the completed per-batch results) and

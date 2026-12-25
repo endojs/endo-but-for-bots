@@ -176,3 +176,15 @@ bash rust/engine/ironhorse-262/scripts/full-run.sh \
   --expectations-dir rust/engine/ironhorse-262/expectations/whole-tree \
   --output "$RUNNER_TEMP/language-gate"
 ```
+
+### The spec grade
+
+The nightly run also passes `--known-failures`, `--exceptions` and
+`--grade normal` with `../expectations/known-failures.txt` and
+`exceptions.tsv`: every batch is graded on Iron Horse alone, a new miss
+(`FAIL`) or a fixed but still listed row (`XPASS`) fails the sweep as a
+ratchet drift does, and `grade-summary.txt` sums the batches' grade
+sections. Before the sweep, `known-failures-ratchet.sh --base HEAD^` fails
+the night if the list grew. Regenerate the list after a fix with
+`--update-known-failures FILE` on a complete sweep; the records' digest is
+part of the resume identity.
