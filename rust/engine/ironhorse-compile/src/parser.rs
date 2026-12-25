@@ -1637,13 +1637,18 @@ impl<'a> Parser<'a> {
     fn object_expression(&mut self) -> PResult<()> {
         let mut count = 0usize;
         let line = self.cur.line;
+        // A comma after a final `...spread` is a valid literal but no
+        // pattern: `{...rest,} = o` is an early SyntaxError (ObjectAssignmentPattern
+        // admits no comma after its AssignmentRestProperty).
+        let mut spread_then_comma = false;
         self.match_token(Token::LeftBrace)?;
         loop {
             let prop_line = self.cur.line;
             if self.cur.token == Token::RightBrace {
                 break;
             }
-            if self.cur.token == Token::Spread {
+            let is_spread = self.cur.token == Token::Spread;
+            if is_spread {
                 self.get_next_token()?;
                 self.assignment_expression()?;
                 self.push_node_struct(1, Token::Spread, prop_line)?;
@@ -1711,10 +1716,14 @@ impl<'a> Parser<'a> {
                 break;
             }
             self.match_token(Token::Comma)?;
+            spread_then_comma = is_spread;
         }
         self.match_token(Token::RightBrace)?;
         self.push_node_list(count)?;
         self.push_node_struct(1, Token::Object, line)?;
+        if spread_then_comma {
+            self.set_top_flags(flags::ELISION);
+        }
         Ok(())
     }
 

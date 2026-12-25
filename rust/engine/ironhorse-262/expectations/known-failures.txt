@@ -14622,8 +14622,6 @@ language/eval-code/indirect/realm.js:sloppy
 language/eval-code/indirect/realm.js:strict
 language/eval-code/indirect/var-env-global-lex-non-strict.js:sloppy
 language/eval-code/indirect/var-env-global-lex-non-strict.js:strict
-language/expressions/assignment/dstr/obj-rest-before-comma-invalid.js:sloppy
-language/expressions/assignment/dstr/obj-rest-before-comma-invalid.js:strict
 language/expressions/assignment/fn-name-lhs-cover.js:sloppy
 language/expressions/assignment/fn-name-lhs-cover.js:strict
 language/expressions/async-generator/eval-body-proto-realm.js:sloppy
@@ -16540,12 +16538,8 @@ language/statements/for-await-of/head-lhs-async.js:sloppy
 language/statements/for-await-of/head-lhs-async.js:strict
 language/statements/for-await-of/ticks-with-sync-iter-resolved-promise-and-constructor-lookup.js:sloppy
 language/statements/for-await-of/ticks-with-sync-iter-resolved-promise-and-constructor-lookup.js:strict
-language/statements/for-in/dstr/obj-rest-before-comma-invalid.js:sloppy
-language/statements/for-in/dstr/obj-rest-before-comma-invalid.js:strict
 language/statements/for-in/resizable-buffer.js:sloppy
 language/statements/for-in/resizable-buffer.js:strict
-language/statements/for-of/dstr/obj-rest-before-comma-invalid.js:sloppy
-language/statements/for-of/dstr/obj-rest-before-comma-invalid.js:strict
 language/statements/for-of/head-await-using-fresh-binding-per-iteration.js:sloppy
 language/statements/for-of/typedarray-backed-by-resizable-buffer-grow-before-end.js:sloppy
 language/statements/for-of/typedarray-backed-by-resizable-buffer-grow-before-end.js:strict

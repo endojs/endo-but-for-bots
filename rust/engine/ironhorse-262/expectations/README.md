@@ -109,7 +109,7 @@ known-failures writer refuses it, and the exceptions parser rejects it.
 
 - `known-failures.txt` is every spec-grade miss of the whole-tree sweep at
   the pinned test262, written by `full-run.sh --update-known-failures`
-  (16,584 rows at `be13516`; 82,985 rows pass). It may only shrink:
+  (16,578 rows at `be13516`; 82,991 rows pass). It may only shrink:
   `scripts/known-failures-ratchet.sh --base REF` fails on an ID that REF's
   list lacks, and the nightly runs it against the previous commit. A fix
   makes its rows `XPASS`, which fails the normal grade until they are
