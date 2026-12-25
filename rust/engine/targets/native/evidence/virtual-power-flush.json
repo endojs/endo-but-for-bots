@@ -1,0 +1,1060 @@
+{
+  "suite": "flush",
+  "machine": "virt / virtio-blk-pci / cache=writeback / guest flushes enabled",
+  "host": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "qemu": "QEMU emulator version 11.1.2",
+  "accel": "hvf",
+  "sha256": {
+    "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
+    "system": "fd61ffd35c6aa819e133cd4da6c81bcce3c02823e3c7b0fda7d2a8b17d096ece",
+    "worker": "49ad22ca639f522142bd33391cf362d6ddce6e83d032dad3cb614b90f91c7487",
+    "controller": "fe83e01fdcf948cef64a8be417bc38fccc1a3553a7580246b0a8dbec75a1522b",
+    "init": "4fc70938cf6c8dcfcc43b0f16d2e11174ff3cc268539d8fd6dac521f89758c20",
+    "oracle": "d71bff6c95424d1d07bb28cf00bc8e0bec5789668367e7f8aba16c6b275e5bcb",
+    "daemon_fixture": "9954a001189c2bc855bec3c8fa0afa81c7378393efb51022e51c624c37dfb4a6",
+    "driver": "c7f94e31f68635d31f9d72ef2f5bd9fe0f41b6a3e6b5fcca999293579243bccd",
+    "gate": "2e72f8e62e4624208f46683d608eafe5275c11b076a782338054196ea3b646da",
+    "witness": "13776dcb15028a966ac1313807d920fae1d7098a3a39934c146cb66468edfc1d",
+    "guest_witness": "f728acf0027d17feccf94ae393832ffd39918b74bfd469caaf15c2d82e572b03",
+    "probe": "bf9d063e056eabb1317a6f1fe9d35ebd005502c4919bad02d86dad51ddf339d5",
+    "boot": "56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82",
+    "peer": "8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd"
+  },
+  "boots": [
+    {
+      "action": "seed",
+      "termination": "unmounted"
+    },
+    {
+      "action": "wal-released",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "checkpoint-recovery",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "wal-inflight",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "checkpoint-recovery",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    }
+  ],
+  "checks": {
+    "wal-released": {
+      "phase": "wal-released",
+      "selected": "successor",
+      "checkpoint": {
+        "token": "1d5c8726f7a8249fb37b4f105203b50b",
+        "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+        "cut": 4,
+        "outbound_base": 6,
+        "hub_delivery": 4
+      },
+      "hub_watermark": 6,
+      "unpruned_journal_sha256": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+      "recovered_counts": [
+        1,
+        1
+      ],
+      "replayed_inputs": [
+        0,
+        0
+      ],
+      "checkpoint_request": {
+        "heap": "/state/daemon/heaps/snapshots/c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d.sqlite",
+        "token": "1d5c8726f7a8249fb37b4f105203b50b",
+        "close": false
+      },
+      "sqlite_trace": [
+        {
+          "role": "wal",
+          "op": "write",
+          "offset": 469712,
+          "length": 24,
+          "commit": true,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "wal",
+          "op": "write",
+          "offset": 469736,
+          "length": 4096,
+          "commit": false,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "wal",
+          "op": "cut",
+          "boundary": "wal-released",
+          "offset": 469712,
+          "length": 4120,
+          "commit": true,
+          "armed": true,
+          "rc": 0,
+          "pid": 124,
+          "frameOffset": 469712,
+          "pageSize": 4096,
+          "databasePages": 3093,
+          "syncFlags": 2
+        }
+      ],
+      "owner_start": {
+        "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+        "token": "1d5c8726f7a8249fb37b4f105203b50b"
+      },
+      "increment_index": 2,
+      "native_sync": {
+        "role": "wal",
+        "op": "sync",
+        "offset": 0,
+        "length": 0,
+        "commit": true,
+        "armed": true,
+        "rc": 0,
+        "flags": 2
+      },
+      "gate": {
+        "tag": "47b812dcb4997d37",
+        "events": [
+          "ready",
+          "armed",
+          "go",
+          "held",
+          "pending",
+          "released",
+          "cut",
+          "killed"
+        ]
+      },
+      "pending": {
+        "writer": 124,
+        "thread": 125,
+        "syscall": "fsync",
+        "fd": 5,
+        "device": "254:0",
+        "inode": "24",
+        "transaction": 197,
+        "journal_thread": 91,
+        "issuer": 99
+      }
+    },
+    "wal-inflight": {
+      "phase": "wal-inflight",
+      "selected": "predecessor",
+      "checkpoint": {
+        "token": "3d56b763d168283726d9f92944f25a86",
+        "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+        "cut": 2,
+        "outbound_base": 4,
+        "hub_delivery": 2
+      },
+      "hub_watermark": 6,
+      "unpruned_journal_sha256": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+      "recovered_counts": [
+        1,
+        1
+      ],
+      "replayed_inputs": [
+        2,
+        0
+      ],
+      "checkpoint_request": {
+        "heap": "/state/daemon/heaps/snapshots/c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d.sqlite",
+        "token": "c7ad3704a45219c33c75824a5cc51bd6",
+        "close": false
+      },
+      "sqlite_trace": [
+        {
+          "role": "wal",
+          "op": "write",
+          "offset": 469712,
+          "length": 24,
+          "commit": true,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "wal",
+          "op": "write",
+          "offset": 469736,
+          "length": 4096,
+          "commit": false,
+          "armed": true,
+          "rc": 0
+        },
+        {
+          "role": "wal",
+          "op": "cut",
+          "boundary": "wal-inflight",
+          "offset": 469712,
+          "length": 4120,
+          "commit": true,
+          "armed": true,
+          "rc": 0,
+          "pid": 124,
+          "frameOffset": 469712,
+          "pageSize": 4096,
+          "databasePages": 3093,
+          "syncFlags": 2
+        }
+      ],
+      "owner_start": {
+        "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+        "token": "3d56b763d168283726d9f92944f25a86"
+      },
+      "increment_index": 2,
+      "gate": {
+        "tag": "be9aa974d6e132c7",
+        "events": [
+          "ready",
+          "armed",
+          "go",
+          "held",
+          "pending",
+          "cut",
+          "killed"
+        ]
+      },
+      "pending": {
+        "writer": 124,
+        "thread": 125,
+        "syscall": "fsync",
+        "fd": 5,
+        "device": "254:0",
+        "inode": "24",
+        "transaction": 197,
+        "journal_thread": 91,
+        "issuer": 121
+      }
+    }
+  },
+  "stack": "7.0.14-linuxkit v22.23.4 /dev/vda /state ext4 rw,relatime,data=ordered 0 0 write back",
+  "observations": {
+    "wal-released": {
+      "seed": {
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 2,
+              "token": "3d56b763d168283726d9f92944f25a86"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "4",
+          "journal": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "journalBase": 2,
+          "journalEnd": 2,
+          "increments": [],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ]
+        }
+      },
+      "interrupted": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 2,
+              "token": "3d56b763d168283726d9f92944f25a86"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "4",
+          "journal": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "journalBase": 2,
+          "journalEnd": 2,
+          "increments": [],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ]
+        },
+        "pending": {
+          "tag": "47b812dcb4997d37",
+          "pid": 124,
+          "tid": 125,
+          "fd": 5,
+          "syscall": "fsync",
+          "syscallRaw": "82 0x5 0x0 0x0 0x0 0x0 0x0 0xffff9a7901d0 0xb7570c",
+          "state": "D",
+          "wchan": "jbd2_log_wait_commit",
+          "stack": [
+            "[<0>] jbd2_log_wait_commit+0x98/0x148",
+            "[<0>] jbd2_complete_transaction+0x8c/0xd0",
+            "[<0>] ext4_fc_commit+0x574/0x8e0",
+            "[<0>] ext4_sync_file+0x348/0x4e0",
+            "[<0>] do_fsync+0x54/0xe0",
+            "[<0>] __arm64_sys_fsync+0x20/0x40",
+            "[<0>] invoke_syscall.constprop.0+0x50/0xc8",
+            "[<0>] do_el0_svc+0xb0/0xd8",
+            "[<0>] el0_svc+0x20/0x70",
+            "[<0>] el0t_64_sync_handler+0xa0/0xe8",
+            "[<0>] el0t_64_sync+0x198/0x1a0"
+          ],
+          "wal": "/state/daemon/heaps/snapshots/c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d.sqlite-wal",
+          "device": "254:0",
+          "inode": "24",
+          "trace": [
+            "               0-125     [001] .....     0.744029: sys_fsync(fd: 5)",
+            "               0-125     [001] .....     0.744036: ext4_sync_file_enter: dev 254,0 ino 24 parent 35 datasync 0 ",
+            "               0-125     [001] .....     0.744049: block_bio_queue: 254,0 WS 274584 + 8 [0]",
+            "               0-125     [001] .....     0.744086: block_bio_queue: 254,0 WS 269120 + 920 [0]",
+            "               0-125     [001] ...1.     0.744089: block_rq_issue: 254,0 WS 4096 () 274584 + 8 be,0,4 [0]",
+            "               0-125     [001] ...1.     0.744090: block_rq_issue: 254,0 WS 471040 () 269120 + 920 be,0,4 [0]",
+            "          <idle>-0       [001] d.h2.     0.744185: block_rq_complete: 254,0 WS () 274584 + 8 be,0,4 [0]",
+            "          <idle>-0       [001] d.h2.     0.744285: block_rq_complete: 254,0 WS () 269120 + 920 be,0,4 [0]",
+            "               0-125     [000] d....     0.744317: ih_jbd2_wait: (jbd2_log_wait_commit+0x0/0x148) transaction=197",
+            "      jbd2/vda-8-91      [001] .....     0.744323: jbd2_start_commit: dev 254,0 transaction 197 sync 0",
+            "      jbd2/vda-8-91      [001] .....     0.744330: block_bio_queue: 254,0 WSM 536280 + 8 [jbd2/vda-8]",
+            "      jbd2/vda-8-91      [001] .....     0.744330: block_bio_queue: 254,0 WSM 536288 + 8 [jbd2/vda-8]",
+            "      jbd2/vda-8-91      [001] .....     0.744331: block_bio_queue: 254,0 WSM 536296 + 8 [jbd2/vda-8]",
+            "      jbd2/vda-8-91      [001] .....     0.744331: block_bio_queue: 254,0 WSM 536304 + 8 [jbd2/vda-8]",
+            "      jbd2/vda-8-91      [001] .....     0.744331: block_bio_queue: 254,0 WSM 536312 + 8 [jbd2/vda-8]",
+            "      jbd2/vda-8-91      [001] ...1.     0.744332: block_rq_issue: 254,0 WSM 20480 () 536280 + 40 be,0,3 [jbd2/vda-8]",
+            "          <idle>-0       [001] d.h2.     0.744370: block_rq_complete: 254,0 WSM () 536280 + 40 be,0,3 [0]",
+            "      jbd2/vda-8-91      [001] .....     0.744376: block_bio_queue: 254,0 FWFSM 536320 + 8 [jbd2/vda-8]",
+            "    kworker/1:1H-99      [001] ...1.     0.744380: block_rq_issue: 254,0 FF 0 () 0 + 0 none,0,0 [kworker/1:1H]"
+          ]
+        },
+        "cut": {
+          "event": "cut",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 2,
+              "token": "3d56b763d168283726d9f92944f25a86"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2",
+            "pendingSnapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "token": "1d5c8726f7a8249fb37b4f105203b50b",
+              "cut": 4,
+              "outboundBase": 6,
+              "hubDelivery": "4"
+            }
+          },
+          "watermark": "6",
+          "journal": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+          "journalBase": 2,
+          "journalEnd": 4,
+          "increments": [
+            2
+          ],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ],
+          "phase": "wal-released",
+          "checkpointRequest": {
+            "heap": "/state/daemon/heaps/snapshots/c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d.sqlite",
+            "token": "1d5c8726f7a8249fb37b4f105203b50b",
+            "close": false
+          },
+          "sqliteTrace": [
+            {
+              "role": "wal",
+              "op": "write",
+              "offset": 469712,
+              "length": 24,
+              "commit": true,
+              "armed": true,
+              "rc": 0
+            },
+            {
+              "role": "wal",
+              "op": "write",
+              "offset": 469736,
+              "length": 4096,
+              "commit": false,
+              "armed": true,
+              "rc": 0
+            },
+            {
+              "role": "wal",
+              "op": "cut",
+              "boundary": "wal-released",
+              "offset": 469712,
+              "length": 4120,
+              "commit": true,
+              "armed": true,
+              "rc": 0,
+              "pid": 124,
+              "frameOffset": 469712,
+              "pageSize": 4096,
+              "databasePages": 3093,
+              "syncFlags": 2
+            }
+          ],
+          "nativeSync": {
+            "role": "wal",
+            "op": "sync",
+            "offset": 0,
+            "length": 0,
+            "commit": true,
+            "armed": true,
+            "rc": 0,
+            "flags": 2
+          }
+        },
+        "gate": {
+          "tag": "47b812dcb4997d37",
+          "events": [
+            "ready",
+            "armed",
+            "go",
+            "held",
+            "pending",
+            "released",
+            "cut",
+            "killed"
+          ]
+        }
+      },
+      "resolved": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 2,
+              "token": "3d56b763d168283726d9f92944f25a86"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2",
+            "pendingSnapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "token": "1d5c8726f7a8249fb37b4f105203b50b",
+              "cut": 4,
+              "outboundBase": 6,
+              "hubDelivery": "4"
+            }
+          },
+          "watermark": "6",
+          "journal": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+          "journalBase": 2,
+          "journalEnd": 4,
+          "increments": [
+            2
+          ],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ]
+        },
+        "cut": {
+          "event": "cut",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 4,
+              "token": "1d5c8726f7a8249fb37b4f105203b50b"
+            },
+            "outboundBase": 6,
+            "hubDelivery": "4"
+          },
+          "watermark": "6",
+          "journal": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+          "journalBase": 2,
+          "journalEnd": 4,
+          "increments": [
+            2
+          ],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ],
+          "phase": "checkpoint-recovery",
+          "ownerStart": {
+            "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "token": "1d5c8726f7a8249fb37b4f105203b50b"
+          }
+        }
+      },
+      "recovered": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 4,
+              "token": "1d5c8726f7a8249fb37b4f105203b50b"
+            },
+            "outboundBase": 6,
+            "hubDelivery": "4"
+          },
+          "watermark": "6",
+          "journal": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+          "journalBase": 2,
+          "journalEnd": 4,
+          "increments": [
+            2
+          ],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ]
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 4,
+              "token": "1d5c8726f7a8249fb37b4f105203b50b"
+            },
+            "outboundBase": 6,
+            "hubDelivery": "4"
+          },
+          "watermark": "6",
+          "journal": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+          "journalBase": 2,
+          "journalEnd": 4,
+          "increments": [
+            2
+          ],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ],
+          "replayedInputs": 0
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 6,
+              "token": "4ff70a369e30890e8d38030984af7bb8"
+            },
+            "outboundBase": 8,
+            "hubDelivery": "6"
+          },
+          "watermark": "8",
+          "journal": "ed224764952e7c6334cc672c0f8733cd61f21f0990224fe83ec5a232b0c88062",
+          "journalBase": 6,
+          "journalEnd": 6,
+          "increments": [],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ],
+          "count": "1",
+          "ownerStart": {
+            "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "token": "1d5c8726f7a8249fb37b4f105203b50b"
+          }
+        }
+      },
+      "repeated": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 6,
+              "token": "4ff70a369e30890e8d38030984af7bb8"
+            },
+            "outboundBase": 8,
+            "hubDelivery": "6"
+          },
+          "watermark": "8",
+          "journal": "ed224764952e7c6334cc672c0f8733cd61f21f0990224fe83ec5a232b0c88062",
+          "journalBase": 6,
+          "journalEnd": 6,
+          "increments": [],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ]
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 6,
+              "token": "4ff70a369e30890e8d38030984af7bb8"
+            },
+            "outboundBase": 8,
+            "hubDelivery": "6"
+          },
+          "watermark": "8",
+          "journal": "ed224764952e7c6334cc672c0f8733cd61f21f0990224fe83ec5a232b0c88062",
+          "journalBase": 6,
+          "journalEnd": 6,
+          "increments": [],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ],
+          "replayedInputs": 0
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 8,
+              "token": "4f0254b8c0c6ea0eaf295c697ae1709e"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ],
+          "count": "1",
+          "ownerStart": {
+            "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "token": "4ff70a369e30890e8d38030984af7bb8"
+          }
+        }
+      }
+    },
+    "wal-inflight": {
+      "seed": {
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 2,
+              "token": "3d56b763d168283726d9f92944f25a86"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "4",
+          "journal": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "journalBase": 2,
+          "journalEnd": 2,
+          "increments": [],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ]
+        }
+      },
+      "interrupted": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 2,
+              "token": "3d56b763d168283726d9f92944f25a86"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "4",
+          "journal": "d3e895d96deabaf9be4d1e91c68a82f943fff5aef378ea51e5381bc0be95bc57",
+          "journalBase": 2,
+          "journalEnd": 2,
+          "increments": [],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ]
+        },
+        "pending": {
+          "tag": "be9aa974d6e132c7",
+          "pid": 124,
+          "tid": 125,
+          "fd": 5,
+          "syscall": "fsync",
+          "syscallRaw": "82 0x5 0x0 0x0 0x0 0x0 0x0 0xffffa06791d0 0xb7570c",
+          "state": "D",
+          "wchan": "jbd2_log_wait_commit",
+          "stack": [
+            "[<0>] jbd2_log_wait_commit+0x98/0x148",
+            "[<0>] jbd2_complete_transaction+0x8c/0xd0",
+            "[<0>] ext4_fc_commit+0x574/0x8e0",
+            "[<0>] ext4_sync_file+0x348/0x4e0",
+            "[<0>] do_fsync+0x54/0xe0",
+            "[<0>] __arm64_sys_fsync+0x20/0x40",
+            "[<0>] invoke_syscall.constprop.0+0x50/0xc8",
+            "[<0>] do_el0_svc+0xb0/0xd8",
+            "[<0>] el0_svc+0x20/0x70",
+            "[<0>] el0t_64_sync_handler+0xa0/0xe8",
+            "[<0>] el0t_64_sync+0x198/0x1a0"
+          ],
+          "wal": "/state/daemon/heaps/snapshots/c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d.sqlite-wal",
+          "device": "254:0",
+          "inode": "24",
+          "trace": [
+            "               0-125     [000] .....     0.715867: sys_fsync(fd: 5)",
+            "               0-125     [000] .....     0.715873: ext4_sync_file_enter: dev 254,0 ino 24 parent 35 datasync 0 ",
+            "               0-125     [000] .....     0.715885: block_bio_queue: 254,0 WS 266416 + 8 [0]",
+            "               0-125     [000] .....     0.715925: block_bio_queue: 254,0 WS 262664 + 920 [0]",
+            "               0-125     [000] ...1.     0.715928: block_rq_issue: 254,0 WS 4096 () 266416 + 8 be,0,4 [0]",
+            "               0-125     [000] ...1.     0.715929: block_rq_issue: 254,0 WS 471040 () 262664 + 920 be,0,4 [0]",
+            "          <idle>-0       [000] d.H2.     0.716028: block_rq_complete: 254,0 WS () 266416 + 8 be,0,4 [0]",
+            "          <idle>-0       [000] d.h2.     0.716137: block_rq_complete: 254,0 WS () 262664 + 920 be,0,4 [0]",
+            "               0-125     [000] d....     0.716161: ih_jbd2_wait: (jbd2_log_wait_commit+0x0/0x148) transaction=197",
+            "      jbd2/vda-8-91      [000] .....     0.716165: jbd2_start_commit: dev 254,0 transaction 197 sync 0",
+            "      jbd2/vda-8-91      [000] .....     0.716177: block_bio_queue: 254,0 WSM 536280 + 8 [jbd2/vda-8]",
+            "      jbd2/vda-8-91      [000] .....     0.716177: block_bio_queue: 254,0 WSM 536288 + 8 [jbd2/vda-8]",
+            "      jbd2/vda-8-91      [000] .....     0.716178: block_bio_queue: 254,0 WSM 536296 + 8 [jbd2/vda-8]",
+            "      jbd2/vda-8-91      [000] .....     0.716178: block_bio_queue: 254,0 WSM 536304 + 8 [jbd2/vda-8]",
+            "      jbd2/vda-8-91      [000] .....     0.716178: block_bio_queue: 254,0 WSM 536312 + 8 [jbd2/vda-8]",
+            "      jbd2/vda-8-91      [000] ...1.     0.716179: block_rq_issue: 254,0 WSM 20480 () 536280 + 40 be,0,3 [jbd2/vda-8]",
+            "          <idle>-0       [000] d.h2.     0.716215: block_rq_complete: 254,0 WSM () 536280 + 40 be,0,3 [0]",
+            "      jbd2/vda-8-91      [000] .....     0.716223: block_bio_queue: 254,0 FWFSM 536320 + 8 [jbd2/vda-8]",
+            "    kworker/0:1H-121     [000] ...1.     0.716227: block_rq_issue: 254,0 FF 0 () 0 + 0 none,0,0 [kworker/0:1H]"
+          ]
+        },
+        "cut": {
+          "event": "cut",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 2,
+              "token": "3d56b763d168283726d9f92944f25a86"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2",
+            "pendingSnapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "token": "c7ad3704a45219c33c75824a5cc51bd6",
+              "cut": 4,
+              "outboundBase": 6,
+              "hubDelivery": "4"
+            }
+          },
+          "watermark": "6",
+          "journal": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+          "journalBase": 2,
+          "journalEnd": 4,
+          "increments": [
+            2
+          ],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ],
+          "phase": "wal-inflight",
+          "checkpointRequest": {
+            "heap": "/state/daemon/heaps/snapshots/c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d.sqlite",
+            "token": "c7ad3704a45219c33c75824a5cc51bd6",
+            "close": false
+          },
+          "sqliteTrace": [
+            {
+              "role": "wal",
+              "op": "write",
+              "offset": 469712,
+              "length": 24,
+              "commit": true,
+              "armed": true,
+              "rc": 0
+            },
+            {
+              "role": "wal",
+              "op": "write",
+              "offset": 469736,
+              "length": 4096,
+              "commit": false,
+              "armed": true,
+              "rc": 0
+            },
+            {
+              "role": "wal",
+              "op": "cut",
+              "boundary": "wal-inflight",
+              "offset": 469712,
+              "length": 4120,
+              "commit": true,
+              "armed": true,
+              "rc": 0,
+              "pid": 124,
+              "frameOffset": 469712,
+              "pageSize": 4096,
+              "databasePages": 3093,
+              "syncFlags": 2
+            }
+          ]
+        },
+        "gate": {
+          "tag": "be9aa974d6e132c7",
+          "events": [
+            "ready",
+            "armed",
+            "go",
+            "held",
+            "pending",
+            "cut",
+            "killed"
+          ]
+        }
+      },
+      "resolved": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 2,
+              "token": "3d56b763d168283726d9f92944f25a86"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2",
+            "pendingSnapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "token": "c7ad3704a45219c33c75824a5cc51bd6",
+              "cut": 4,
+              "outboundBase": 6,
+              "hubDelivery": "4"
+            }
+          },
+          "watermark": "6",
+          "journal": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+          "journalBase": 2,
+          "journalEnd": 4,
+          "increments": [
+            2
+          ],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ]
+        },
+        "cut": {
+          "event": "cut",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 2,
+              "token": "3d56b763d168283726d9f92944f25a86"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "6",
+          "journal": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+          "journalBase": 2,
+          "journalEnd": 4,
+          "increments": [
+            2
+          ],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ],
+          "phase": "checkpoint-recovery",
+          "ownerStart": {
+            "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "token": "3d56b763d168283726d9f92944f25a86"
+          }
+        }
+      },
+      "recovered": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 2,
+              "token": "3d56b763d168283726d9f92944f25a86"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "6",
+          "journal": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+          "journalBase": 2,
+          "journalEnd": 4,
+          "increments": [
+            2
+          ],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ]
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 2,
+              "token": "3d56b763d168283726d9f92944f25a86"
+            },
+            "outboundBase": 4,
+            "hubDelivery": "2"
+          },
+          "watermark": "6",
+          "journal": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+          "journalBase": 2,
+          "journalEnd": 4,
+          "increments": [
+            2
+          ],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ],
+          "ownerStart": {
+            "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "token": "3d56b763d168283726d9f92944f25a86"
+          },
+          "replayedInputs": 2
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 6,
+              "token": "6dc296b199227b6ef64f981c972337a2"
+            },
+            "outboundBase": 8,
+            "hubDelivery": "6"
+          },
+          "watermark": "8",
+          "journal": "ed224764952e7c6334cc672c0f8733cd61f21f0990224fe83ec5a232b0c88062",
+          "journalBase": 6,
+          "journalEnd": 6,
+          "increments": [],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ],
+          "count": "1",
+          "ownerStart": {
+            "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "token": "3d56b763d168283726d9f92944f25a86"
+          }
+        }
+      },
+      "repeated": {
+        "before": {
+          "event": "before",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 6,
+              "token": "6dc296b199227b6ef64f981c972337a2"
+            },
+            "outboundBase": 8,
+            "hubDelivery": "6"
+          },
+          "watermark": "8",
+          "journal": "ed224764952e7c6334cc672c0f8733cd61f21f0990224fe83ec5a232b0c88062",
+          "journalBase": 6,
+          "journalEnd": 6,
+          "increments": [],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ]
+        },
+        "ready": {
+          "event": "ready",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 6,
+              "token": "6dc296b199227b6ef64f981c972337a2"
+            },
+            "outboundBase": 8,
+            "hubDelivery": "6"
+          },
+          "watermark": "8",
+          "journal": "ed224764952e7c6334cc672c0f8733cd61f21f0990224fe83ec5a232b0c88062",
+          "journalBase": 6,
+          "journalEnd": 6,
+          "increments": [],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ],
+          "replayedInputs": 0
+        },
+        "done": {
+          "event": "done",
+          "meta": {
+            "debugLabel": "owner",
+            "snapshot": {
+              "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+              "cut": 8,
+              "token": "1ce3fe6f37ba1c4eaeb8399b886fcec6"
+            },
+            "outboundBase": 10,
+            "hubDelivery": "8"
+          },
+          "watermark": "10",
+          "journal": "f6279d2ebab6c0c17074a9929e005f8b663bb3539fb225ccbd1e98b4d8062a4b",
+          "journalBase": 8,
+          "journalEnd": 8,
+          "increments": [],
+          "heapRefs": [
+            "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "f47d903b258969ca60e6f18148ba6819b5e456d50d45c6b376eb5837ff777552"
+          ],
+          "count": "1",
+          "ownerStart": {
+            "ref": "c9cc1b3c566f3bde8f1ef7474251192194a0ea15b6cb3b213b5e3e0d2b7e4c0d",
+            "token": "6dc296b199227b6ef64f981c972337a2"
+          }
+        }
+      }
+    }
+  }
+}

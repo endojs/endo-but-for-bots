@@ -36,7 +36,7 @@ concurrency:
 
 jobs:
   changes:
-    uses: $/.github/workflows/ci-changes.yml
+    uses: ./.github/workflows/ci-changes.yml
 
   lint:
     env:
@@ -94,21 +94,20 @@ jobs:
         if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['package-uniformity']) }}
         run: yarn test:package-uniformity && node scripts/check-package-uniformity.mjs
 
-      # Keep declaration generation below: only overlap checks that do not
-      # emit declarations.
-      - parallel:
-          - name: Run yarn lint
-            run: yarn lint
+      # Keep declaration generation below: run checks that do not emit
+      # declarations first.
+      - name: Run yarn lint
+        run: yarn lint
 
-          # build the API docs to verify it works
-          - name: build API docs
-            run: yarn docs
+      # build the API docs to verify it works
+      - name: build API docs
+        run: yarn docs
 
-          - name: Check the root TypeScript program
-            run: corepack yarn tsc -p tsconfig.json --noEmit
+      - name: Check the root TypeScript program
+        run: corepack yarn tsc -p tsconfig.json --noEmit
 
-          - name: Check workspace TypeScript programs
-            run: python3 scripts/run-ci-task.py lint:types
+      - name: Check workspace TypeScript programs
+        run: python3 scripts/run-ci-task.py lint:types
 
       - name: Build composite TypeScript declarations
         run: corepack yarn build:types
@@ -176,7 +175,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22.x, 24.x]
+        node-version: [22.x, 24.x, 26.x]
         platform: [ubuntu-latest, macos-15]
         # windows-latest exhibited flakey tests that are not yet worth the
         # trouble to investigate, and blocked us from upgrading yarn from 1 to
@@ -327,9 +326,11 @@ jobs:
           # '20.6' not viable due to https://github.com/nodejs/node/issues/49497
           # '20.7' first SES-viable version of Node 20
           # '20.9' first LTS of Node 20
-          # '22' is the post-promise-fast-path lane on a current LTS
-          # (the SES-viable promise-hook lane the Node-20 entry was guarding).
+          # '22' is the post-promise-fast-path lane the Node-20 entry was
+          # guarding. Keep the oldest supported LTS and the latest release in
+          # this promise-hook compatibility matrix.
           - '22'
+          - '26'
         platform:
           - ubuntu-latest
 
@@ -379,7 +380,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22.x, 24.x]
+        node-version: [22.x, 24.x, 26.x]
         platform: [ubuntu-latest]
 
     steps:
@@ -491,7 +492,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22.x, 24.x]
+        node-version: [22.x, 24.x, 26.x]
         platform: [ubuntu-latest]
 
     steps:

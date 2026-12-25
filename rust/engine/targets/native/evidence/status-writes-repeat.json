@@ -1,0 +1,444 @@
+{
+  "suite": "status-writes",
+  "machine": "virt / virtio-blk-pci / cache=writeback / guest flushes enabled",
+  "host": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "qemu": "QEMU emulator version 11.1.2",
+  "accel": "hvf",
+  "sha256": {
+    "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
+    "system": "fc3a2edc9dbdbd10882922b7e8f1da15c4f81b1462596526af595463bb46fa74",
+    "worker": "1c79dc2ebe8ebf65ab6fb612697d25238ad1304ed900d9cd90f9661d67b58f1b",
+    "controller": "634799fc555575f316392bda1b1b99991e718a047dd1bb438734477edf841394",
+    "init": "d09579068952d0b5c050a89cd905c6c0292ca1b28f7ebeb0203db58b466b9589",
+    "cli": "a0296faa515d776da97ffb0111bcbe1018308091ccc7bd6bd2da74e3d8d7ec42",
+    "sampler": "cd3d71f59e5c97f73fd9e6a6ef59afdab751cfad92761c78548f0efeaff22779",
+    "oracle": "3e7f2a19bf957e1f97b5aa076c3e5fc2b930ae3997ff7f6d9c728710c66f7a45",
+    "device_writes": "51d14796c7c16a4cfb7185ebea6d894a30c55ae5990bb87fd1f34d84f2b04b0b",
+    "supervisor": "929874f0ee61b29eef0f476e56d2d7f2e54a45848eee04f0d9b5af290c0552d5",
+    "daemon": "58d7ad737993e3defb3472678256291e97c3cdfc31bd667622db63be87ec40b9",
+    "transport": "be062574b2eedc2c8debd69f6edfe6dabf7ab5f6c109d601ef2fd40ff0f12f9c",
+    "store": "41db24e89c60047b856a4d0e3f0b84be53180aa049828ac62472abf1b31bfaa1",
+    "engine_timing": "079f24b1e5ec24764c0e6dff47d8ba3fbdeff6cb3ef33ef502249fe721bc8740",
+    "status_driver": "cdadaa065d643f746b5d78d55a19c64bd029387b873ceeaee7602164135a8f21",
+    "counter": "34085b05a13bc3c6e5102975a98b4f1eb1d04d940d00558be1fd908f373b5e74",
+    "status_checker": "ebe73382c4c4eff712159e7191db778ccbb605e792e3d84338a9646ee722a2da",
+    "control": "650800b78b25f3b95583db8ed2b28beed63a44dc7bd584283a22cd6250301219",
+    "adapter": "96efc35c11a9859103279405acd8a591e1f3aad54a7b4a75cece2d96bd2b8f70",
+    "sync_files": "c3949ef2c76b092bf0c92a53d5f976388dc65840f7647a7b4d2516f5f17bcf4a",
+    "hub": "55c1344142e585beea99142a6fd233083f844b0b0a8dc90c4cf5625aea217a79",
+    "hub_state": "1b6a0432b2efc32fad992ad2f7870e1e93a6aafe550b36f5a29b298320f18a80",
+    "boot": "56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82",
+    "peer": "8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd"
+  },
+  "boots": [
+    {
+      "action": "status-writes",
+      "termination": "unmounted"
+    }
+  ],
+  "checks": {
+    "trials": [
+      {
+        "workload": "control",
+        "bytesWritten": 0,
+        "writesCompleted": 1,
+        "flushesCompleted": 1,
+        "elapsedMs": 1023.3517510000092,
+        "hubWrites": 0,
+        "hubBytes": 0,
+        "sessionsWrites": 0,
+        "sessionsBytes": 0,
+        "endpointWrites": 0,
+        "endpointBytes": 0
+      },
+      {
+        "workload": "fresh",
+        "bytesWritten": 5623808,
+        "writesCompleted": 329,
+        "flushesCompleted": 257,
+        "elapsedMs": 1810.0071259999968,
+        "hubWrites": 36,
+        "hubBytes": 880095,
+        "sessionsWrites": 0,
+        "sessionsBytes": 0,
+        "endpointWrites": 28,
+        "endpointBytes": 104071
+      },
+      {
+        "workload": "shared",
+        "bytesWritten": 2879488,
+        "writesCompleted": 165,
+        "flushesCompleted": 126,
+        "elapsedMs": 1402.1610839999921,
+        "hubWrites": 18,
+        "hubBytes": 554377,
+        "sessionsWrites": 0,
+        "sessionsBytes": 0,
+        "endpointWrites": 13,
+        "endpointBytes": 49181
+      },
+      {
+        "workload": "shared",
+        "bytesWritten": 2936832,
+        "writesCompleted": 164,
+        "flushesCompleted": 125,
+        "elapsedMs": 1468.7697090000001,
+        "hubWrites": 18,
+        "hubBytes": 617143,
+        "sessionsWrites": 0,
+        "sessionsBytes": 0,
+        "endpointWrites": 13,
+        "endpointBytes": 49545
+      },
+      {
+        "workload": "fresh",
+        "bytesWritten": 6152192,
+        "writesCompleted": 330,
+        "flushesCompleted": 258,
+        "elapsedMs": 2448.572417999996,
+        "hubWrites": 36,
+        "hubBytes": 1400416,
+        "sessionsWrites": 0,
+        "sessionsBytes": 0,
+        "endpointWrites": 28,
+        "endpointBytes": 108775
+      },
+      {
+        "workload": "control",
+        "bytesWritten": 0,
+        "writesCompleted": 1,
+        "flushesCompleted": 1,
+        "elapsedMs": 1008.4212499999994,
+        "hubWrites": 0,
+        "hubBytes": 0,
+        "sessionsWrites": 0,
+        "sessionsBytes": 0,
+        "endpointWrites": 0,
+        "endpointBytes": 0
+      }
+    ],
+    "totals": {
+      "control": {
+        "hubWrites": 0,
+        "hubBytes": 0,
+        "sessionsWrites": 0,
+        "sessionsBytes": 0,
+        "endpointWrites": 0,
+        "endpointBytes": 0,
+        "bytesWritten": 0,
+        "writesCompleted": 2,
+        "flushesCompleted": 2
+      },
+      "fresh": {
+        "hubWrites": 72,
+        "hubBytes": 2280511,
+        "sessionsWrites": 0,
+        "sessionsBytes": 0,
+        "endpointWrites": 56,
+        "endpointBytes": 212846,
+        "bytesWritten": 11776000,
+        "writesCompleted": 659,
+        "flushesCompleted": 515
+      },
+      "shared": {
+        "hubWrites": 36,
+        "hubBytes": 1171520,
+        "sessionsWrites": 0,
+        "sessionsBytes": 0,
+        "endpointWrites": 26,
+        "endpointBytes": 98726,
+        "bytesWritten": 5816320,
+        "writesCompleted": 329,
+        "flushesCompleted": 251
+      }
+    },
+    "freshMinusShared": {
+      "hubWrites": 36,
+      "hubBytes": 1108991,
+      "sessionsWrites": 0,
+      "sessionsBytes": 0,
+      "endpointWrites": 30,
+      "endpointBytes": 114120,
+      "bytesWritten": 5959680,
+      "writesCompleted": 330,
+      "flushesCompleted": 264
+    }
+  },
+  "stack": "7.0.14-linuxkit v22.23.4 /dev/vda /state ext4 rw,noatime,data=ordered 0 0 write back",
+  "observation": {
+    "workerCount": 5,
+    "nativeAdapter": true,
+    "samples": [
+      {
+        "workload": "control",
+        "calls": 0,
+        "connections": 0,
+        "hub": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "sessions": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "endpoint": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "tables": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "journal": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "meta": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "other": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "sectorsBefore": 483776,
+        "sectorsAfter": 483776,
+        "writesBefore": 6602,
+        "writesAfter": 6603,
+        "flushesBefore": 4967,
+        "flushesAfter": 4968,
+        "elapsedMs": 1023.3517510000092
+      },
+      {
+        "workload": "fresh",
+        "calls": 4,
+        "connections": 4,
+        "hub": {
+          "writes": 36,
+          "bytes": 880095
+        },
+        "sessions": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "endpoint": {
+          "writes": 28,
+          "bytes": 104071
+        },
+        "tables": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "journal": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "meta": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "other": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "sectorsBefore": 483776,
+        "sectorsAfter": 494760,
+        "writesBefore": 6604,
+        "writesAfter": 6933,
+        "flushesBefore": 4969,
+        "flushesAfter": 5226,
+        "elapsedMs": 1810.0071259999968
+      },
+      {
+        "workload": "shared",
+        "calls": 4,
+        "connections": 1,
+        "hub": {
+          "writes": 18,
+          "bytes": 554377
+        },
+        "sessions": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "endpoint": {
+          "writes": 13,
+          "bytes": 49181
+        },
+        "tables": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "journal": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "meta": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "other": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "sectorsBefore": 494760,
+        "sectorsAfter": 500384,
+        "writesBefore": 6934,
+        "writesAfter": 7099,
+        "flushesBefore": 5227,
+        "flushesAfter": 5353,
+        "elapsedMs": 1402.1610839999921
+      },
+      {
+        "workload": "shared",
+        "calls": 4,
+        "connections": 1,
+        "hub": {
+          "writes": 18,
+          "bytes": 617143
+        },
+        "sessions": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "endpoint": {
+          "writes": 13,
+          "bytes": 49545
+        },
+        "tables": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "journal": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "meta": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "other": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "sectorsBefore": 500384,
+        "sectorsAfter": 506120,
+        "writesBefore": 7100,
+        "writesAfter": 7264,
+        "flushesBefore": 5354,
+        "flushesAfter": 5479,
+        "elapsedMs": 1468.7697090000001
+      },
+      {
+        "workload": "fresh",
+        "calls": 4,
+        "connections": 4,
+        "hub": {
+          "writes": 36,
+          "bytes": 1400416
+        },
+        "sessions": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "endpoint": {
+          "writes": 28,
+          "bytes": 108775
+        },
+        "tables": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "journal": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "meta": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "other": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "sectorsBefore": 506120,
+        "sectorsAfter": 518136,
+        "writesBefore": 7265,
+        "writesAfter": 7595,
+        "flushesBefore": 5480,
+        "flushesAfter": 5738,
+        "elapsedMs": 2448.572417999996
+      },
+      {
+        "workload": "control",
+        "calls": 0,
+        "connections": 0,
+        "hub": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "sessions": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "endpoint": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "tables": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "journal": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "meta": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "other": {
+          "writes": 0,
+          "bytes": 0
+        },
+        "sectorsBefore": 518136,
+        "sectorsAfter": 518136,
+        "writesBefore": 7596,
+        "writesAfter": 7597,
+        "flushesBefore": 5739,
+        "flushesAfter": 5740,
+        "elapsedMs": 1008.4212499999994
+      }
+    ],
+    "gap": {
+      "hub": {
+        "writes": 0,
+        "bytes": 0
+      },
+      "sessions": {
+        "writes": 0,
+        "bytes": 0
+      },
+      "endpoint": {
+        "writes": 0,
+        "bytes": 0
+      },
+      "tables": {
+        "writes": 0,
+        "bytes": 0
+      },
+      "journal": {
+        "writes": 0,
+        "bytes": 0
+      },
+      "meta": {
+        "writes": 0,
+        "bytes": 0
+      },
+      "other": {
+        "writes": 0,
+        "bytes": 0
+      }
+    }
+  }
+}

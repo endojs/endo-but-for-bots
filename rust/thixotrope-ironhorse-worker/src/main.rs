@@ -1,16 +1,23 @@
 //! One process, one persistent Ironhorse heap. No XS or Endor dependency.
 #![forbid(unsafe_code)]
 
+use ironhorse_checkpoint_policy::{decide, Action, Event, Mode};
 use ironhorse_snapshot::{
-    machine::{begin_store_session, checkpoint_to_store, resume_from_store, StoreSession},
-    store::migrate_store,
+    machine::{
+        begin_store_session, checkpoint_to_store, resume_from_store, resume_from_store_lazy,
+        StoreFault, StoreSession,
+    },
+    store::{migrate_store, mint_token, CommitToken, CommitTokenSource, RandomTokens, StoreError},
     Signature,
 };
 use ironhorse_store_sqlite::SqliteHeapStore;
 use ironhorse_vm::{parse_symbols, CompiledSource, Interp, SourceCompileError, SourceCompiler};
 use serde_json::{json, Value};
 use std::{
-    io::{self, BufRead, Write},
+    cell::RefCell,
+    fs::{File, OpenOptions},
+    io::{self, BufRead, Read, Write},
+    path::{Path, PathBuf},
     rc::Rc,
 };
 
@@ -137,34 +144,38 @@ fn run_source(session: &mut StoreSession, source: &str, budget: u64) -> Result<S
             false,
             meter.clone(),
         )
-    }));
+    }))
+    .map_err(|payload| {
+        if payload.is::<StoreFault>() {
+            std::panic::resume_unwind(payload);
+        }
+        "guest crank halted: Panic during compilation".to_string()
+    });
     // Refusal takes precedence even if a compiler error or unwind follows it.
     if meter.exhausted() {
         return Err("guest crank halted: MeterAbort during compilation".into());
     }
-    let (code, symbols) = compiled
-        .map_err(|_| "guest crank halted: Panic during compilation".to_string())?
-        .map_err(|e| match e.kind {
-            ironhorse_compile::ParseErrorKind::Lex(ironhorse_compile::LexError {
-                kind: ironhorse_compile::LexErrorKind::RegExpResourceLimit,
-                ..
-            }) => "guest crank halted: HeapExhausted during compilation".to_string(),
-            ironhorse_compile::ParseErrorKind::Lex(ironhorse_compile::LexError {
-                kind: ironhorse_compile::LexErrorKind::RegExpHostAllocationFailed,
-                ..
-            }) => format!(
-                "{} during compilation",
-                crank_halted(&ironhorse_vm::Halt::HostAllocationFailed)
-            ),
-            ironhorse_compile::ParseErrorKind::Lex(ironhorse_compile::LexError {
-                kind: ironhorse_compile::LexErrorKind::RegExpBudgetExceeded,
-                ..
-            })
-            | ironhorse_compile::ParseErrorKind::MeterLimit => {
-                "guest crank halted: MeterAbort during compilation".to_string()
-            }
-            _ => e.to_string(),
-        })?;
+    let (code, symbols) = compiled?.map_err(|e| match e.kind {
+        ironhorse_compile::ParseErrorKind::Lex(ironhorse_compile::LexError {
+            kind: ironhorse_compile::LexErrorKind::RegExpResourceLimit,
+            ..
+        }) => "guest crank halted: HeapExhausted during compilation".to_string(),
+        ironhorse_compile::ParseErrorKind::Lex(ironhorse_compile::LexError {
+            kind: ironhorse_compile::LexErrorKind::RegExpHostAllocationFailed,
+            ..
+        }) => format!(
+            "{} during compilation",
+            crank_halted(&ironhorse_vm::Halt::HostAllocationFailed)
+        ),
+        ironhorse_compile::ParseErrorKind::Lex(ironhorse_compile::LexError {
+            kind: ironhorse_compile::LexErrorKind::RegExpBudgetExceeded,
+            ..
+        })
+        | ironhorse_compile::ParseErrorKind::MeterLimit => {
+            "guest crank halted: MeterAbort during compilation".to_string()
+        }
+        _ => e.to_string(),
+    })?;
     drop(meter);
     let names = parse_symbols(&symbols);
     m.set_source_compiler(Rc::new(Compiler));
@@ -312,7 +323,7 @@ fn supervise_lock(state: &str) -> Result<(), String> {
         }
     };
     // Cleanup is requested only AFTER the host validates persistent compatibility.
-    eprintln!("{{\"op\":\"locked\"}}");
+    eprintln!("{}", json!({"op":"locked", "incremental":true}));
     io::stderr().flush().map_err(|e| e.to_string())?;
     let mut input = io::stdin().lock();
     let mut command = String::new();
@@ -369,6 +380,7 @@ struct WorkerLimits {
     bootstrap_budget: u64,
     slot_ceiling: u32,
     chunk_ceiling: u32,
+    heap_mode: Mode,
 }
 
 impl WorkerLimits {
@@ -381,6 +393,12 @@ impl WorkerLimits {
                 .map_err(|_| "slotCeiling exceeds the u32 address space")?,
             chunk_ceiling: u32::try_from(positive_integer(&value["chunkCeiling"], "chunkCeiling")?)
                 .map_err(|_| "chunkCeiling exceeds the u32 address space")?,
+            heap_mode: match value.get("heapMode") {
+                None => Mode::Standalone,
+                Some(Value::String(mode)) if mode == "create" => Mode::Create,
+                Some(Value::String(mode)) if mode == "resume" => Mode::Resume,
+                _ => return Err("heapMode must be create or resume".into()),
+            },
         })
     }
 
@@ -395,46 +413,151 @@ impl WorkerLimits {
     }
 }
 
-/// Open the worker's heap. A new heap starts a session on a fresh machine;
-/// an existing one is first upgraded in place to the current store schema,
-/// as the daemon's opener does, since resume refuses an older schema. The
-/// thixotrope host never hands a rebuilt worker an older heap (its runtime
-/// profile covers the worker binary's hash, so the signature gate refuses
-/// such a heap here as it would at resume); the upgrade serves a worker run
-/// directly under an unchanged profile.
+/// SQLite may ignore trailing bytes that do not make a full database page.
+/// Check the fixed-size header of a self-contained heap. With a WAL, SQLite
+/// must be allowed to recover an interrupted write to the main file.
+fn check_heap_file(path: &str) -> Result<(), String> {
+    let metadata = std::fs::metadata(path).map_err(|e| format!("stat heap: {e}"))?;
+    if !metadata.is_file() || metadata.len() == 0 {
+        return Err("published heap is not a nonempty regular file".into());
+    }
+    let wal_path = PathBuf::from(format!("{path}-wal"));
+    match std::fs::metadata(&wal_path) {
+        Ok(wal) if wal.len() > 0 => return Ok(()),
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("stat heap WAL: {e}")),
+    }
+    let mut file = File::open(path).map_err(|e| format!("open heap: {e}"))?;
+    let mut header = [0; 18];
+    file.read_exact(&mut header)
+        .map_err(|e| format!("read heap header: {e}"))?;
+    if &header[..16] != b"SQLite format 3\0" {
+        return Err("published heap is not a SQLite database".into());
+    }
+    let page_size = match u16::from_be_bytes([header[16], header[17]]) {
+        1 => 65536,
+        size => u64::from(size),
+    };
+    if page_size < 512 || !page_size.is_power_of_two() || !metadata.len().is_multiple_of(page_size)
+    {
+        return Err("published heap has invalid SQLite page geometry".into());
+    }
+    Ok(())
+}
+
+// req: IH-RECOVERY-RESYNC-1
+fn sync_heap_wal(
+    wal: &Path,
+    mut sync: impl FnMut(&Path) -> io::Result<()>,
+) -> Result<(), StoreError> {
+    let metadata = std::fs::symlink_metadata(wal)
+        .map_err(|e| StoreError::Io(format!("stat heap WAL: {e}")))?;
+    if !metadata.is_file() {
+        return Err(StoreError::Io("heap WAL is not a regular file".into()));
+    }
+    if metadata.len() != 0 {
+        sync(wal).map_err(|e| StoreError::Io(format!("sync recovered heap WAL: {e}")))?;
+    }
+    // The empty write transaction may just have created this name. A later
+    // commit can be acknowledged only if recovery can find its WAL.
+    let parent = wal
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    sync(parent).map_err(|e| StoreError::Io(format!("sync recovered heap directory: {e}")))
+}
+
+type SharedStore = Rc<RefCell<SqliteHeapStore>>;
+
+fn close_store(store: SharedStore) -> Result<(), String> {
+    Rc::try_unwrap(store)
+        .map_err(|_| "close: heap store still in use".to_string())?
+        .into_inner()
+        .close()
+        .map_err(|e| format!("close: {e:?}"))
+}
+
+/// Incremental mode creates only a fresh private incarnation or opens an
+/// existing published heap. Standalone users can also resume older schemas.
 fn open_heap(
     path: &str,
     signature: &Signature,
     limits: &WorkerLimits,
-) -> Result<(SqliteHeapStore, StoreSession, bool), String> {
-    let fresh = !std::path::Path::new(path).exists();
-    let mut store = SqliteHeapStore::open(path).map_err(|e| format!("open: {e:?}"))?;
+) -> Result<(SharedStore, StoreSession, bool), String> {
+    open_heap_with_sync(path, signature, limits, |path| File::open(path)?.sync_all())
+}
+
+fn open_heap_with_sync(
+    path: &str,
+    signature: &Signature,
+    limits: &WorkerLimits,
+    mut sync: impl FnMut(&Path) -> io::Result<()>,
+) -> Result<(SharedStore, StoreSession, bool), String> {
+    let fresh = match limits.heap_mode {
+        Mode::Standalone => !Path::new(path).exists(),
+        Mode::Create => {
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+                .map_err(|e| format!("create heap: {e}"))?;
+            true
+        }
+        Mode::Resume => {
+            check_heap_file(path)?;
+            false
+        }
+    };
+    let store = match limits.heap_mode {
+        Mode::Standalone | Mode::Create => SqliteHeapStore::open(path),
+        Mode::Resume => {
+            SqliteHeapStore::open_with_wal_fence(path, |wal| sync_heap_wal(wal, &mut sync))
+        }
+    }
+    .map_err(|e| format!("open: {e:?}"))?;
+    let store = Rc::new(RefCell::new(store));
     let mut session = if fresh {
         let mut machine = Interp::new();
         limits.apply(&mut machine)?;
-        begin_store_session(machine, signature, &mut store)
+        begin_store_session(machine, signature, &mut *store.borrow_mut())
             .map_err(|(_, e)| format!("begin: {e:?}"))?
+    } else if limits.heap_mode == Mode::Resume {
+        // req: IH-RECOVERY-WAKE-1
+        resume_from_store_lazy(Rc::clone(&store), signature)
+            .map_err(|e| format!("restore: {e:?}"))?
     } else {
-        migrate_store(&mut store, signature).map_err(|e| format!("migrate: {e:?}"))?;
-        resume_from_store(&store, signature).map_err(|e| format!("restore: {e:?}"))?
+        migrate_store(&mut *store.borrow_mut(), signature)
+            .map_err(|e| format!("migrate: {e:?}"))?;
+        resume_from_store(&*store.borrow(), signature).map_err(|e| format!("restore: {e:?}"))?
     };
     // Arena policy is not snapshot state. Reapply it after every restoration.
     limits.apply(session.machine_mut())?;
     Ok((store, session, fresh))
 }
 
-/// Commit every crank since the heap's last checkpoint and close the file,
-/// which leaves it self-contained: the host copies it as the worker's image
-/// once `close` has been answered by the process's exit.
-fn close_heap(
-    mut session: StoreSession,
+/// A checkpoint may only consume the successor announced to the host.
+struct ReservedToken(Option<CommitToken>);
+
+impl CommitTokenSource for ReservedToken {
+    fn next_token(&mut self) -> Result<CommitToken, StoreError> {
+        self.0
+            .take()
+            .ok_or(StoreError::TokenSource("reserved token already used"))
+    }
+}
+
+fn checkpoint(
+    session: &mut StoreSession,
     signature: &Signature,
-    mut store: SqliteHeapStore,
+    store: &mut SqliteHeapStore,
 ) -> Result<(), String> {
-    checkpoint_to_store(&mut session, signature, &mut store)
-        .map_err(|e| format!("checkpoint: {e:?}"))?;
-    drop(session);
-    store.close().map_err(|e| format!("close: {e:?}"))
+    checkpoint_to_store(session, signature, store).map_err(|e| format!("checkpoint: {e:?}"))?;
+    Ok(())
+}
+
+fn reserve_token(current: CommitToken) -> Result<CommitToken, String> {
+    mint_token(&mut RandomTokens, current).map_err(|e| format!("reserve checkpoint token: {e:?}"))
 }
 
 fn run() -> Result<(), String> {
@@ -453,26 +576,80 @@ fn run() -> Result<(), String> {
         rustix::fs::FlockOperation::LockShared,
     )?;
     let signature = Signature::new(&profile);
-    let (mut store, mut session, fresh) = open_heap(&path, &signature, &limits)?;
+    let (store, mut session, fresh) = open_heap(&path, &signature, &limits)?;
     if fresh {
         for boot in args {
             let source = std::fs::read_to_string(&boot).map_err(|e| e.to_string())?;
             eval(&mut session, &source, limits.bootstrap_budget)
                 .map_err(|e| format!("boot {boot}: {e}"))?;
         }
-        checkpoint_to_store(&mut session, &signature, &mut store)
-            .map_err(|e| format!("boot checkpoint: {e:?}"))?;
     }
-    let stdin = io::stdin();
+    let mut next_token = reserve_token(session.token())?;
+    if fresh {
+        // req: IH-POLICY-BOOT-1
+        match decide(limits.heap_mode, Event::Boot, &next_token.to_hex()) {
+            Action::Continue => {}
+            Action::Commit => {
+                session.set_token_source(Box::new(ReservedToken(Some(next_token))));
+                checkpoint_to_store(&mut session, &signature, &mut *store.borrow_mut())
+                    .map_err(|e| format!("boot checkpoint: {e:?}"))?;
+                next_token = reserve_token(session.token())?;
+            }
+            action => unreachable!("unexpected boot action: {action:?}"),
+        }
+    }
     let mut stdout = io::stdout().lock();
-    writeln!(
-        stdout,
-        "{}",
-        json!({"op":"ready", "features":["deliver-v1"]})
-    )
-    .map_err(|e| e.to_string())?;
-    stdout.flush().map_err(|e| e.to_string())?;
-    for line in stdin.lock().lines() {
+    let final_reply = serve_heap(
+        io::stdin().lock(),
+        &mut stdout,
+        store,
+        session,
+        &signature,
+        &limits,
+        next_token,
+    )?;
+    if let Some(response) = final_reply {
+        // SQLite's connection close can leave a WAL after a failed fold.
+        // Do not acknowledge an image the supervisor cannot rename alone.
+        if Path::new(&format!("{path}-wal"))
+            .try_exists()
+            .map_err(|e| format!("stat heap WAL: {e}"))?
+        {
+            return Err("closing the heap left a WAL sidecar".into());
+        }
+        reply(&mut stdout, response)?;
+    }
+    Ok(())
+}
+
+fn serve_heap(
+    input: impl BufRead,
+    mut stdout: impl Write,
+    store: SharedStore,
+    mut session: StoreSession,
+    signature: &Signature,
+    limits: &WorkerLimits,
+    mut next_token: CommitToken,
+) -> Result<Option<Value>, String> {
+    reply(
+        &mut stdout,
+        json!({
+            "op":"ready",
+            "token":session.token().to_hex(),
+            "nextToken":next_token.to_hex(),
+            "features":["deliver-v1"]
+        }),
+    )?;
+    let mut final_reply = None;
+    let mut lines = input.lines();
+    loop {
+        let Some(line) = lines.next() else {
+            // req: IH-POLICY-STOP-1
+            match decide(limits.heap_mode, Event::Disconnect, &next_token.to_hex()) {
+                Action::Stop => break,
+                action => unreachable!("unexpected disconnect action: {action:?}"),
+            }
+        };
         let line = line.map_err(|e| e.to_string())?;
         let request: Value = match serde_json::from_str(&line) {
             Ok(request) => request,
@@ -485,7 +662,57 @@ fn run() -> Result<(), String> {
             }
         };
         if request["op"] == "close" {
+            // req: IH-POLICY-STOP-1
+            match decide(limits.heap_mode, Event::Close, &next_token.to_hex()) {
+                Action::CommitAndStop => {
+                    session.set_token_source(Box::new(RandomTokens));
+                    checkpoint(&mut session, signature, &mut store.borrow_mut())?;
+                }
+                Action::Stop => {}
+                action => unreachable!("unexpected close action: {action:?}"),
+            }
             break;
+        }
+        if request["op"] == "checkpoint" {
+            let event = Event::Checkpoint {
+                close: request["close"].as_bool(),
+                token: request["token"].as_str(),
+            };
+            // req: IH-POLICY-REQUEST-1
+            let close = match decide(limits.heap_mode, event, &next_token.to_hex()) {
+                Action::Commit => false,
+                Action::CommitAndStop => true,
+                Action::InvalidClose => {
+                    reply(
+                        &mut stdout,
+                        json!({"op":"error", "message":"checkpoint close must be a boolean"}),
+                    )?;
+                    continue;
+                }
+                Action::InvalidToken => {
+                    reply(
+                        &mut stdout,
+                        json!({"op":"error", "message":"checkpoint token does not match the reserved token"}),
+                    )?;
+                    continue;
+                }
+                action => unreachable!("unexpected checkpoint action: {action:?}"),
+            };
+
+            session.set_token_source(Box::new(ReservedToken(Some(next_token))));
+            checkpoint(&mut session, signature, &mut store.borrow_mut())?;
+            next_token = reserve_token(session.token())?;
+            let response = json!({
+                "op":"result",
+                "token":session.token().to_hex(),
+                "nextToken":next_token.to_hex()
+            });
+            if close {
+                final_reply = Some(response);
+                break;
+            }
+            reply(&mut stdout, response)?;
+            continue;
         }
         let (source, budget) = match parse_request(&request, limits.crank_budget) {
             Ok(parsed) => parsed,
@@ -518,13 +745,13 @@ fn run() -> Result<(), String> {
                 return Err(error);
             }
         };
-        // The heap is committed at close, not per crank. The host recovers
-        // a worker from its last image plus its journal, never from this
-        // file, so a checkpoint here bought no durability and cost a rewrite
-        // of every side table the collection above marked dirty.
+        // Results leave the live heap speculative until the host checkpoints.
         reply(&mut stdout, json!({"op":"result", "result":result}))?;
     }
-    close_heap(session, &signature, store)
+    // Disconnect and ordinary incremental close discard speculative state.
+    drop(session);
+    close_store(store)?;
+    Ok(final_reply)
 }
 
 fn main() {
@@ -535,6 +762,12 @@ fn main() {
         .join();
     match result {
         Ok(Ok(())) => {}
+        // req: IH-RECOVERY-FAULT-1
+        Err(payload) if payload.is::<StoreFault>() => {
+            let fault = payload.downcast::<StoreFault>().unwrap();
+            eprintln!("worker storage failure: {:?}", fault.0);
+            std::process::exit(1);
+        }
         other => {
             if std::env::args().nth(1).as_deref() == Some("--lock-state") {
                 eprintln!(
@@ -577,6 +810,176 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         (dir.clone(), Cleanup(dir))
+    }
+
+    #[test]
+    fn empty_wal_syncs_directory_before_ready() {
+        let (dir, _cleanup) = temp_heap_dir("empty-wal-sync");
+        let dir = dir.canonicalize().unwrap();
+        let heap = dir.join("heap.sqlite");
+        let path = heap.to_str().unwrap();
+        let wal = dir.join("heap.sqlite-wal");
+        let signature = Signature::new("empty-wal-sync");
+        let mut limits = test_limits();
+        limits.heap_mode = Mode::Create;
+        let (store, session, _) = open_heap(path, &signature, &limits).unwrap();
+        drop(session);
+        close_store(store).unwrap();
+
+        limits.heap_mode = Mode::Resume;
+        let mut calls = Vec::new();
+        for empty_sidecar in [false, true] {
+            assert!(!wal.exists());
+            if empty_sidecar {
+                std::fs::write(&wal, []).unwrap();
+            }
+            for fail in [true, false] {
+                calls.clear();
+                let result = open_heap_with_sync(path, &signature, &limits, |target| {
+                    assert_eq!(wal.metadata()?.len(), 0);
+                    calls.push(target.to_path_buf());
+                    if fail {
+                        Err(io::Error::other("injected directory sync failure"))
+                    } else {
+                        Ok(())
+                    }
+                });
+                assert_eq!(calls, [dir.clone()]);
+                if fail {
+                    let Err(error) = result else {
+                        panic!("empty WAL reached readiness without a durable name");
+                    };
+                    assert!(error.contains("sync recovered heap directory:"), "{error}");
+                } else {
+                    let (store, session, _) = result.unwrap();
+                    drop(session);
+                    close_store(store).unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn recovered_wal_sync_failure_preserves_main_and_wal() {
+        let (dir, _cleanup) = temp_heap_dir("recovered-wal-sync");
+        let dir = dir.canonicalize().unwrap();
+        let source = dir.join("source.sqlite");
+        let signature = Signature::new("recovered-wal-sync");
+        let mut limits = test_limits();
+        let (store, session, _) = open_heap(source.to_str().unwrap(), &signature, &limits).unwrap();
+        let predecessor = session.token();
+        drop(session);
+        close_store(store).unwrap();
+        let main_bytes = std::fs::read(&source).unwrap();
+
+        limits.heap_mode = Mode::Resume;
+        let (writer, mut session, _) =
+            open_heap(source.to_str().unwrap(), &signature, &limits).unwrap();
+        eval(&mut session, "var marker = 47;", limits.crank_budget).unwrap();
+        checkpoint(&mut session, &signature, &mut writer.borrow_mut()).unwrap();
+        let successor = session.token();
+        assert_ne!(predecessor, successor);
+        let wal_bytes = std::fs::read(dir.join("source.sqlite-wal")).unwrap();
+        assert!(!wal_bytes.is_empty());
+        drop(session);
+        close_store(writer).unwrap();
+
+        let heap = dir.join("heap.sqlite");
+        let wal = dir.join("heap.sqlite-wal");
+        std::fs::write(&heap, &main_bytes).unwrap();
+        std::fs::write(&wal, &wal_bytes).unwrap();
+        for (failure, expected, operation) in [
+            (Some(&wal), vec![wal.clone()], "sync recovered heap WAL:"),
+            (
+                Some(&dir),
+                vec![wal.clone(), dir.clone()],
+                "sync recovered heap directory:",
+            ),
+            (None, vec![wal.clone(), dir.clone()], ""),
+        ] {
+            let mut calls = Vec::new();
+            let result = open_heap_with_sync(heap.to_str().unwrap(), &signature, &limits, |path| {
+                calls.push(path.to_path_buf());
+                if failure.is_some_and(|target| target == path) {
+                    return Err(io::Error::other("injected sync failure"));
+                }
+                Ok(())
+            });
+            assert_eq!(calls, expected);
+            if failure.is_some() {
+                let Err(error) = result else {
+                    panic!("resume passed a failed sync");
+                };
+                assert!(error.contains(operation), "{error}");
+                // SQLite has dropped the failed connection. Retry from these
+                // exact files; a close-time fold would lose this property.
+                assert_eq!(std::fs::read(&heap).unwrap(), main_bytes);
+                assert_eq!(std::fs::read(&wal).unwrap(), wal_bytes);
+            } else {
+                let (store, mut recovered, _) = result.unwrap();
+                assert_eq!(recovered.token(), successor);
+                assert_eq!(
+                    eval(&mut recovered, "marker", limits.crank_budget).unwrap(),
+                    "47"
+                );
+                drop(recovered);
+                close_store(store).unwrap();
+                assert!(!wal.exists());
+            }
+        }
+    }
+
+    #[test]
+    fn supervised_wake_faults_only_sparse_buffer_extents() {
+        let (dir, _cleanup) = temp_heap_dir("sparse-wake");
+        let heap = dir.join("heap.sqlite");
+        let path = heap.to_str().unwrap();
+        let mut limits = test_limits();
+        let signature = Signature::new("sparse-wake");
+        limits.heap_mode = Mode::Create;
+        let (store, mut session, fresh) = open_heap(path, &signature, &limits).unwrap();
+        assert!(fresh);
+        let bootstrap = "globalThis.bytes = new Uint8Array(16 * 1024 * 1024);\
+            bytes[0] = 11; bytes[8388608] = 22; bytes[16777215] = 33;\
+            globalThis.thixotropeTakeOutbound = () => [bytes.length, bytes[0], bytes[8388608], bytes[16777215]]; 0";
+        eval(&mut session, bootstrap, limits.bootstrap_budget).unwrap();
+        checkpoint(&mut session, &signature, &mut store.borrow_mut()).unwrap();
+        let predecessor = session.token();
+        drop(session);
+        close_store(store).unwrap();
+
+        limits.heap_mode = Mode::Resume;
+        let (store, mut session, fresh) = open_heap(path, &signature, &limits).unwrap();
+        assert!(!fresh);
+        assert_eq!(session.token(), predecessor);
+        let bounded = |session: &mut StoreSession| {
+            // This buffer alone spans 256 extents. Allow room for runtime metadata.
+            let count = session.machine_mut().chunks().resident_extent_count();
+            assert!(count <= 16, "resident extents: {count}");
+        };
+        bounded(&mut session);
+        let budget = limits.crank_budget;
+        assert_eq!(
+            deliver(&mut session, "bytes[8388608] += 5", budget, budget).unwrap(),
+            "[16777216,11,27,33]"
+        );
+        bounded(&mut session);
+        checkpoint(&mut session, &signature, &mut store.borrow_mut()).unwrap();
+        let successor = session.token();
+        assert_ne!(successor, predecessor);
+        drop(session);
+        close_store(store).unwrap();
+
+        let (store, mut session, _) = open_heap(path, &signature, &limits).unwrap();
+        assert_eq!(session.token(), successor);
+        bounded(&mut session);
+        assert_eq!(
+            deliver(&mut session, "0", budget, budget).unwrap(),
+            "[16777216,11,27,33]"
+        );
+        bounded(&mut session);
+        drop(session);
+        close_store(store).unwrap();
     }
 
     #[test]
@@ -784,12 +1187,12 @@ mod tests {
         let path = path.to_str().unwrap();
         let signature = Signature::new("worker-migration-test");
 
-        let (mut store, mut session, fresh) = open_heap(path, &signature, &test_limits()).unwrap();
+        let (store, mut session, fresh) = open_heap(path, &signature, &test_limits()).unwrap();
         assert!(fresh);
         assert_eq!(eval(&mut session, "var n = 7; n", 1_000_000).unwrap(), "7");
-        checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        checkpoint_to_store(&mut session, &signature, &mut *store.borrow_mut()).unwrap();
         drop(session);
-        let current = store.manifest().unwrap();
+        let current = store.borrow().manifest().unwrap();
         let older = StoreManifest {
             store_schema: 35,
             ..current.clone()
@@ -797,19 +1200,20 @@ mod tests {
         // Schema 35 framed the 32 sections of its day: the restamped state
         // is framed as that schema framed it.
         let small = ironhorse_snapshot::store_sections::small_state_at_schema(
-            &store.read_small_state().unwrap(),
+            &store.borrow().read_small_state().unwrap(),
             older.store_schema,
         )
         .unwrap();
         store
+            .borrow_mut()
             .replace_for_migration(&current, &older, &small)
             .unwrap();
-        store.close().unwrap();
+        close_store(store).unwrap();
 
         let (store, mut session, fresh) = open_heap(path, &signature, &test_limits()).unwrap();
         assert!(!fresh);
         assert_eq!(
-            store.manifest().unwrap(),
+            store.borrow().manifest().unwrap(),
             StoreManifest {
                 store_schema: STORE_SCHEMA_VERSION,
                 ..current
@@ -828,14 +1232,14 @@ mod tests {
         let limits = test_limits();
 
         // As `run` does: boot, then the one checkpoint before the serving loop.
-        let (mut store, mut session, fresh) = open_heap(path, &signature, &limits).unwrap();
+        let (store, mut session, fresh) = open_heap(path, &signature, &limits).unwrap();
         assert!(fresh);
         assert_eq!(
             eval(&mut session, "var n = 0; n", limits.bootstrap_budget).unwrap(),
             "0"
         );
-        checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
-        let booted = store.manifest().unwrap().epoch;
+        checkpoint_to_store(&mut session, &signature, &mut *store.borrow_mut()).unwrap();
+        let booted = store.borrow().manifest().unwrap().epoch;
         for expected in ["1", "2", "3"] {
             assert_eq!(
                 eval(&mut session, "var n; n = n + 1; n", limits.crank_budget).unwrap(),
@@ -843,12 +1247,26 @@ mod tests {
             );
         }
         // A crank commits nothing by itself: the file still holds only the boot.
-        assert_eq!(store.manifest().unwrap().epoch, booted);
-        close_heap(session, &signature, store).unwrap();
+        assert_eq!(store.borrow().manifest().unwrap().epoch, booted);
+        let next_token = reserve_token(session.token()).unwrap();
+        assert!(serve_heap(
+            &b"{\"op\":\"close\"}\n"[..],
+            io::sink(),
+            store,
+            session,
+            &signature,
+            &limits,
+            next_token,
+        )
+        .unwrap()
+        .is_none());
 
         let (store, mut session, fresh) = open_heap(path, &signature, &limits).unwrap();
         assert!(!fresh);
-        assert!(store.manifest().unwrap().epoch > booted, "close committed");
+        assert!(
+            store.borrow().manifest().unwrap().epoch > booted,
+            "close committed"
+        );
         assert_eq!(
             eval(&mut session, "var n; n", limits.crank_budget).unwrap(),
             "3"

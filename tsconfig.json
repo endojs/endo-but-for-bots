@@ -35,8 +35,10 @@
         "packages/preact-social",
         "packages/parser-pipeline/test/fixture/*-error.js",
         "c",
-        // The native spec workflow checks this adapter against pinned SpecGraph.
+        // IronHorse's graph workflow and adapter use separate TypeScript projects checked by native CI.
+        "rust/engine/spec",
         "rust/engine/targets/rust",
+        "rust/engine/workflow",
         "target",
         "**/dist-xs",
         "**/dist-ironhorse",

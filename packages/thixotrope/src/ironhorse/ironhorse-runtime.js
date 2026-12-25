@@ -218,7 +218,10 @@ export const acquireIronhorseRuntime = async (
     /** @type {RuntimeIdentity} */
     const identity = {
       format: 2,
-      hostProtocol: 'sequenced-hub-outbox-v1',
+      hostProtocol:
+        locked.incremental === true
+          ? 'sequenced-hub-outbox-incremental-v2'
+          : 'sequenced-hub-outbox-v1',
       worker: digests[0],
       bootstrap: digests.slice(1),
     };
@@ -296,6 +299,7 @@ export const acquireIronhorseRuntime = async (
     if (JSON.parse(await receive()).op !== 'ready')
       throw Error('Invalid ownership prepare protocol');
     return harden({
+      incremental: locked.incremental === true,
       workerBinary: runtimePaths[0],
       bootPaths: runtimePaths.slice(1),
       profile,

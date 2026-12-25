@@ -5,9 +5,10 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { serveThixotrope } from '../src/control/supervisor.js';
 import { connectLocalControl } from '../src/control/local-control.js';
+import { serveThixotrope } from '../src/control/supervisor.js';
 import { makeWorkspaceClient } from '../src/control/workspace-client.js';
+import { splitInventorySource } from '../src/control/workspaces.js';
 import { makePeerJournalReplayEngine } from '../src/core/peer-replay-engine.js';
 import { makeNodePowers } from '../src/platform/node/powers.js';
 import { makeFsStore } from '../src/store/store-fs.js';
@@ -40,6 +41,99 @@ const serve = async (t, path, options = {}) => {
   };
   return { supervisor, connect };
 };
+
+test('inventory source chunks preserve UTF-16 boundaries', t => {
+  const boundary = 'a'.repeat(256);
+  const beforePair = 'a'.repeat(255);
+  /** @type {Array<[string, string[]]>} */
+  const cases = [
+    ['', []],
+    [boundary, [boundary]],
+    [`${boundary}b`, [boundary, 'b']],
+    [`${beforePair}😀b`, [beforePair, '😀b']],
+  ];
+  for (const [source, expected] of cases) {
+    const chunks = splitInventorySource(source);
+    t.deepEqual(chunks, expected);
+    t.is(chunks.join(''), source);
+    t.true(chunks.every(chunk => chunk.length <= 256));
+  }
+});
+
+test.serial(
+  'workspace inventory bootstrap preserves identity and entries across restart',
+  async t => {
+    t.timeout(120_000);
+    const path = await mkdtemp('/tmp/thix-workspace-inventory-');
+    t.teardown(() => rm(path, { recursive: true, force: true }));
+    const host = await serve(t, path);
+    const admin = await host.connect();
+    t.is(
+      await admin.call(
+        'evaluate',
+        "inventory.has('clock') && inventory.has('mailbox')",
+      ),
+      'true',
+    );
+    t.is(
+      await admin.call(
+        'evaluate',
+        `(() => {
+          globalThis.originalInventory = inventory;
+          inventory.set('retained', 91);
+          const evaluate = globalThis.eval;
+          globalThis.eval = source => {
+            if (source.includes('ObservableMapI')) {
+              throw Error('Inventory factory evaluated again');
+            }
+            return evaluate(source);
+          };
+          return true;
+        })()`,
+      ),
+      'true',
+    );
+
+    const reset = async (
+      /** @type {string} */ name,
+      /** @type {string} */ value,
+    ) => {
+      await admin.call('createWorkspace', name);
+      const client = await host.connect(name);
+      // Reset the access object too so it cannot name the old inventory.
+      await client.call(
+        'evaluate',
+        `(globalThis.inventory = ${value}, globalThis.workspaceAccess = undefined, true)`,
+      );
+      client.close();
+    };
+    await reset('null-inventory', 'null');
+    await reset('missing-inventory', 'undefined');
+    admin.close();
+    await host.supervisor.close();
+
+    const restarted = await serve(t, path);
+    const restored = await restarted.connect();
+    t.is(
+      await restored.call('evaluate', 'inventory === originalInventory'),
+      'true',
+    );
+    t.is(await restored.call('evaluate', "inventory.get('retained')"), '91');
+
+    for (const name of ['null-inventory', 'missing-inventory']) {
+      // eslint-disable-next-line no-await-in-loop
+      const client = await restarted.connect(name);
+      t.is(
+        // eslint-disable-next-line no-await-in-loop
+        await client.call(
+          'evaluate',
+          "inventory.has('clock') && inventory.has('mailbox')",
+        ),
+        'true',
+      );
+    }
+  },
+);
 
 test.serial(
   'workspace mailbox placement and history survive an ordinary restart',

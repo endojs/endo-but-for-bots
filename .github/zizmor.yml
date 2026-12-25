@@ -1,0 +1,10 @@
+# zizmor configuration, discovered by the zizmor workflow.
+rules:
+  self-repository:
+    # ci.yml calls its reusable change-detection workflow with the
+    # `./.github/workflows/...` form instead of the newer `$/...`
+    # self-repository syntax so that `act` (.github/act.sh) can still parse
+    # ci.yml for local CI runs. Both forms resolve to the same workflow at
+    # the same commit.
+    ignore:
+      - ci.yml
