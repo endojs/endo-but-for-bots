@@ -126,10 +126,12 @@ pub enum Value {
     /// scalar is a 6-byte surrogate pair, a lone surrogate a 3-byte unit),
     /// which is a per-code-unit encoding — so the value is code units end
     /// to end, encoded to CESU-8 only at the coder (`str_to_units` /
-    /// `units_to_cesu8`).
-    Str(Vec<u16>),
+    /// `units_to_cesu8`). Boxed, as is a BigInt, so a `Value` is two words
+    /// and a [`Node`] fits a 72-byte allocation: every node carries a
+    /// `Value`, few a string.
+    Str(Box<Vec<u16>>),
     /// `txBigIntNode` — the scanned literal (digits + radix).
-    BigInt(crate::lexer::BigIntLiteral),
+    BigInt(Box<crate::lexer::BigIntLiteral>),
 }
 
 /// One stack slot / child slot: the four things XS can push.

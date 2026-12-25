@@ -543,7 +543,7 @@ impl<'a> Parser<'a> {
             line,
             flags,
             Vec::new(),
-            Value::Str(value),
+            Value::Str(Box::new(value)),
         ))));
     }
 
@@ -563,7 +563,7 @@ impl<'a> Parser<'a> {
             line,
             flags,
             Vec::new(),
-            Value::Str(value),
+            Value::Str(Box::new(value)),
         ))));
     }
 
@@ -602,7 +602,7 @@ impl<'a> Parser<'a> {
             line,
             0,
             Vec::new(),
-            Value::Str(value),
+            Value::Str(Box::new(value)),
         ))));
     }
 
@@ -613,7 +613,7 @@ impl<'a> Parser<'a> {
             line,
             0,
             Vec::new(),
-            Value::BigInt(value),
+            Value::BigInt(Box::new(value)),
         ))));
     }
 
