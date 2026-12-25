@@ -220,6 +220,45 @@ fn gen_class(b: &mut Bytes) -> String {
     }
 }
 
+/// The match budget, in dispatched steps, that each engine gets for one
+/// case. The generator keeps unbounded quantifiers off groups, but bounded
+/// quantifiers on groups full of `.*` still nest into a polynomial of high
+/// degree: `/(?:(?:(?:.*.*.*)?…){2}…/i` over `"0 caaaa"` ran on both
+/// engines for hours (the `differential_regexp` timeout that stopped
+/// endo-but-for-bots#1742's `fuzz-ironhorse` row, input
+/// `fuzz/seeds/differential_regexp/timeout-f6302579…`). A case that
+/// exhausts the budget on either side is an honest skip, like an
+/// `Unsupported` pattern: the two engines' step counts may drift (the
+/// meter is advisory), so one may finish just under the budget while the
+/// other runs out. About a million steps is milliseconds on either engine.
+pub const REGEXP_MATCH_STEP_BUDGET: u64 = 1 << 20;
+
+/// The pin's side of one case, under [`REGEXP_MATCH_STEP_BUDGET`].
+fn pin_match(
+    pattern: &str,
+    flags: &str,
+    subject: &str,
+    start: i32,
+) -> Option<xs_oracle::RegExpOutcome> {
+    let budget_raw = REGEXP_MATCH_STEP_BUDGET * ironhorse_regexp::XS_REGEXP_METERING;
+    xs_oracle::regexp_budgeted(pattern, flags, subject, start, budget_raw)
+}
+
+/// Ironhorse's side of one case, under [`REGEXP_MATCH_STEP_BUDGET`].
+fn ironhorse_match(
+    program: &ironhorse_regexp::Program,
+    subject: &str,
+    start: i32,
+) -> ironhorse_regexp::MatchOutcome {
+    ironhorse_regexp::match_regexp_budgeted(
+        program,
+        subject.as_bytes(),
+        start,
+        REGEXP_MATCH_STEP_BUDGET,
+        None,
+    )
+}
+
 /// Differentially check one case, returning `Ok(true)` when both engines
 /// compiled AND matched (a "real match", used to prove the corpus
 /// exercises hits), `Ok(false)` on an honest skip / agreed no-match /
@@ -229,7 +268,7 @@ pub fn differential_check_regexp(case: &RegExpCase) -> Result<bool, Divergence> 
     let (pattern, flags, subject, start) = case;
     let source = format!("/{}/{} on {:?}@{}", pattern, flags, subject, start);
 
-    let oracle = match xs_oracle::regexp(pattern, flags, subject, *start) {
+    let oracle = match pin_match(pattern, flags, subject, *start) {
         Some(o) => o,
         None => return Ok(false), // machine startup failure, not a finding
     };
@@ -268,7 +307,13 @@ pub fn differential_check_regexp(case: &RegExpCase) -> Result<bool, Divergence> 
         });
     }
 
-    let outcome = ironhorse_regexp::match_regexp(&program, subject.as_bytes(), *start);
+    if oracle.aborted {
+        return Ok(false); // the pin ran out of its match budget: a skip
+    }
+    let outcome = ironhorse_match(&program, subject, *start);
+    if outcome.aborted {
+        return Ok(false); // ironhorse ran out of the same budget: a skip
+    }
     if outcome.matched != oracle.matched {
         return Err(Divergence {
             source,
@@ -305,6 +350,59 @@ pub fn differential_check_regexp(case: &RegExpCase) -> Result<bool, Divergence> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Regression for the `differential_regexp` timeout that stopped
+    /// endo-but-for-bots#1742's `fuzz-ironhorse` row (CI artifact
+    /// `timeout-f6302579…`, one unit for 1779 s against libFuzzer's 1200 s).
+    /// Its input, `tests/fixtures/finding-f6302579fdfdffa5.input.bin` (also
+    /// a regression seed), folds to this case: optional and `{2}` groups
+    /// full of `.*`, so the ways to split the subject grow exponentially.
+    /// Unbudgeted, neither the XS pin nor ironhorse finished it in half a
+    /// minute (greedy byte deletion shrinks it only to a case XS finishes,
+    /// so the full input is kept); both must now abandon the match at the step budget, and
+    /// the check must be an honest skip. The case text is the durable lock:
+    /// a generator change re-folds the input bytes, not the pattern.
+    #[test]
+    fn finding_f6302579fdfdffa5_catastrophic_backtracking_is_a_bounded_skip() {
+        let case: RegExpCase = (
+            r"(?:(?:(?:.*.*.*)?(?:.*.*.*)?(?:.*a*.{2}){2})?(?:(?:.*.*.*)?(?:.*.*\n*).*?){2}|(?:.*.*.*)?(?:.*.*.*)?(?:.*.*.*)?|a*)(?:(?:(?:.*.*.*)?(?:.*.*a*)?a*){1,2}a*(?:(?:.*.*.*)?(?:.*.*.*)?(?:.*.*.*)?|.*.*.*)?|(?:.*.*.*)?(?:\s*.*)?(?:.{2}a*.{2}){2})?(?:(?:(?:.*.*.*)?(?:.*.*.*)?(?:.*.*a*)?|b*)?(?:(?:.*.{2}a*)?.{1,3}b*?)1+?|1{1,3}(?:b?\n*).{1,3}){2}"
+                .to_string(),
+            "i".to_string(),
+            "0 caaaa".to_string(),
+            0,
+        );
+        let (pattern, flags, subject, start) = &case;
+        let oracle = pin_match(pattern, flags, subject, *start).expect("the pin machine starts");
+        assert!(oracle.compiled, "the pin compiles the pattern");
+        assert!(
+            oracle.aborted,
+            "the pin must abandon the match at the budget"
+        );
+        let program = ironhorse_regexp::compile(pattern, flags).expect("ironhorse compiles it");
+        let outcome = ironhorse_match(&program, subject, *start);
+        assert!(
+            outcome.aborted,
+            "ironhorse must abandon the match at the budget"
+        );
+        assert_eq!(differential_check_regexp(&case), Ok(false));
+        let fixture = include_bytes!("../tests/fixtures/finding-f6302579fdfdffa5.input.bin");
+        assert_eq!(
+            gen_regexp(fixture),
+            case,
+            "the fixture still folds to the case"
+        );
+    }
+
+    /// The budget is invisible below it: an ordinary match through
+    /// `regexp_budgeted` reports exactly what the unbudgeted call does.
+    #[test]
+    fn the_pin_match_budget_does_not_change_an_ordinary_match() {
+        let budget_raw = REGEXP_MATCH_STEP_BUDGET * ironhorse_regexp::XS_REGEXP_METERING;
+        let plain = xs_oracle::regexp("(a+)b", "", "caab", 0).expect("pin");
+        let budgeted = xs_oracle::regexp_budgeted("(a+)b", "", "caab", 0, budget_raw).expect("pin");
+        assert!(plain.matched && !plain.aborted);
+        assert_eq!(plain, budgeted);
+    }
 
     #[test]
     fn generated_regexps_agree_with_the_pin() {
