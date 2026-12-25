@@ -243,7 +243,9 @@ impl Interp {
             "unicode" => XS_REGEXP_U,
             _ => XS_REGEXP_V,
         };
-        Ok(Slot::boolean(self.regexps[&inst].program.flags() & bit != 0))
+        Ok(Slot::boolean(
+            self.regexps[&inst].program.flags() & bit != 0,
+        ))
     }
 
     /// `get RegExp.prototype.flags` steps 4-19 for an object `inst`: read
@@ -272,13 +274,12 @@ impl Interp {
             ("sticky", XS_REGEXP_Y, b'y' as u16),
         ] {
             let id = self.intern_static_key(name);
-            let value = if self.regexps.contains_key(&inst)
-                && self.regexp_getter_uses_default(inst, id)
-            {
-                Slot::boolean(self.regexps[&inst].program.flags() & flag != 0)
-            } else {
-                self.mop_get(code, inst, id, receiver)?
-            };
+            let value =
+                if self.regexps.contains_key(&inst) && self.regexp_getter_uses_default(inst, id) {
+                    Slot::boolean(self.regexps[&inst].program.flags() & flag != 0)
+                } else {
+                    self.mop_get(code, inst, id, receiver)?
+                };
             if self.truthy(&value) {
                 units.push(unit);
             }
