@@ -121,7 +121,16 @@ export interface CopyArrayInterface<
 export interface CopyRecordInterface<
   PC extends PassableCap,
   E extends Error,
-> extends CopyRecord<Passable<PC, E>> {}
+> extends CopyRecord<Passable<PC, E>> {
+  /**
+   * A copyRecord has no `PASS_STYLE` property; whatever has one is tagged,
+   * remotable or a pass-style promise. Saying so keeps a `PassStyled` value,
+   * such as a `PassStylePromise`, from fitting this record type (the type of
+   * `PASS_STYLE` is a string literal, so it would otherwise fit), and so
+   * keeps such a carrier out of `Key`.
+   */
+  [PASS_STYLE]?: never;
+}
 export interface CopyTaggedInterface<
   PC extends PassableCap,
   E extends Error,
