@@ -8,7 +8,6 @@
     "rust/engine/Cargo.toml": "1db25b57e6baf3dcb0938d2b44d0e4116ab62c19",
     "rust/engine/ironhorse-262/src/bin/compile_diff.rs": "f70f9d6095cb23fd0fc061a3a292aeb7623d162b",
     "rust/engine/ironhorse-262/src/bin/corpus_to_262.rs": "891d044dbde4455ae5f7aff9e90a59626bab49da",
-    "rust/engine/ironhorse-262/src/bin/ironhorse_xst.rs": "b6f8776deef6a56249b21f7efa24e34c4cdebc9d",
     "rust/engine/ironhorse-262/src/compile_diff.rs": "be0096901c9b7bdcb0326ca93ee342438f535ce7",
     "rust/engine/ironhorse-262/src/expectations.rs": "12f832db2c4ae88814b353f9b93a35c69abc63f3",
     "rust/engine/ironhorse-262/src/frontmatter.rs": "01dc3632ca80a41a08716aaf2987aaba30a97595",
@@ -193,6 +192,13 @@
     },
     "rust/engine/ironhorse-262/src/bin/ironhorse_262_report.rs": {
       "baseline_blob": "53c10a899c86231e66d7b342063bef9a73ddde5b",
+      "owner": "ironhorse-262",
+      "requirements": [
+        "IH-U8H-WORK-1"
+      ]
+    },
+    "rust/engine/ironhorse-262/src/bin/ironhorse_xst.rs": {
+      "baseline_blob": "b6f8776deef6a56249b21f7efa24e34c4cdebc9d",
       "owner": "ironhorse-262",
       "requirements": [
         "IH-U8H-WORK-1"
