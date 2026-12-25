@@ -1,0 +1,3952 @@
+{
+  "suite": "service-files",
+  "machine": "virt / virtio-blk-pci / cache=writeback / guest flushes enabled",
+  "host": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "qemu": "QEMU emulator version 11.1.2",
+  "accel": "hvf",
+  "sha256": {
+    "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
+    "system": "28b114b533d8c182e805f826f9937ea227d0c161f6e5891b737ff7ed6f5f5fc8",
+    "worker": "fbb7faf46099e1088e2cf4bd06ba37203725e1e6d8e58ab41a147750ece067f7",
+    "controller": "44c37d1fa7d71cd7fa0f6b6f688fe98b037898995c10bff1fea41f5d89a1b8ae",
+    "init": "8c12b800c06ed142377890654f57538df26bb8085f42c05c5c80eabcd074a221",
+    "cli": "a0296faa515d776da97ffb0111bcbe1018308091ccc7bd6bd2da74e3d8d7ec42",
+    "sampler": "207fca066995b597469fd5c76f56124703cf344d70c085551bf828dbf6cf7607",
+    "oracle": "ce9792c339f60a2a9c82a2a13da3f158eac6f45576281c3a7c022b5459edde82",
+    "device_writes": "51d14796c7c16a4cfb7185ebea6d894a30c55ae5990bb87fd1f34d84f2b04b0b",
+    "supervisor": "929874f0ee61b29eef0f476e56d2d7f2e54a45848eee04f0d9b5af290c0552d5",
+    "daemon": "58d7ad737993e3defb3472678256291e97c3cdfc31bd667622db63be87ec40b9",
+    "transport": "be062574b2eedc2c8debd69f6edfe6dabf7ab5f6c109d601ef2fd40ff0f12f9c",
+    "store": "41db24e89c60047b856a4d0e3f0b84be53180aa049828ac62472abf1b31bfaa1",
+    "engine_timing": "079f24b1e5ec24764c0e6dff47d8ba3fbdeff6cb3ef33ef502249fe721bc8740",
+    "workspaces": "6287d0eea0e3f65174a0885bd0ed5413dbfaedbde38ba1bc18943845f673d419",
+    "evaluate_source": "45eb5d8873816f884848aacbec03fb6b6ad95367078b3e2ea77076d24888349a",
+    "inventory": "b46ce54749cd1e3998f594e199c1fc3ec23119f6341a280206743967a5870c7c",
+    "file_trace": "49e8e051d5276e545fdd002b07260d43fd22fceda62a98c4dbc5d72e53e0bf4b",
+    "file_checker": "00a94c962ae0c9a2d30c904263a0ba67069890a48c61144a51042e123974ea22",
+    "boot": "56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82",
+    "peer": "8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd"
+  },
+  "boots": [
+    {
+      "action": "service-files",
+      "termination": "unmounted"
+    }
+  ],
+  "checks": {
+    "service": {
+      "windows": [
+        {
+          "activity": "quiet",
+          "elapsedNs": "1095644459",
+          "revision": "ironhorse-guest-service-smoke-v1",
+          "attempts": {
+            "delivery": 0,
+            "snapshot": 0,
+            "wake": 0
+          },
+          "workerChanges": {},
+          "serviceWriteBytes": {
+            "254:0": "16384",
+            "254:16": "0"
+          },
+          "volume": {
+            "device": "254:0",
+            "writtenBytes": "94208"
+          }
+        },
+        {
+          "activity": "quiet",
+          "elapsedNs": "2084702251",
+          "revision": "ironhorse-guest-service-smoke-v1",
+          "attempts": {
+            "delivery": 0,
+            "snapshot": 0,
+            "wake": 0
+          },
+          "workerChanges": {},
+          "serviceWriteBytes": {
+            "254:0": "24576",
+            "254:16": "0"
+          },
+          "volume": {
+            "device": "254:0",
+            "writtenBytes": "208896"
+          }
+        },
+        {
+          "activity": "sleep-snapshot",
+          "elapsedNs": "30026073390",
+          "revision": "ironhorse-guest-service-smoke-v1",
+          "attempts": {
+            "delivery": 0,
+            "snapshot": 5,
+            "wake": 0
+          },
+          "workerChanges": {
+            "096c4b3e98724a94e1fbd72e8050c72a": {
+              "awake": [
+                true,
+                false
+              ],
+              "pending": [
+                false,
+                false
+              ],
+              "journalLength": [
+                29,
+                29
+              ],
+              "attempts": {
+                "checkpoint": 0,
+                "coldStart": 0,
+                "init": 0,
+                "live": 0,
+                "replay": 0,
+                "restore": 0,
+                "sleep": 1,
+                "sleepSnapshot": 1
+              }
+            },
+            "352cbcde3cfb4cc87f7ecd915b0c59b0": {
+              "awake": [
+                true,
+                false
+              ],
+              "pending": [
+                false,
+                false
+              ],
+              "journalLength": [
+                74,
+                74
+              ],
+              "attempts": {
+                "checkpoint": 0,
+                "coldStart": 0,
+                "init": 0,
+                "live": 0,
+                "replay": 0,
+                "restore": 0,
+                "sleep": 1,
+                "sleepSnapshot": 1
+              }
+            },
+            "c4dae851e0d95e1d844062fbc239c08b": {
+              "awake": [
+                true,
+                false
+              ],
+              "pending": [
+                false,
+                false
+              ],
+              "journalLength": [
+                32,
+                32
+              ],
+              "attempts": {
+                "checkpoint": 0,
+                "coldStart": 0,
+                "init": 0,
+                "live": 0,
+                "replay": 0,
+                "restore": 0,
+                "sleep": 1,
+                "sleepSnapshot": 1
+              }
+            },
+            "c5043cd43a41cc073a5afa758b8a5e1b": {
+              "awake": [
+                true,
+                false
+              ],
+              "pending": [
+                false,
+                false
+              ],
+              "journalLength": [
+                19,
+                19
+              ],
+              "attempts": {
+                "checkpoint": 0,
+                "coldStart": 0,
+                "init": 0,
+                "live": 0,
+                "replay": 0,
+                "restore": 0,
+                "sleep": 1,
+                "sleepSnapshot": 1
+              }
+            },
+            "ed0cc8816e8fc0af15b3bd78bbc8759b": {
+              "awake": [
+                true,
+                false
+              ],
+              "pending": [
+                false,
+                false
+              ],
+              "journalLength": [
+                28,
+                28
+              ],
+              "attempts": {
+                "checkpoint": 0,
+                "coldStart": 0,
+                "init": 0,
+                "live": 0,
+                "replay": 0,
+                "restore": 0,
+                "sleep": 1,
+                "sleepSnapshot": 1
+              }
+            }
+          },
+          "serviceWriteBytes": {
+            "254:0": "272093184",
+            "254:16": "0"
+          },
+          "volume": {
+            "device": "254:0",
+            "writtenBytes": "273477632"
+          }
+        },
+        {
+          "activity": "quiet",
+          "elapsedNs": "30012868306",
+          "revision": "ironhorse-guest-service-smoke-v1",
+          "attempts": {
+            "delivery": 0,
+            "snapshot": 0,
+            "wake": 0
+          },
+          "workerChanges": {},
+          "serviceWriteBytes": {
+            "254:0": "73728",
+            "254:16": "0"
+          },
+          "volume": {
+            "device": "254:0",
+            "writtenBytes": "73728"
+          }
+        }
+      ],
+      "gaps": [
+        {
+          "activity": "quiet",
+          "elapsedNs": "795373458",
+          "revision": "ironhorse-guest-service-smoke-v1",
+          "attempts": {
+            "delivery": 0,
+            "snapshot": 0,
+            "wake": 0
+          },
+          "workerChanges": {},
+          "serviceWriteBytes": {
+            "254:0": "397312",
+            "254:16": "0"
+          },
+          "volume": {
+            "device": "254:0",
+            "writtenBytes": "2535424"
+          }
+        },
+        {
+          "activity": "quiet",
+          "elapsedNs": "670843917",
+          "revision": "ironhorse-guest-service-smoke-v1",
+          "attempts": {
+            "delivery": 0,
+            "snapshot": 0,
+            "wake": 0
+          },
+          "workerChanges": {},
+          "serviceWriteBytes": {
+            "254:0": "487424",
+            "254:16": "0"
+          },
+          "volume": {
+            "device": "254:0",
+            "writtenBytes": "2805760"
+          }
+        },
+        {
+          "activity": "quiet",
+          "elapsedNs": "704125167",
+          "revision": "ironhorse-guest-service-smoke-v1",
+          "attempts": {
+            "delivery": 0,
+            "snapshot": 0,
+            "wake": 0
+          },
+          "workerChanges": {},
+          "serviceWriteBytes": {
+            "254:0": "552960",
+            "254:16": "0"
+          },
+          "volume": {
+            "device": "254:0",
+            "writtenBytes": "2785280"
+          }
+        }
+      ],
+      "comparisonAvailable": true
+    },
+    "databases": [
+      {
+        "role": "workspace:default",
+        "mainInode": "43",
+        "walInode": "44",
+        "mainPages": 19697,
+        "walPages": 19808,
+        "fileBytes": 80678912,
+        "objectBytes": 80678912,
+        "freeBytes": 0,
+        "remainingBytes": 0
+      },
+      {
+        "role": "app:mailbox",
+        "mainInode": "59",
+        "walInode": "60",
+        "mainPages": 4177,
+        "walPages": 4197,
+        "fileBytes": 17108992,
+        "objectBytes": 17108992,
+        "freeBytes": 0,
+        "remainingBytes": 0
+      },
+      {
+        "role": "registry",
+        "mainInode": "37",
+        "walInode": "38",
+        "mainPages": 3082,
+        "walPages": 3096,
+        "fileBytes": 12623872,
+        "objectBytes": 12623872,
+        "freeBytes": 0,
+        "remainingBytes": 0
+      },
+      {
+        "role": "native:clock",
+        "mainInode": "52",
+        "walInode": "53",
+        "mainPages": 3080,
+        "walPages": 3094,
+        "fileBytes": 12615680,
+        "objectBytes": 12615680,
+        "freeBytes": 0,
+        "remainingBytes": 0
+      },
+      {
+        "role": "native:control",
+        "mainInode": "67",
+        "walInode": "68",
+        "mainPages": 3077,
+        "walPages": 3091,
+        "fileBytes": 12603392,
+        "objectBytes": 12603392,
+        "freeBytes": 0,
+        "remainingBytes": 0
+      }
+    ],
+    "differencesByWindow": [
+      {
+        "resultPageBytes": 16384,
+        "serviceMinusResultPageBytes": 0,
+        "volumeMinusResultPageBytes": 77824
+      },
+      {
+        "resultPageBytes": 24576,
+        "serviceMinusResultPageBytes": 0,
+        "volumeMinusResultPageBytes": 184320
+      },
+      {
+        "resultPageBytes": 272011264,
+        "serviceMinusResultPageBytes": 81920,
+        "volumeMinusResultPageBytes": 1466368
+      },
+      {
+        "resultPageBytes": 0,
+        "serviceMinusResultPageBytes": 73728,
+        "volumeMinusResultPageBytes": 73728
+      }
+    ],
+    "firstSleep": 2,
+    "pagesByWindow": [
+      {
+        "main": 0,
+        "wal": 0,
+        "other": 4
+      },
+      {
+        "main": 0,
+        "wal": 0,
+        "other": 6
+      },
+      {
+        "main": 33113,
+        "wal": 33286,
+        "other": 10
+      },
+      {
+        "main": 0,
+        "wal": 0,
+        "other": 0
+      }
+    ],
+    "pagesOutsideWindows": {
+      "main": 0,
+      "wal": 0,
+      "other": 464
+    },
+    "firstSleepPagesByInode": {
+      "37": 3082,
+      "38": 3096,
+      "43": 19697,
+      "44": 19808,
+      "52": 3080,
+      "53": 3094,
+      "59": 4177,
+      "60": 4197,
+      "67": 3077,
+      "68": 3091
+    }
+  },
+  "stack": "7.0.14-linuxkit v22.23.4 /dev/vda /state ext4 rw,noatime,data=ordered 0 0 write back",
+  "observations": [
+    {
+      "durationMs": 1000,
+      "before": {
+        "identity": {
+          "bootId": "a31e58b2-90ef-483b-9cf6-0c0fbd26e429",
+          "pid": 103,
+          "startTicks": "21",
+          "cgroup": "/thixotrope",
+          "cgroupInode": "22",
+          "listener": "729:3097:2804:65024:62:1797157800923000014",
+          "device": "254:0",
+          "revision": "ironhorse-guest-service-smoke-v1"
+        },
+        "status": {
+          "workers": [
+            {
+              "workerId": "096c4b3e98724a94e1fbd72e8050c72a",
+              "awake": true,
+              "journalLength": 29,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 767.8681259999994
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 811.4947080000002
+                },
+                "live": {
+                  "count": 28,
+                  "milliseconds": 3166.4302940000016
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 115.41816700000163
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "352cbcde3cfb4cc87f7ecd915b0c59b0",
+              "awake": true,
+              "journalLength": 74,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 699.9296670000001
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 608.795292
+                },
+                "live": {
+                  "count": 73,
+                  "milliseconds": 7046.645176999997
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.52766599999995
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "c4dae851e0d95e1d844062fbc239c08b",
+              "awake": true,
+              "journalLength": 32,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 685.338334
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 610.7868339999986
+                },
+                "live": {
+                  "count": 31,
+                  "milliseconds": 2673.9556689999954
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 101.51512499999808
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "c5043cd43a41cc073a5afa758b8a5e1b",
+              "awake": true,
+              "journalLength": 19,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 730.9510420000006
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 588.1139579999999
+                },
+                "live": {
+                  "count": 18,
+                  "milliseconds": 3913.126461999994
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 77.62716699999964
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "ed0cc8816e8fc0af15b3bd78bbc8759b",
+              "awake": true,
+              "journalLength": 28,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 823.2282919999998
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 715.8892080000005
+                },
+                "live": {
+                  "count": 27,
+                  "milliseconds": 3128.2847509999883
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.29108300000007
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            }
+          ],
+          "timings": {
+            "delivery": {
+              "count": 187,
+              "milliseconds": 23690.005983999974
+            },
+            "snapshot": {
+              "count": 0,
+              "milliseconds": 0
+            },
+            "wake": {
+              "count": 5,
+              "milliseconds": 3707.0247510000063
+            }
+          }
+        },
+        "serviceBytes": {
+          "254:0": "30097408",
+          "254:16": "0"
+        },
+        "sectors": "206832",
+        "at": "2026-12-13T10:30:13.742Z",
+        "monotonicNs": "44305860145"
+      },
+      "after": {
+        "identity": {
+          "bootId": "a31e58b2-90ef-483b-9cf6-0c0fbd26e429",
+          "pid": 103,
+          "startTicks": "21",
+          "cgroup": "/thixotrope",
+          "cgroupInode": "22",
+          "listener": "729:3097:2804:65024:62:1797157800923000014",
+          "device": "254:0",
+          "revision": "ironhorse-guest-service-smoke-v1"
+        },
+        "status": {
+          "workers": [
+            {
+              "workerId": "096c4b3e98724a94e1fbd72e8050c72a",
+              "awake": true,
+              "journalLength": 29,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 767.8681259999994
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 811.4947080000002
+                },
+                "live": {
+                  "count": 28,
+                  "milliseconds": 3166.4302940000016
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 115.41816700000163
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "352cbcde3cfb4cc87f7ecd915b0c59b0",
+              "awake": true,
+              "journalLength": 74,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 699.9296670000001
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 608.795292
+                },
+                "live": {
+                  "count": 73,
+                  "milliseconds": 7046.645176999997
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.52766599999995
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "c4dae851e0d95e1d844062fbc239c08b",
+              "awake": true,
+              "journalLength": 32,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 685.338334
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 610.7868339999986
+                },
+                "live": {
+                  "count": 31,
+                  "milliseconds": 2673.9556689999954
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 101.51512499999808
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "c5043cd43a41cc073a5afa758b8a5e1b",
+              "awake": true,
+              "journalLength": 19,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 730.9510420000006
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 588.1139579999999
+                },
+                "live": {
+                  "count": 18,
+                  "milliseconds": 3913.126461999994
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 77.62716699999964
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "ed0cc8816e8fc0af15b3bd78bbc8759b",
+              "awake": true,
+              "journalLength": 28,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 823.2282919999998
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 715.8892080000005
+                },
+                "live": {
+                  "count": 27,
+                  "milliseconds": 3128.2847509999883
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.29108300000007
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            }
+          ],
+          "timings": {
+            "delivery": {
+              "count": 187,
+              "milliseconds": 23690.005983999974
+            },
+            "snapshot": {
+              "count": 0,
+              "milliseconds": 0
+            },
+            "wake": {
+              "count": 5,
+              "milliseconds": 3707.0247510000063
+            }
+          }
+        },
+        "serviceBytes": {
+          "254:0": "30113792",
+          "254:16": "0"
+        },
+        "sectors": "207016",
+        "at": "2026-12-13T10:30:14.838Z",
+        "monotonicNs": "45401504604"
+      }
+    },
+    {
+      "durationMs": 2000,
+      "before": {
+        "identity": {
+          "bootId": "a31e58b2-90ef-483b-9cf6-0c0fbd26e429",
+          "pid": 103,
+          "startTicks": "21",
+          "cgroup": "/thixotrope",
+          "cgroupInode": "22",
+          "listener": "729:3097:2804:65024:62:1797157800923000014",
+          "device": "254:0",
+          "revision": "ironhorse-guest-service-smoke-v1"
+        },
+        "status": {
+          "workers": [
+            {
+              "workerId": "096c4b3e98724a94e1fbd72e8050c72a",
+              "awake": true,
+              "journalLength": 29,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 767.8681259999994
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 811.4947080000002
+                },
+                "live": {
+                  "count": 28,
+                  "milliseconds": 3166.4302940000016
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 115.41816700000163
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "352cbcde3cfb4cc87f7ecd915b0c59b0",
+              "awake": true,
+              "journalLength": 74,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 699.9296670000001
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 608.795292
+                },
+                "live": {
+                  "count": 73,
+                  "milliseconds": 7046.645176999997
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.52766599999995
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "c4dae851e0d95e1d844062fbc239c08b",
+              "awake": true,
+              "journalLength": 32,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 685.338334
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 610.7868339999986
+                },
+                "live": {
+                  "count": 31,
+                  "milliseconds": 2673.9556689999954
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 101.51512499999808
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "c5043cd43a41cc073a5afa758b8a5e1b",
+              "awake": true,
+              "journalLength": 19,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 730.9510420000006
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 588.1139579999999
+                },
+                "live": {
+                  "count": 18,
+                  "milliseconds": 3913.126461999994
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 77.62716699999964
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "ed0cc8816e8fc0af15b3bd78bbc8759b",
+              "awake": true,
+              "journalLength": 28,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 823.2282919999998
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 715.8892080000005
+                },
+                "live": {
+                  "count": 27,
+                  "milliseconds": 3128.2847509999883
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.29108300000007
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            }
+          ],
+          "timings": {
+            "delivery": {
+              "count": 187,
+              "milliseconds": 23690.005983999974
+            },
+            "snapshot": {
+              "count": 0,
+              "milliseconds": 0
+            },
+            "wake": {
+              "count": 5,
+              "milliseconds": 3707.0247510000063
+            }
+          }
+        },
+        "serviceBytes": {
+          "254:0": "30511104",
+          "254:16": "0"
+        },
+        "sectors": "211968",
+        "at": "2026-12-13T10:30:15.633Z",
+        "monotonicNs": "46196878062"
+      },
+      "after": {
+        "identity": {
+          "bootId": "a31e58b2-90ef-483b-9cf6-0c0fbd26e429",
+          "pid": 103,
+          "startTicks": "21",
+          "cgroup": "/thixotrope",
+          "cgroupInode": "22",
+          "listener": "729:3097:2804:65024:62:1797157800923000014",
+          "device": "254:0",
+          "revision": "ironhorse-guest-service-smoke-v1"
+        },
+        "status": {
+          "workers": [
+            {
+              "workerId": "096c4b3e98724a94e1fbd72e8050c72a",
+              "awake": true,
+              "journalLength": 29,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 767.8681259999994
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 811.4947080000002
+                },
+                "live": {
+                  "count": 28,
+                  "milliseconds": 3166.4302940000016
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 115.41816700000163
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "352cbcde3cfb4cc87f7ecd915b0c59b0",
+              "awake": true,
+              "journalLength": 74,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 699.9296670000001
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 608.795292
+                },
+                "live": {
+                  "count": 73,
+                  "milliseconds": 7046.645176999997
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.52766599999995
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "c4dae851e0d95e1d844062fbc239c08b",
+              "awake": true,
+              "journalLength": 32,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 685.338334
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 610.7868339999986
+                },
+                "live": {
+                  "count": 31,
+                  "milliseconds": 2673.9556689999954
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 101.51512499999808
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "c5043cd43a41cc073a5afa758b8a5e1b",
+              "awake": true,
+              "journalLength": 19,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 730.9510420000006
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 588.1139579999999
+                },
+                "live": {
+                  "count": 18,
+                  "milliseconds": 3913.126461999994
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 77.62716699999964
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "ed0cc8816e8fc0af15b3bd78bbc8759b",
+              "awake": true,
+              "journalLength": 28,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 823.2282919999998
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 715.8892080000005
+                },
+                "live": {
+                  "count": 27,
+                  "milliseconds": 3128.2847509999883
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.29108300000007
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            }
+          ],
+          "timings": {
+            "delivery": {
+              "count": 187,
+              "milliseconds": 23690.005983999974
+            },
+            "snapshot": {
+              "count": 0,
+              "milliseconds": 0
+            },
+            "wake": {
+              "count": 5,
+              "milliseconds": 3707.0247510000063
+            }
+          }
+        },
+        "serviceBytes": {
+          "254:0": "30535680",
+          "254:16": "0"
+        },
+        "sectors": "212376",
+        "at": "2026-12-13T10:30:17.718Z",
+        "monotonicNs": "48281580313"
+      }
+    },
+    {
+      "durationMs": 30000,
+      "before": {
+        "identity": {
+          "bootId": "a31e58b2-90ef-483b-9cf6-0c0fbd26e429",
+          "pid": 103,
+          "startTicks": "21",
+          "cgroup": "/thixotrope",
+          "cgroupInode": "22",
+          "listener": "729:3097:2804:65024:62:1797157800923000014",
+          "device": "254:0",
+          "revision": "ironhorse-guest-service-smoke-v1"
+        },
+        "status": {
+          "workers": [
+            {
+              "workerId": "096c4b3e98724a94e1fbd72e8050c72a",
+              "awake": true,
+              "journalLength": 29,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 767.8681259999994
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 811.4947080000002
+                },
+                "live": {
+                  "count": 28,
+                  "milliseconds": 3166.4302940000016
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 115.41816700000163
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "352cbcde3cfb4cc87f7ecd915b0c59b0",
+              "awake": true,
+              "journalLength": 74,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 699.9296670000001
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 608.795292
+                },
+                "live": {
+                  "count": 73,
+                  "milliseconds": 7046.645176999997
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.52766599999995
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "c4dae851e0d95e1d844062fbc239c08b",
+              "awake": true,
+              "journalLength": 32,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 685.338334
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 610.7868339999986
+                },
+                "live": {
+                  "count": 31,
+                  "milliseconds": 2673.9556689999954
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 101.51512499999808
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "c5043cd43a41cc073a5afa758b8a5e1b",
+              "awake": true,
+              "journalLength": 19,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 730.9510420000006
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 588.1139579999999
+                },
+                "live": {
+                  "count": 18,
+                  "milliseconds": 3913.126461999994
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 77.62716699999964
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            },
+            {
+              "workerId": "ed0cc8816e8fc0af15b3bd78bbc8759b",
+              "awake": true,
+              "journalLength": 28,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 823.2282919999998
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 715.8892080000005
+                },
+                "live": {
+                  "count": 27,
+                  "milliseconds": 3128.2847509999883
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.29108300000007
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleepSnapshot": {
+                  "count": 0,
+                  "milliseconds": 0
+                }
+              }
+            }
+          ],
+          "timings": {
+            "delivery": {
+              "count": 187,
+              "milliseconds": 23690.005983999974
+            },
+            "snapshot": {
+              "count": 0,
+              "milliseconds": 0
+            },
+            "wake": {
+              "count": 5,
+              "milliseconds": 3707.0247510000063
+            }
+          }
+        },
+        "serviceBytes": {
+          "254:0": "31023104",
+          "254:16": "0"
+        },
+        "sectors": "217856",
+        "at": "2026-12-13T10:30:18.389Z",
+        "monotonicNs": "48952424230"
+      },
+      "after": {
+        "identity": {
+          "bootId": "a31e58b2-90ef-483b-9cf6-0c0fbd26e429",
+          "pid": 103,
+          "startTicks": "21",
+          "cgroup": "/thixotrope",
+          "cgroupInode": "22",
+          "listener": "729:3097:2804:65024:62:1797157800923000014",
+          "device": "254:0",
+          "revision": "ironhorse-guest-service-smoke-v1"
+        },
+        "status": {
+          "workers": [
+            {
+              "workerId": "096c4b3e98724a94e1fbd72e8050c72a",
+              "awake": false,
+              "journalLength": 29,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 767.8681259999994
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 811.4947080000002
+                },
+                "live": {
+                  "count": 28,
+                  "milliseconds": 3166.4302940000016
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 115.41816700000163
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 1,
+                  "milliseconds": 189.0282920000027
+                },
+                "sleepSnapshot": {
+                  "count": 1,
+                  "milliseconds": 181.57212499999878
+                }
+              }
+            },
+            {
+              "workerId": "352cbcde3cfb4cc87f7ecd915b0c59b0",
+              "awake": false,
+              "journalLength": 74,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 699.9296670000001
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 608.795292
+                },
+                "live": {
+                  "count": 73,
+                  "milliseconds": 7046.645176999997
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.52766599999995
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 1,
+                  "milliseconds": 81.96575000000303
+                },
+                "sleepSnapshot": {
+                  "count": 1,
+                  "milliseconds": 76.94645899999887
+                }
+              }
+            },
+            {
+              "workerId": "c4dae851e0d95e1d844062fbc239c08b",
+              "awake": false,
+              "journalLength": 32,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 685.338334
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 610.7868339999986
+                },
+                "live": {
+                  "count": 31,
+                  "milliseconds": 2673.9556689999954
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 101.51512499999808
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 1,
+                  "milliseconds": 90.5623329999944
+                },
+                "sleepSnapshot": {
+                  "count": 1,
+                  "milliseconds": 85.44224999999278
+                }
+              }
+            },
+            {
+              "workerId": "c5043cd43a41cc073a5afa758b8a5e1b",
+              "awake": false,
+              "journalLength": 19,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 730.9510420000006
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 588.1139579999999
+                },
+                "live": {
+                  "count": 18,
+                  "milliseconds": 3913.126461999994
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 77.62716699999964
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 1,
+                  "milliseconds": 402.60175000000163
+                },
+                "sleepSnapshot": {
+                  "count": 1,
+                  "milliseconds": 379.53362500000367
+                }
+              }
+            },
+            {
+              "workerId": "ed0cc8816e8fc0af15b3bd78bbc8759b",
+              "awake": false,
+              "journalLength": 28,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 823.2282919999998
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 715.8892080000005
+                },
+                "live": {
+                  "count": 27,
+                  "milliseconds": 3128.2847509999883
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.29108300000007
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 1,
+                  "milliseconds": 149.38808399999834
+                },
+                "sleepSnapshot": {
+                  "count": 1,
+                  "milliseconds": 145.6986670000042
+                }
+              }
+            }
+          ],
+          "timings": {
+            "delivery": {
+              "count": 187,
+              "milliseconds": 23690.005983999974
+            },
+            "snapshot": {
+              "count": 5,
+              "milliseconds": 869.1420839999992
+            },
+            "wake": {
+              "count": 5,
+              "milliseconds": 3707.0247510000063
+            }
+          }
+        },
+        "serviceBytes": {
+          "254:0": "303116288",
+          "254:16": "0"
+        },
+        "sectors": "751992",
+        "at": "2026-12-13T10:30:48.415Z",
+        "monotonicNs": "78978497620"
+      }
+    },
+    {
+      "durationMs": 30000,
+      "before": {
+        "identity": {
+          "bootId": "a31e58b2-90ef-483b-9cf6-0c0fbd26e429",
+          "pid": 103,
+          "startTicks": "21",
+          "cgroup": "/thixotrope",
+          "cgroupInode": "22",
+          "listener": "729:3097:2804:65024:62:1797157800923000014",
+          "device": "254:0",
+          "revision": "ironhorse-guest-service-smoke-v1"
+        },
+        "status": {
+          "workers": [
+            {
+              "workerId": "096c4b3e98724a94e1fbd72e8050c72a",
+              "awake": false,
+              "journalLength": 29,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 767.8681259999994
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 811.4947080000002
+                },
+                "live": {
+                  "count": 28,
+                  "milliseconds": 3166.4302940000016
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 115.41816700000163
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 1,
+                  "milliseconds": 189.0282920000027
+                },
+                "sleepSnapshot": {
+                  "count": 1,
+                  "milliseconds": 181.57212499999878
+                }
+              }
+            },
+            {
+              "workerId": "352cbcde3cfb4cc87f7ecd915b0c59b0",
+              "awake": false,
+              "journalLength": 74,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 699.9296670000001
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 608.795292
+                },
+                "live": {
+                  "count": 73,
+                  "milliseconds": 7046.645176999997
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.52766599999995
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 1,
+                  "milliseconds": 81.96575000000303
+                },
+                "sleepSnapshot": {
+                  "count": 1,
+                  "milliseconds": 76.94645899999887
+                }
+              }
+            },
+            {
+              "workerId": "c4dae851e0d95e1d844062fbc239c08b",
+              "awake": false,
+              "journalLength": 32,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 685.338334
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 610.7868339999986
+                },
+                "live": {
+                  "count": 31,
+                  "milliseconds": 2673.9556689999954
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 101.51512499999808
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 1,
+                  "milliseconds": 90.5623329999944
+                },
+                "sleepSnapshot": {
+                  "count": 1,
+                  "milliseconds": 85.44224999999278
+                }
+              }
+            },
+            {
+              "workerId": "c5043cd43a41cc073a5afa758b8a5e1b",
+              "awake": false,
+              "journalLength": 19,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 730.9510420000006
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 588.1139579999999
+                },
+                "live": {
+                  "count": 18,
+                  "milliseconds": 3913.126461999994
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 77.62716699999964
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 1,
+                  "milliseconds": 402.60175000000163
+                },
+                "sleepSnapshot": {
+                  "count": 1,
+                  "milliseconds": 379.53362500000367
+                }
+              }
+            },
+            {
+              "workerId": "ed0cc8816e8fc0af15b3bd78bbc8759b",
+              "awake": false,
+              "journalLength": 28,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 823.2282919999998
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 715.8892080000005
+                },
+                "live": {
+                  "count": 27,
+                  "milliseconds": 3128.2847509999883
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.29108300000007
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 1,
+                  "milliseconds": 149.38808399999834
+                },
+                "sleepSnapshot": {
+                  "count": 1,
+                  "milliseconds": 145.6986670000042
+                }
+              }
+            }
+          ],
+          "timings": {
+            "delivery": {
+              "count": 187,
+              "milliseconds": 23690.005983999974
+            },
+            "snapshot": {
+              "count": 5,
+              "milliseconds": 869.1420839999992
+            },
+            "wake": {
+              "count": 5,
+              "milliseconds": 3707.0247510000063
+            }
+          }
+        },
+        "serviceBytes": {
+          "254:0": "303669248",
+          "254:16": "0"
+        },
+        "sectors": "757432",
+        "at": "2026-12-13T10:30:49.119Z",
+        "monotonicNs": "79682622787"
+      },
+      "after": {
+        "identity": {
+          "bootId": "a31e58b2-90ef-483b-9cf6-0c0fbd26e429",
+          "pid": 103,
+          "startTicks": "21",
+          "cgroup": "/thixotrope",
+          "cgroupInode": "22",
+          "listener": "729:3097:2804:65024:62:1797157800923000014",
+          "device": "254:0",
+          "revision": "ironhorse-guest-service-smoke-v1"
+        },
+        "status": {
+          "workers": [
+            {
+              "workerId": "096c4b3e98724a94e1fbd72e8050c72a",
+              "awake": false,
+              "journalLength": 29,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 767.8681259999994
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 811.4947080000002
+                },
+                "live": {
+                  "count": 28,
+                  "milliseconds": 3166.4302940000016
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 115.41816700000163
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 1,
+                  "milliseconds": 189.0282920000027
+                },
+                "sleepSnapshot": {
+                  "count": 1,
+                  "milliseconds": 181.57212499999878
+                }
+              }
+            },
+            {
+              "workerId": "352cbcde3cfb4cc87f7ecd915b0c59b0",
+              "awake": false,
+              "journalLength": 74,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 699.9296670000001
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 608.795292
+                },
+                "live": {
+                  "count": 73,
+                  "milliseconds": 7046.645176999997
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.52766599999995
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 1,
+                  "milliseconds": 81.96575000000303
+                },
+                "sleepSnapshot": {
+                  "count": 1,
+                  "milliseconds": 76.94645899999887
+                }
+              }
+            },
+            {
+              "workerId": "c4dae851e0d95e1d844062fbc239c08b",
+              "awake": false,
+              "journalLength": 32,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 685.338334
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 610.7868339999986
+                },
+                "live": {
+                  "count": 31,
+                  "milliseconds": 2673.9556689999954
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 101.51512499999808
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 1,
+                  "milliseconds": 90.5623329999944
+                },
+                "sleepSnapshot": {
+                  "count": 1,
+                  "milliseconds": 85.44224999999278
+                }
+              }
+            },
+            {
+              "workerId": "c5043cd43a41cc073a5afa758b8a5e1b",
+              "awake": false,
+              "journalLength": 19,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 730.9510420000006
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 588.1139579999999
+                },
+                "live": {
+                  "count": 18,
+                  "milliseconds": 3913.126461999994
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 77.62716699999964
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 1,
+                  "milliseconds": 402.60175000000163
+                },
+                "sleepSnapshot": {
+                  "count": 1,
+                  "milliseconds": 379.53362500000367
+                }
+              }
+            },
+            {
+              "workerId": "ed0cc8816e8fc0af15b3bd78bbc8759b",
+              "awake": false,
+              "journalLength": 28,
+              "pending": false,
+              "timings": {
+                "checkpoint": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "coldStart": {
+                  "count": 1,
+                  "milliseconds": 823.2282919999998
+                },
+                "init": {
+                  "count": 1,
+                  "milliseconds": 715.8892080000005
+                },
+                "live": {
+                  "count": 27,
+                  "milliseconds": 3128.2847509999883
+                },
+                "replay": {
+                  "count": 1,
+                  "milliseconds": 114.29108300000007
+                },
+                "restore": {
+                  "count": 0,
+                  "milliseconds": 0
+                },
+                "sleep": {
+                  "count": 1,
+                  "milliseconds": 149.38808399999834
+                },
+                "sleepSnapshot": {
+                  "count": 1,
+                  "milliseconds": 145.6986670000042
+                }
+              }
+            }
+          ],
+          "timings": {
+            "delivery": {
+              "count": 187,
+              "milliseconds": 23690.005983999974
+            },
+            "snapshot": {
+              "count": 5,
+              "milliseconds": 869.1420839999992
+            },
+            "wake": {
+              "count": 5,
+              "milliseconds": 3707.0247510000063
+            }
+          }
+        },
+        "serviceBytes": {
+          "254:0": "303742976",
+          "254:16": "0"
+        },
+        "sectors": "757576",
+        "at": "2026-12-13T10:31:19.132Z",
+        "monotonicNs": "109695491093"
+      }
+    }
+  ],
+  "files": {
+    "device": "254:0",
+    "pageSize": 4096,
+    "before": {
+      "privateHeaps": [
+        {
+          "main": {
+            "inode": "59",
+            "bytes": "4096"
+          },
+          "wal": {
+            "inode": "60",
+            "bytes": "152472"
+          }
+        },
+        {
+          "main": {
+            "inode": "52",
+            "bytes": "4096"
+          },
+          "wal": {
+            "inode": "53",
+            "bytes": "152472"
+          }
+        },
+        {
+          "main": {
+            "inode": "67",
+            "bytes": "4096"
+          },
+          "wal": {
+            "inode": "68",
+            "bytes": "152472"
+          }
+        },
+        {
+          "main": {
+            "inode": "37",
+            "bytes": "4096"
+          },
+          "wal": {
+            "inode": "38",
+            "bytes": "152472"
+          }
+        },
+        {
+          "main": {
+            "inode": "43",
+            "bytes": "4096"
+          },
+          "wal": {
+            "inode": "44",
+            "bytes": "152472"
+          }
+        }
+      ],
+      "published": []
+    },
+    "after": {
+      "privateHeaps": [],
+      "published": [
+        {
+          "inode": "67",
+          "bytes": "12603392"
+        },
+        {
+          "inode": "43",
+          "bytes": "80678912"
+        },
+        {
+          "inode": "52",
+          "bytes": "12615680"
+        },
+        {
+          "inode": "59",
+          "bytes": "17108992"
+        },
+        {
+          "inode": "37",
+          "bytes": "12623872"
+        }
+      ]
+    },
+    "clock": "local global counter uptime perf [mono] mono_raw boot tai",
+    "entries": 476,
+    "written": 476,
+    "trace": [
+      "43.880961: tracing_mark_write: inventory-start",
+      "43.882105: tracing_mark_write: sample-start",
+      "44.095356: ext4_allocate_inode: dev 254,0 ino 69 dir 13 mode 0100666",
+      "44.095517: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 4 pages_skipped 0 sync_mode 1 writeback_index 4",
+      "44.098986: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "44.106826: ext4_allocate_inode: dev 254,0 ino 70 dir 27 mode 0100666",
+      "44.106929: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "44.124060: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "44.129792: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "44.129875: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 4 pages_skipped 0 sync_mode 1 writeback_index 4",
+      "44.132983: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "44.135917: ext4_allocate_inode: dev 254,0 ino 69 dir 27 mode 0100666",
+      "44.135987: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "44.142710: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "44.150130: ext4_allocate_inode: dev 254,0 ino 70 dir 27 mode 0100666",
+      "44.150239: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "44.157177: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "44.163594: ext4_allocate_inode: dev 254,0 ino 69 dir 13 mode 0100666",
+      "44.163741: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 4 pages_skipped 0 sync_mode 1 writeback_index 4",
+      "44.165096: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "44.216845: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "44.217036: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 4 pages_skipped 0 sync_mode 1 writeback_index 4",
+      "44.224723: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "44.226583: ext4_allocate_inode: dev 254,0 ino 69 dir 27 mode 0100666",
+      "44.226693: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "44.232628: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "44.239679: ext4_allocate_inode: dev 254,0 ino 70 dir 13 mode 0100666",
+      "44.239843: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 4 pages_skipped 0 sync_mode 1 writeback_index 4",
+      "44.244657: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "44.247608: ext4_allocate_inode: dev 254,0 ino 63 dir 27 mode 0100666",
+      "44.247732: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "44.248698: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "44.265560: ext4_allocate_inode: dev 254,0 ino 69 dir 13 mode 0100666",
+      "44.265687: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "44.268659: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "44.280558: ext4_allocate_inode: dev 254,0 ino 70 dir 13 mode 0100666",
+      "44.280659: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 4 pages_skipped 0 sync_mode 1 writeback_index 4",
+      "44.283777: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "44.285212: ext4_allocate_inode: dev 254,0 ino 69 dir 27 mode 0100666",
+      "44.285268: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "44.286454: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "44.287456: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "44.287511: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 4 pages_skipped 0 sync_mode 1 writeback_index 4",
+      "44.294289: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "44.295570: ext4_allocate_inode: dev 254,0 ino 70 dir 27 mode 0100666",
+      "44.295636: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "44.302049: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "44.308479: ext4_allocate_inode: dev 254,0 ino 69 dir 13 mode 0100666",
+      "44.308602: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 4 pages_skipped 0 sync_mode 1 writeback_index 4",
+      "44.309546: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.573926: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "45.574031: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 4 pages_skipped 0 sync_mode 1 writeback_index 4",
+      "45.582873: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.592351: ext4_allocate_inode: dev 254,0 ino 69 dir 27 mode 0100666",
+      "45.592455: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "45.599618: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.607231: ext4_allocate_inode: dev 254,0 ino 70 dir 13 mode 0100666",
+      "45.607301: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 4 pages_skipped 0 sync_mode 1 writeback_index 4",
+      "45.613170: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.614731: ext4_allocate_inode: dev 254,0 ino 63 dir 27 mode 0100666",
+      "45.614832: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "45.615907: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.617578: ext4_allocate_inode: dev 254,0 ino 69 dir 27 mode 0100666",
+      "45.617626: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "45.623654: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.631102: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "45.631225: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 4 pages_skipped 0 sync_mode 1 writeback_index 4",
+      "45.638070: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.669727: ext4_allocate_inode: dev 254,0 ino 70 dir 13 mode 0100666",
+      "45.669828: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "45.671707: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.674497: ext4_allocate_inode: dev 254,0 ino 63 dir 27 mode 0100666",
+      "45.674780: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "45.675941: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.681844: ext4_allocate_inode: dev 254,0 ino 69 dir 13 mode 0100666",
+      "45.681935: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 4 pages_skipped 0 sync_mode 1 writeback_index 4",
+      "45.686247: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.694056: ext4_allocate_inode: dev 254,0 ino 70 dir 27 mode 0100666",
+      "45.694135: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "45.698640: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.705606: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "45.705733: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "45.717290: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.738297: ext4_allocate_inode: dev 254,0 ino 69 dir 13 mode 0100666",
+      "45.738398: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "45.743032: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.744587: ext4_allocate_inode: dev 254,0 ino 63 dir 27 mode 0100666",
+      "45.744663: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "45.754271: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.755625: ext4_allocate_inode: dev 254,0 ino 70 dir 13 mode 0100666",
+      "45.755858: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "45.762788: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.770943: ext4_allocate_inode: dev 254,0 ino 69 dir 27 mode 0100666",
+      "45.771050: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "45.774630: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "45.781988: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "45.782122: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "45.786967: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.018851: ext4_allocate_inode: dev 254,0 ino 70 dir 13 mode 0100666",
+      "46.018978: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "46.021571: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.024180: ext4_allocate_inode: dev 254,0 ino 63 dir 27 mode 0100666",
+      "46.024251: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "46.025100: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.027628: ext4_allocate_inode: dev 254,0 ino 69 dir 13 mode 0100666",
+      "46.027733: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "46.037746: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.043604: ext4_allocate_inode: dev 254,0 ino 70 dir 27 mode 0100666",
+      "46.043737: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "46.049842: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.054964: ext4_allocate_inode: dev 254,0 ino 63 dir 27 mode 0100666",
+      "46.055034: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "46.059178: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.061149: ext4_allocate_inode: dev 254,0 ino 70 dir 13 mode 0100666",
+      "46.061476: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "46.062736: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.085797: ext4_allocate_inode: dev 254,0 ino 69 dir 13 mode 0100666",
+      "46.085891: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "46.094519: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.096013: ext4_allocate_inode: dev 254,0 ino 70 dir 27 mode 0100666",
+      "46.096083: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "46.103407: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.110221: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "46.110301: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "46.114814: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.120455: ext4_allocate_inode: dev 254,0 ino 69 dir 27 mode 0100666",
+      "46.120519: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "46.126744: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.141181: ext4_allocate_inode: dev 254,0 ino 70 dir 13 mode 0100666",
+      "46.141348: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "46.148980: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.167886: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "46.168299: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "46.173354: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.180261: ext4_allocate_inode: dev 254,0 ino 70 dir 27 mode 0100666",
+      "46.180350: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "46.185281: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.186409: ext4_allocate_inode: dev 254,0 ino 69 dir 13 mode 0100666",
+      "46.186478: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "46.197437: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.199485: ext4_allocate_inode: dev 254,0 ino 63 dir 27 mode 0100666",
+      "46.199572: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "46.200473: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.201649: ext4_allocate_inode: dev 254,0 ino 70 dir 13 mode 0100666",
+      "46.201713: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "46.208410: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "46.567824: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "48.450160: ext4_allocate_inode: dev 254,0 ino 69 dir 13 mode 0100666",
+      "48.450300: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "48.453782: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.455365: ext4_allocate_inode: dev 254,0 ino 70 dir 27 mode 0100666",
+      "48.455447: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "48.460134: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.462639: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "48.462727: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "48.465439: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.468924: ext4_allocate_inode: dev 254,0 ino 69 dir 27 mode 0100666",
+      "48.469041: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "48.471102: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.473714: ext4_allocate_inode: dev 254,0 ino 70 dir 27 mode 0100666",
+      "48.473811: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "48.476093: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.477787: ext4_allocate_inode: dev 254,0 ino 69 dir 13 mode 0100666",
+      "48.477908: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "48.479199: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.517960: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "48.518085: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "48.521584: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.523361: ext4_allocate_inode: dev 254,0 ino 69 dir 27 mode 0100666",
+      "48.523453: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "48.524525: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.525734: ext4_allocate_inode: dev 254,0 ino 70 dir 13 mode 0100666",
+      "48.525817: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 5 pages_skipped 0 sync_mode 1 writeback_index 5",
+      "48.526738: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.528215: ext4_allocate_inode: dev 254,0 ino 63 dir 27 mode 0100666",
+      "48.528290: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "48.528989: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.534805: ext4_allocate_inode: dev 254,0 ino 69 dir 13 mode 0100666",
+      "48.534958: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "48.536090: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.553985: ext4_allocate_inode: dev 254,0 ino 70 dir 13 mode 0100666",
+      "48.554145: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "48.555656: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.557129: ext4_allocate_inode: dev 254,0 ino 69 dir 27 mode 0100666",
+      "48.557275: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "48.558324: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.559233: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "48.559377: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "48.560512: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.561702: ext4_allocate_inode: dev 254,0 ino 70 dir 27 mode 0100666",
+      "48.561774: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "48.562644: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.564049: ext4_allocate_inode: dev 254,0 ino 69 dir 13 mode 0100666",
+      "48.564120: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "48.566178: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.828439: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "48.828589: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "48.830177: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.832022: ext4_allocate_inode: dev 254,0 ino 69 dir 27 mode 0100666",
+      "48.832098: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "48.835441: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.836580: ext4_allocate_inode: dev 254,0 ino 70 dir 13 mode 0100666",
+      "48.836687: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "48.837753: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.840382: ext4_allocate_inode: dev 254,0 ino 63 dir 27 mode 0100666",
+      "48.840607: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "48.841221: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.841870: ext4_allocate_inode: dev 254,0 ino 69 dir 27 mode 0100666",
+      "48.841906: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "48.842289: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.842964: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "48.843019: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "48.843494: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.889458: ext4_allocate_inode: dev 254,0 ino 70 dir 13 mode 0100666",
+      "48.889627: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "48.890967: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.892368: ext4_allocate_inode: dev 254,0 ino 63 dir 27 mode 0100666",
+      "48.892452: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "48.893127: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.893994: ext4_allocate_inode: dev 254,0 ino 69 dir 13 mode 0100666",
+      "48.894100: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "48.894893: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.896281: ext4_allocate_inode: dev 254,0 ino 70 dir 27 mode 0100666",
+      "48.896344: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "48.896950: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.902975: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "48.903125: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "48.908349: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.924762: ext4_allocate_inode: dev 254,0 ino 69 dir 13 mode 0100666",
+      "48.924909: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "48.927234: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.930459: ext4_allocate_inode: dev 254,0 ino 63 dir 27 mode 0100666",
+      "48.930562: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "48.934012: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.935531: ext4_allocate_inode: dev 254,0 ino 70 dir 13 mode 0100666",
+      "48.935609: ext4_writepages_result: dev 254,0 ino 70 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "48.937815: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.938820: ext4_allocate_inode: dev 254,0 ino 69 dir 27 mode 0100666",
+      "48.938864: ext4_writepages_result: dev 254,0 ino 69 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "48.940212: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "48.941364: ext4_allocate_inode: dev 254,0 ino 63 dir 13 mode 0100666",
+      "48.941427: ext4_writepages_result: dev 254,0 ino 63 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "48.942919: ext4_free_inode: dev 254,0 ino 70 mode 0100644 uid 0 gid 0 blocks 0",
+      "51.688637: ext4_writepages_result: dev 254,0 ino 49 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 4",
+      "51.688641: ext4_writepages_result: dev 254,0 ino 56 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "51.688642: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 7",
+      "51.688642: ext4_writepages_result: dev 254,0 ino 59 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "51.688643: ext4_writepages_result: dev 254,0 ino 60 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 38",
+      "54.876037: ext4_writepages_result: dev 254,0 ino 44 ret 0 pages_written 19808 pages_skipped 0 sync_mode 1 writeback_index 19845",
+      "54.983617: ext4_writepages_result: dev 254,0 ino 43 ret 0 pages_written 19697 pages_skipped 0 sync_mode 1 writeback_index 19697",
+      "55.010341: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 3094 pages_skipped 0 sync_mode 1 writeback_index 3131",
+      "55.074293: ext4_writepages_result: dev 254,0 ino 60 ret 0 pages_written 4197 pages_skipped 0 sync_mode 1 writeback_index 4234",
+      "55.093360: ext4_writepages_result: dev 254,0 ino 52 ret 0 pages_written 3080 pages_skipped 0 sync_mode 1 writeback_index 3080",
+      "55.099890: ext4_unlink_enter: dev 254,0 ino 44 size 81283512 parent 42",
+      "55.099904: ext4_unlink_exit: dev 254,0 ino 44 ret 0",
+      "55.103734: ext4_free_inode: dev 254,0 ino 44 mode 0100644 uid 0 gid 0 blocks 0",
+      "55.116845: ext4_unlink_enter: dev 254,0 ino 53 size 12821472 parent 51",
+      "55.116860: ext4_unlink_exit: dev 254,0 ino 53 ret 0",
+      "55.117812: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "55.120500: ext4_allocate_inode: dev 254,0 ino 44 dir 39 mode 0100666",
+      "55.120594: ext4_writepages_result: dev 254,0 ino 44 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "55.121747: ext4_writepages_result: dev 254,0 ino 59 ret 0 pages_written 4177 pages_skipped 0 sync_mode 1 writeback_index 4177",
+      "55.138661: ext4_free_inode: dev 254,0 ino 40 mode 0100644 uid 0 gid 0 blocks 0",
+      "55.139898: ext4_allocate_inode: dev 254,0 ino 40 dir 39 mode 0100666",
+      "55.139944: ext4_writepages_result: dev 254,0 ino 40 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "55.140363: ext4_free_inode: dev 254,0 ino 34 mode 0100644 uid 0 gid 0 blocks 0",
+      "55.141885: ext4_free_inode: dev 254,0 ino 42 mode 040700 uid 0 gid 0 blocks 0",
+      "55.142901: ext4_unlink_enter: dev 254,0 ino 60 size 17341112 parent 58",
+      "55.142906: ext4_unlink_exit: dev 254,0 ino 60 ret 0",
+      "55.143260: ext4_allocate_inode: dev 254,0 ino 34 dir 48 mode 0100666",
+      "55.143340: ext4_writepages_result: dev 254,0 ino 34 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "55.143706: ext4_free_inode: dev 254,0 ino 60 mode 0100644 uid 0 gid 0 blocks 0",
+      "55.144175: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "55.144971: ext4_allocate_inode: dev 254,0 ino 42 dir 48 mode 0100666",
+      "55.145053: ext4_writepages_result: dev 254,0 ino 42 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "55.145625: ext4_free_inode: dev 254,0 ino 47 mode 0100644 uid 0 gid 0 blocks 0",
+      "55.147152: ext4_free_inode: dev 254,0 ino 51 mode 040700 uid 0 gid 0 blocks 0",
+      "55.147854: ext4_allocate_inode: dev 254,0 ino 47 dir 31 mode 0100666",
+      "55.147913: ext4_writepages_result: dev 254,0 ino 47 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "55.148754: ext4_free_inode: dev 254,0 ino 56 mode 0100644 uid 0 gid 0 blocks 0",
+      "55.149348: ext4_allocate_inode: dev 254,0 ino 51 dir 31 mode 0100666",
+      "55.149400: ext4_writepages_result: dev 254,0 ino 51 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "55.149967: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "55.150657: ext4_free_inode: dev 254,0 ino 58 mode 040700 uid 0 gid 0 blocks 0",
+      "56.808224: ext4_writepages_result: dev 254,0 ino 61 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "56.808227: ext4_writepages_result: dev 254,0 ino 45 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 298",
+      "56.808228: ext4_writepages_result: dev 254,0 ino 57 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 7",
+      "56.808229: ext4_writepages_result: dev 254,0 ino 67 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "56.808229: ext4_writepages_result: dev 254,0 ino 68 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 38",
+      "61.927233: ext4_writepages_result: dev 254,0 ino 65 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "61.927236: ext4_writepages_result: dev 254,0 ino 64 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "66.311451: ext4_writepages_result: dev 254,0 ino 38 ret 0 pages_written 3096 pages_skipped 0 sync_mode 1 writeback_index 3133",
+      "66.330361: ext4_writepages_result: dev 254,0 ino 37 ret 0 pages_written 3082 pages_skipped 0 sync_mode 1 writeback_index 3082",
+      "66.340235: ext4_unlink_enter: dev 254,0 ino 38 size 12829712 parent 36",
+      "66.340254: ext4_unlink_exit: dev 254,0 ino 38 ret 0",
+      "66.341674: ext4_free_inode: dev 254,0 ino 38 mode 0100644 uid 0 gid 0 blocks 0",
+      "66.345171: ext4_allocate_inode: dev 254,0 ino 38 dir 32 mode 0100666",
+      "66.345254: ext4_writepages_result: dev 254,0 ino 38 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "66.346127: ext4_free_inode: dev 254,0 ino 33 mode 0100644 uid 0 gid 0 blocks 0",
+      "66.346896: ext4_allocate_inode: dev 254,0 ino 33 dir 32 mode 0100666",
+      "66.346970: ext4_writepages_result: dev 254,0 ino 33 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "66.348076: ext4_free_inode: dev 254,0 ino 29 mode 0100644 uid 0 gid 0 blocks 0",
+      "66.348998: ext4_free_inode: dev 254,0 ino 36 mode 040700 uid 0 gid 0 blocks 0",
+      "69.352694: ext4_writepages_result: dev 254,0 ino 68 ret 0 pages_written 3091 pages_skipped 0 sync_mode 1 writeback_index 3128",
+      "69.371709: ext4_writepages_result: dev 254,0 ino 67 ret 0 pages_written 3077 pages_skipped 0 sync_mode 1 writeback_index 3077",
+      "69.382226: ext4_unlink_enter: dev 254,0 ino 68 size 12809112 parent 66",
+      "69.382248: ext4_unlink_exit: dev 254,0 ino 68 ret 0",
+      "69.383835: ext4_free_inode: dev 254,0 ino 68 mode 0100644 uid 0 gid 0 blocks 0",
+      "69.387768: ext4_allocate_inode: dev 254,0 ino 29 dir 50 mode 0100666",
+      "69.387864: ext4_writepages_result: dev 254,0 ino 29 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "69.388723: ext4_free_inode: dev 254,0 ino 65 mode 0100644 uid 0 gid 0 blocks 0",
+      "69.389587: ext4_allocate_inode: dev 254,0 ino 36 dir 50 mode 0100666",
+      "69.389673: ext4_writepages_result: dev 254,0 ino 36 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "69.390479: ext4_free_inode: dev 254,0 ino 57 mode 0100644 uid 0 gid 0 blocks 0",
+      "69.391530: ext4_free_inode: dev 254,0 ino 66 mode 040700 uid 0 gid 0 blocks 0",
+      "79.183721: ext4_allocate_inode: dev 254,0 ino 53 dir 13 mode 0100666",
+      "79.183887: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "79.185119: ext4_free_inode: dev 254,0 ino 63 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.187482: ext4_allocate_inode: dev 254,0 ino 54 dir 27 mode 0100666",
+      "79.187600: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "79.192511: ext4_free_inode: dev 254,0 ino 69 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.193774: ext4_allocate_inode: dev 254,0 ino 55 dir 13 mode 0100666",
+      "79.195651: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "79.197882: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.199093: ext4_allocate_inode: dev 254,0 ino 53 dir 27 mode 0100666",
+      "79.199163: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "79.199733: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.200755: ext4_allocate_inode: dev 254,0 ino 54 dir 27 mode 0100666",
+      "79.200831: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "79.201948: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.203382: ext4_allocate_inode: dev 254,0 ino 53 dir 13 mode 0100666",
+      "79.203494: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "79.204480: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.249064: ext4_allocate_inode: dev 254,0 ino 55 dir 13 mode 0100666",
+      "79.249233: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "79.250573: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.252324: ext4_allocate_inode: dev 254,0 ino 53 dir 27 mode 0100666",
+      "79.252422: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "79.253259: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.254355: ext4_allocate_inode: dev 254,0 ino 54 dir 13 mode 0100666",
+      "79.254457: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "79.255428: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.257305: ext4_allocate_inode: dev 254,0 ino 55 dir 27 mode 0100666",
+      "79.257385: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "79.258411: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.265594: ext4_allocate_inode: dev 254,0 ino 53 dir 13 mode 0100666",
+      "79.265761: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 8 pages_skipped 0 sync_mode 1 writeback_index 8",
+      "79.266944: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.282872: ext4_allocate_inode: dev 254,0 ino 54 dir 13 mode 0100666",
+      "79.283025: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "79.284373: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.286304: ext4_allocate_inode: dev 254,0 ino 53 dir 27 mode 0100666",
+      "79.286370: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "79.287775: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.289583: ext4_allocate_inode: dev 254,0 ino 55 dir 13 mode 0100666",
+      "79.289725: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "79.291368: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.293298: ext4_allocate_inode: dev 254,0 ino 54 dir 27 mode 0100666",
+      "79.293408: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "79.294587: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.296594: ext4_allocate_inode: dev 254,0 ino 53 dir 13 mode 0100666",
+      "79.296710: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 6 pages_skipped 0 sync_mode 1 writeback_index 6",
+      "79.297892: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.547051: ext4_allocate_inode: dev 254,0 ino 55 dir 13 mode 0100666",
+      "79.547202: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "79.579644: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.593070: ext4_allocate_inode: dev 254,0 ino 53 dir 27 mode 0100666",
+      "79.593215: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "79.594600: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.601829: ext4_allocate_inode: dev 254,0 ino 54 dir 13 mode 0100666",
+      "79.601953: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "79.603768: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.605308: ext4_allocate_inode: dev 254,0 ino 55 dir 27 mode 0100666",
+      "79.605404: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "79.606579: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.609254: ext4_allocate_inode: dev 254,0 ino 53 dir 27 mode 0100666",
+      "79.609363: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "79.610453: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.612026: ext4_allocate_inode: dev 254,0 ino 55 dir 13 mode 0100666",
+      "79.612109: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "79.613192: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.629075: ext4_allocate_inode: dev 254,0 ino 54 dir 13 mode 0100666",
+      "79.629237: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "79.630580: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.632034: ext4_allocate_inode: dev 254,0 ino 55 dir 27 mode 0100666",
+      "79.632109: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "79.633131: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.634300: ext4_allocate_inode: dev 254,0 ino 53 dir 13 mode 0100666",
+      "79.634408: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "79.635243: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.636949: ext4_allocate_inode: dev 254,0 ino 54 dir 27 mode 0100666",
+      "79.637087: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "79.638062: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.643098: ext4_allocate_inode: dev 254,0 ino 55 dir 13 mode 0100666",
+      "79.643228: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 9 pages_skipped 0 sync_mode 1 writeback_index 9",
+      "79.645031: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.659995: ext4_allocate_inode: dev 254,0 ino 53 dir 13 mode 0100666",
+      "79.660196: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "79.662339: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.663578: ext4_allocate_inode: dev 254,0 ino 55 dir 27 mode 0100666",
+      "79.663632: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "79.664847: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.666231: ext4_allocate_inode: dev 254,0 ino 54 dir 13 mode 0100666",
+      "79.666425: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "79.667813: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.669574: ext4_allocate_inode: dev 254,0 ino 53 dir 27 mode 0100666",
+      "79.669665: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "79.670744: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "79.672384: ext4_allocate_inode: dev 254,0 ino 55 dir 13 mode 0100666",
+      "79.672554: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "79.673690: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "87.524362: ext4_writepages_result: dev 254,0 ino 43 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 19697",
+      "87.524365: ext4_writepages_result: dev 254,0 ino 52 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 3080",
+      "87.524366: ext4_writepages_result: dev 254,0 ino 59 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 4177",
+      "87.524366: ext4_writepages_result: dev 254,0 ino 44 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "87.524366: ext4_writepages_result: dev 254,0 ino 40 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "87.524367: ext4_writepages_result: dev 254,0 ino 34 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "87.524367: ext4_writepages_result: dev 254,0 ino 42 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "87.524368: ext4_writepages_result: dev 254,0 ino 47 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "87.524368: ext4_writepages_result: dev 254,0 ino 51 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "97.766874: ext4_writepages_result: dev 254,0 ino 37 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 3082",
+      "97.766876: ext4_writepages_result: dev 254,0 ino 38 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "97.766877: ext4_writepages_result: dev 254,0 ino 33 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "102.889148: ext4_writepages_result: dev 254,0 ino 67 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 3077",
+      "102.889152: ext4_writepages_result: dev 254,0 ino 29 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "102.889153: ext4_writepages_result: dev 254,0 ino 36 ret 0 pages_written 0 pages_skipped 0 sync_mode 0 writeback_index 1",
+      "109.888294: ext4_allocate_inode: dev 254,0 ino 54 dir 13 mode 0100666",
+      "109.888459: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "109.893300: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "109.897257: ext4_allocate_inode: dev 254,0 ino 55 dir 27 mode 0100666",
+      "109.897366: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "109.899022: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "109.900114: ext4_allocate_inode: dev 254,0 ino 53 dir 13 mode 0100666",
+      "109.900234: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "109.901450: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "109.904076: ext4_allocate_inode: dev 254,0 ino 54 dir 27 mode 0100666",
+      "109.904169: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "109.905527: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "109.906797: ext4_allocate_inode: dev 254,0 ino 55 dir 27 mode 0100666",
+      "109.906877: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "109.907859: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "109.909257: ext4_allocate_inode: dev 254,0 ino 54 dir 13 mode 0100666",
+      "109.909393: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "109.910346: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "109.956050: ext4_allocate_inode: dev 254,0 ino 53 dir 13 mode 0100666",
+      "109.956182: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "109.957395: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "109.960731: ext4_allocate_inode: dev 254,0 ino 54 dir 27 mode 0100666",
+      "109.960853: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "109.961922: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "109.963447: ext4_allocate_inode: dev 254,0 ino 55 dir 13 mode 0100666",
+      "109.963615: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "109.964962: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "109.967048: ext4_allocate_inode: dev 254,0 ino 53 dir 27 mode 0100666",
+      "109.967130: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "109.968080: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "109.975810: ext4_allocate_inode: dev 254,0 ino 54 dir 13 mode 0100666",
+      "109.975996: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 9 pages_skipped 0 sync_mode 1 writeback_index 9",
+      "109.977300: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "109.993195: ext4_allocate_inode: dev 254,0 ino 55 dir 13 mode 0100666",
+      "109.993337: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "109.995693: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "109.997324: ext4_allocate_inode: dev 254,0 ino 54 dir 27 mode 0100666",
+      "109.997410: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "109.999090: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "110.000209: ext4_allocate_inode: dev 254,0 ino 53 dir 13 mode 0100666",
+      "110.000330: ext4_writepages_result: dev 254,0 ino 53 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "110.001497: ext4_free_inode: dev 254,0 ino 55 mode 0100644 uid 0 gid 0 blocks 0",
+      "110.002850: ext4_allocate_inode: dev 254,0 ino 55 dir 27 mode 0100666",
+      "110.002914: ext4_writepages_result: dev 254,0 ino 55 ret 0 pages_written 1 pages_skipped 0 sync_mode 1 writeback_index 1",
+      "110.003955: ext4_free_inode: dev 254,0 ino 54 mode 0100644 uid 0 gid 0 blocks 0",
+      "110.005768: ext4_allocate_inode: dev 254,0 ino 54 dir 13 mode 0100666",
+      "110.005976: ext4_writepages_result: dev 254,0 ino 54 ret 0 pages_written 7 pages_skipped 0 sync_mode 1 writeback_index 7",
+      "110.007702: ext4_free_inode: dev 254,0 ino 53 mode 0100644 uid 0 gid 0 blocks 0",
+      "110.091984: tracing_mark_write: sample-end",
+      "110.092292: tracing_mark_write: inventory-end"
+    ],
+    "frozen": true,
+    "databases": [
+      {
+        "workerId": "096c4b3e98724a94e1fbd72e8050c72a",
+        "role": "native:clock",
+        "inode": "52",
+        "bytes": "12615680",
+        "pageSize": 4096,
+        "freePages": 0,
+        "objects": [
+          {
+            "name": "chunk_exts",
+            "bytes": 6746112
+          },
+          {
+            "name": "edge_pairs",
+            "bytes": 81920
+          },
+          {
+            "name": "edge_pairs_by_page",
+            "bytes": 81920
+          },
+          {
+            "name": "free_segs",
+            "bytes": 585728
+          },
+          {
+            "name": "meta",
+            "bytes": 4096
+          },
+          {
+            "name": "page_edges",
+            "bytes": 40960
+          },
+          {
+            "name": "side_tables",
+            "bytes": 4096
+          },
+          {
+            "name": "slot_pages",
+            "bytes": 3710976
+          },
+          {
+            "name": "small_sections",
+            "bytes": 1339392
+          },
+          {
+            "name": "small_state",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_autoindex_meta_1",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_autoindex_side_tables_1",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_autoindex_small_state_1",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_schema",
+            "bytes": 4096
+          }
+        ],
+        "sections": [
+          {
+            "id": 0,
+            "bytes": 4
+          },
+          {
+            "id": 1,
+            "bytes": 4
+          },
+          {
+            "id": 2,
+            "bytes": 4
+          },
+          {
+            "id": 3,
+            "bytes": 108363
+          },
+          {
+            "id": 4,
+            "bytes": 132
+          },
+          {
+            "id": 5,
+            "bytes": 78
+          },
+          {
+            "id": 6,
+            "bytes": 48532
+          },
+          {
+            "id": 7,
+            "bytes": 114073
+          },
+          {
+            "id": 8,
+            "bytes": 314
+          },
+          {
+            "id": 9,
+            "bytes": 128
+          },
+          {
+            "id": 10,
+            "bytes": 342
+          },
+          {
+            "id": 11,
+            "bytes": 446
+          },
+          {
+            "id": 12,
+            "bytes": 4
+          },
+          {
+            "id": 13,
+            "bytes": 4
+          },
+          {
+            "id": 14,
+            "bytes": 1180
+          },
+          {
+            "id": 15,
+            "bytes": 8
+          },
+          {
+            "id": 16,
+            "bytes": 16
+          },
+          {
+            "id": 17,
+            "bytes": 36
+          },
+          {
+            "id": 18,
+            "bytes": 0
+          },
+          {
+            "id": 19,
+            "bytes": 4
+          },
+          {
+            "id": 20,
+            "bytes": 4
+          },
+          {
+            "id": 21,
+            "bytes": 1047972
+          },
+          {
+            "id": 22,
+            "bytes": 34
+          },
+          {
+            "id": 23,
+            "bytes": 3040
+          },
+          {
+            "id": 24,
+            "bytes": 4
+          },
+          {
+            "id": 25,
+            "bytes": 8
+          },
+          {
+            "id": 26,
+            "bytes": 4
+          },
+          {
+            "id": 27,
+            "bytes": 4
+          },
+          {
+            "id": 28,
+            "bytes": 76
+          },
+          {
+            "id": 29,
+            "bytes": 895
+          },
+          {
+            "id": 30,
+            "bytes": 665
+          },
+          {
+            "id": 31,
+            "bytes": 256
+          },
+          {
+            "id": 32,
+            "bytes": 20
+          },
+          {
+            "id": 33,
+            "bytes": 89
+          }
+        ],
+        "chunks": {
+          "totalBytes": 6688492,
+          "reusableBytes": 6372579,
+          "reusableSpans": 101,
+          "ordinaryBytes": 315913,
+          "ordinarySpans": 9470
+        }
+      },
+      {
+        "workerId": "352cbcde3cfb4cc87f7ecd915b0c59b0",
+        "role": "registry",
+        "inode": "37",
+        "bytes": "12623872",
+        "pageSize": 4096,
+        "freePages": 0,
+        "objects": [
+          {
+            "name": "chunk_exts",
+            "bytes": 6746112
+          },
+          {
+            "name": "edge_pairs",
+            "bytes": 81920
+          },
+          {
+            "name": "edge_pairs_by_page",
+            "bytes": 81920
+          },
+          {
+            "name": "free_segs",
+            "bytes": 585728
+          },
+          {
+            "name": "meta",
+            "bytes": 4096
+          },
+          {
+            "name": "page_edges",
+            "bytes": 40960
+          },
+          {
+            "name": "side_tables",
+            "bytes": 4096
+          },
+          {
+            "name": "slot_pages",
+            "bytes": 3710976
+          },
+          {
+            "name": "small_sections",
+            "bytes": 1347584
+          },
+          {
+            "name": "small_state",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_autoindex_meta_1",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_autoindex_side_tables_1",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_autoindex_small_state_1",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_schema",
+            "bytes": 4096
+          }
+        ],
+        "sections": [
+          {
+            "id": 0,
+            "bytes": 4
+          },
+          {
+            "id": 1,
+            "bytes": 4
+          },
+          {
+            "id": 2,
+            "bytes": 4
+          },
+          {
+            "id": 3,
+            "bytes": 108722
+          },
+          {
+            "id": 4,
+            "bytes": 132
+          },
+          {
+            "id": 5,
+            "bytes": 78
+          },
+          {
+            "id": 6,
+            "bytes": 48700
+          },
+          {
+            "id": 7,
+            "bytes": 118940
+          },
+          {
+            "id": 8,
+            "bytes": 596
+          },
+          {
+            "id": 9,
+            "bytes": 128
+          },
+          {
+            "id": 10,
+            "bytes": 342
+          },
+          {
+            "id": 11,
+            "bytes": 446
+          },
+          {
+            "id": 12,
+            "bytes": 4
+          },
+          {
+            "id": 13,
+            "bytes": 4
+          },
+          {
+            "id": 14,
+            "bytes": 1180
+          },
+          {
+            "id": 15,
+            "bytes": 8
+          },
+          {
+            "id": 16,
+            "bytes": 16
+          },
+          {
+            "id": 17,
+            "bytes": 36
+          },
+          {
+            "id": 18,
+            "bytes": 0
+          },
+          {
+            "id": 19,
+            "bytes": 4
+          },
+          {
+            "id": 20,
+            "bytes": 4
+          },
+          {
+            "id": 21,
+            "bytes": 1051347
+          },
+          {
+            "id": 22,
+            "bytes": 34
+          },
+          {
+            "id": 23,
+            "bytes": 3040
+          },
+          {
+            "id": 24,
+            "bytes": 4
+          },
+          {
+            "id": 25,
+            "bytes": 8
+          },
+          {
+            "id": 26,
+            "bytes": 4
+          },
+          {
+            "id": 27,
+            "bytes": 4
+          },
+          {
+            "id": 28,
+            "bytes": 76
+          },
+          {
+            "id": 29,
+            "bytes": 1225
+          },
+          {
+            "id": 30,
+            "bytes": 665
+          },
+          {
+            "id": 31,
+            "bytes": 256
+          },
+          {
+            "id": 32,
+            "bytes": 68
+          },
+          {
+            "id": 33,
+            "bytes": 257
+          }
+        ],
+        "chunks": {
+          "totalBytes": 6687932,
+          "reusableBytes": 6386125,
+          "reusableSpans": 102,
+          "ordinaryBytes": 301807,
+          "ordinarySpans": 8914
+        }
+      },
+      {
+        "workerId": "c4dae851e0d95e1d844062fbc239c08b",
+        "role": "native:control",
+        "inode": "67",
+        "bytes": "12603392",
+        "pageSize": 4096,
+        "freePages": 0,
+        "objects": [
+          {
+            "name": "chunk_exts",
+            "bytes": 6746112
+          },
+          {
+            "name": "edge_pairs",
+            "bytes": 77824
+          },
+          {
+            "name": "edge_pairs_by_page",
+            "bytes": 77824
+          },
+          {
+            "name": "free_segs",
+            "bytes": 585728
+          },
+          {
+            "name": "meta",
+            "bytes": 4096
+          },
+          {
+            "name": "page_edges",
+            "bytes": 40960
+          },
+          {
+            "name": "side_tables",
+            "bytes": 4096
+          },
+          {
+            "name": "slot_pages",
+            "bytes": 3710976
+          },
+          {
+            "name": "small_sections",
+            "bytes": 1335296
+          },
+          {
+            "name": "small_state",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_autoindex_meta_1",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_autoindex_side_tables_1",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_autoindex_small_state_1",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_schema",
+            "bytes": 4096
+          }
+        ],
+        "sections": [
+          {
+            "id": 0,
+            "bytes": 4
+          },
+          {
+            "id": 1,
+            "bytes": 4
+          },
+          {
+            "id": 2,
+            "bytes": 4
+          },
+          {
+            "id": 3,
+            "bytes": 108264
+          },
+          {
+            "id": 4,
+            "bytes": 132
+          },
+          {
+            "id": 5,
+            "bytes": 78
+          },
+          {
+            "id": 6,
+            "bytes": 47800
+          },
+          {
+            "id": 7,
+            "bytes": 111527
+          },
+          {
+            "id": 8,
+            "bytes": 412
+          },
+          {
+            "id": 9,
+            "bytes": 128
+          },
+          {
+            "id": 10,
+            "bytes": 342
+          },
+          {
+            "id": 11,
+            "bytes": 446
+          },
+          {
+            "id": 12,
+            "bytes": 4
+          },
+          {
+            "id": 13,
+            "bytes": 4
+          },
+          {
+            "id": 14,
+            "bytes": 1180
+          },
+          {
+            "id": 15,
+            "bytes": 8
+          },
+          {
+            "id": 16,
+            "bytes": 16
+          },
+          {
+            "id": 17,
+            "bytes": 36
+          },
+          {
+            "id": 18,
+            "bytes": 0
+          },
+          {
+            "id": 19,
+            "bytes": 4
+          },
+          {
+            "id": 20,
+            "bytes": 4
+          },
+          {
+            "id": 21,
+            "bytes": 1047422
+          },
+          {
+            "id": 22,
+            "bytes": 34
+          },
+          {
+            "id": 23,
+            "bytes": 3040
+          },
+          {
+            "id": 24,
+            "bytes": 4
+          },
+          {
+            "id": 25,
+            "bytes": 8
+          },
+          {
+            "id": 26,
+            "bytes": 4
+          },
+          {
+            "id": 27,
+            "bytes": 4
+          },
+          {
+            "id": 28,
+            "bytes": 76
+          },
+          {
+            "id": 29,
+            "bytes": 985
+          },
+          {
+            "id": 30,
+            "bytes": 665
+          },
+          {
+            "id": 31,
+            "bytes": 256
+          },
+          {
+            "id": 32,
+            "bytes": 44
+          },
+          {
+            "id": 33,
+            "bytes": 173
+          }
+        ],
+        "chunks": {
+          "totalBytes": 6688492,
+          "reusableBytes": 6390975,
+          "reusableSpans": 102,
+          "ordinaryBytes": 297517,
+          "ordinarySpans": 8828
+        }
+      },
+      {
+        "workerId": "c5043cd43a41cc073a5afa758b8a5e1b",
+        "role": "workspace:default",
+        "inode": "43",
+        "bytes": "80678912",
+        "pageSize": 4096,
+        "freePages": 0,
+        "objects": [
+          {
+            "name": "chunk_exts",
+            "bytes": 74772480
+          },
+          {
+            "name": "edge_pairs",
+            "bytes": 86016
+          },
+          {
+            "name": "edge_pairs_by_page",
+            "bytes": 90112
+          },
+          {
+            "name": "free_segs",
+            "bytes": 581632
+          },
+          {
+            "name": "meta",
+            "bytes": 4096
+          },
+          {
+            "name": "page_edges",
+            "bytes": 45056
+          },
+          {
+            "name": "side_tables",
+            "bytes": 4096
+          },
+          {
+            "name": "slot_pages",
+            "bytes": 3710976
+          },
+          {
+            "name": "small_sections",
+            "bytes": 1363968
+          },
+          {
+            "name": "small_state",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_autoindex_meta_1",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_autoindex_side_tables_1",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_autoindex_small_state_1",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_schema",
+            "bytes": 4096
+          }
+        ],
+        "sections": [
+          {
+            "id": 0,
+            "bytes": 4
+          },
+          {
+            "id": 1,
+            "bytes": 4
+          },
+          {
+            "id": 2,
+            "bytes": 4
+          },
+          {
+            "id": 3,
+            "bytes": 108374
+          },
+          {
+            "id": 4,
+            "bytes": 132
+          },
+          {
+            "id": 5,
+            "bytes": 78
+          },
+          {
+            "id": 6,
+            "bytes": 50776
+          },
+          {
+            "id": 7,
+            "bytes": 130472
+          },
+          {
+            "id": 8,
+            "bytes": 420
+          },
+          {
+            "id": 9,
+            "bytes": 128
+          },
+          {
+            "id": 10,
+            "bytes": 342
+          },
+          {
+            "id": 11,
+            "bytes": 446
+          },
+          {
+            "id": 12,
+            "bytes": 4
+          },
+          {
+            "id": 13,
+            "bytes": 4
+          },
+          {
+            "id": 14,
+            "bytes": 1180
+          },
+          {
+            "id": 15,
+            "bytes": 16
+          },
+          {
+            "id": 16,
+            "bytes": 16
+          },
+          {
+            "id": 17,
+            "bytes": 36
+          },
+          {
+            "id": 18,
+            "bytes": 0
+          },
+          {
+            "id": 19,
+            "bytes": 4
+          },
+          {
+            "id": 20,
+            "bytes": 4
+          },
+          {
+            "id": 21,
+            "bytes": 1049904
+          },
+          {
+            "id": 22,
+            "bytes": 34
+          },
+          {
+            "id": 23,
+            "bytes": 3136
+          },
+          {
+            "id": 24,
+            "bytes": 4
+          },
+          {
+            "id": 25,
+            "bytes": 8
+          },
+          {
+            "id": 26,
+            "bytes": 4
+          },
+          {
+            "id": 27,
+            "bytes": 4
+          },
+          {
+            "id": 28,
+            "bytes": 76
+          },
+          {
+            "id": 29,
+            "bytes": 895
+          },
+          {
+            "id": 30,
+            "bytes": 665
+          },
+          {
+            "id": 31,
+            "bytes": 256
+          },
+          {
+            "id": 32,
+            "bytes": 36
+          },
+          {
+            "id": 33,
+            "bytes": 145
+          }
+        ],
+        "chunks": {
+          "totalBytes": 74186763,
+          "reusableBytes": 73891583,
+          "reusableSpans": 1741,
+          "ordinaryBytes": 295180,
+          "ordinarySpans": 9274
+        }
+      },
+      {
+        "workerId": "ed0cc8816e8fc0af15b3bd78bbc8759b",
+        "role": "app:mailbox",
+        "inode": "59",
+        "bytes": "17108992",
+        "pageSize": 4096,
+        "freePages": 0,
+        "objects": [
+          {
+            "name": "chunk_exts",
+            "bytes": 6746112
+          },
+          {
+            "name": "edge_pairs",
+            "bytes": 167936
+          },
+          {
+            "name": "edge_pairs_by_page",
+            "bytes": 172032
+          },
+          {
+            "name": "free_segs",
+            "bytes": 1261568
+          },
+          {
+            "name": "meta",
+            "bytes": 4096
+          },
+          {
+            "name": "page_edges",
+            "bytes": 77824
+          },
+          {
+            "name": "side_tables",
+            "bytes": 4096
+          },
+          {
+            "name": "slot_pages",
+            "bytes": 7254016
+          },
+          {
+            "name": "small_sections",
+            "bytes": 1400832
+          },
+          {
+            "name": "small_state",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_autoindex_meta_1",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_autoindex_side_tables_1",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_autoindex_small_state_1",
+            "bytes": 4096
+          },
+          {
+            "name": "sqlite_schema",
+            "bytes": 4096
+          }
+        ],
+        "sections": [
+          {
+            "id": 0,
+            "bytes": 4
+          },
+          {
+            "id": 1,
+            "bytes": 4
+          },
+          {
+            "id": 2,
+            "bytes": 4
+          },
+          {
+            "id": 3,
+            "bytes": 108620
+          },
+          {
+            "id": 4,
+            "bytes": 132
+          },
+          {
+            "id": 5,
+            "bytes": 78
+          },
+          {
+            "id": 6,
+            "bytes": 54892
+          },
+          {
+            "id": 7,
+            "bytes": 157911
+          },
+          {
+            "id": 8,
+            "bytes": 314
+          },
+          {
+            "id": 9,
+            "bytes": 128
+          },
+          {
+            "id": 10,
+            "bytes": 342
+          },
+          {
+            "id": 11,
+            "bytes": 446
+          },
+          {
+            "id": 12,
+            "bytes": 4
+          },
+          {
+            "id": 13,
+            "bytes": 4
+          },
+          {
+            "id": 14,
+            "bytes": 1180
+          },
+          {
+            "id": 15,
+            "bytes": 8
+          },
+          {
+            "id": 16,
+            "bytes": 16
+          },
+          {
+            "id": 17,
+            "bytes": 36
+          },
+          {
+            "id": 18,
+            "bytes": 0
+          },
+          {
+            "id": 19,
+            "bytes": 4
+          },
+          {
+            "id": 20,
+            "bytes": 4
+          },
+          {
+            "id": 21,
+            "bytes": 1054860
+          },
+          {
+            "id": 22,
+            "bytes": 34
+          },
+          {
+            "id": 23,
+            "bytes": 3040
+          },
+          {
+            "id": 24,
+            "bytes": 4
+          },
+          {
+            "id": 25,
+            "bytes": 8
+          },
+          {
+            "id": 26,
+            "bytes": 4
+          },
+          {
+            "id": 27,
+            "bytes": 4
+          },
+          {
+            "id": 28,
+            "bytes": 76
+          },
+          {
+            "id": 29,
+            "bytes": 805
+          },
+          {
+            "id": 30,
+            "bytes": 665
+          },
+          {
+            "id": 31,
+            "bytes": 256
+          },
+          {
+            "id": 32,
+            "bytes": 12
+          },
+          {
+            "id": 33,
+            "bytes": 61
+          }
+        ],
+        "chunks": {
+          "totalBytes": 6688487,
+          "reusableBytes": 6381944,
+          "reusableSpans": 102,
+          "ordinaryBytes": 306543,
+          "ordinarySpans": 9234
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,503 @@
+{
+  "provenance": {
+    "location": "Tokyo",
+    "startedAt": "2026-12-14T00:17:20+09:00",
+    "finishedAt": "2026-12-14T00:20:11+09:00",
+    "repository": "endojs/endo-but-for-bots",
+    "branch": "codex/ironhorse-incremental-checkpoints",
+    "revision": "57f2953a1e959f5364fb4f029c6685798964bc0e",
+    "toolchain": {
+      "rustc": "1.97.1"
+    },
+    "benchmark": "packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs",
+    "buildProfile": "release",
+    "sameWorkerForBothProtocols": true,
+    "state": "Synthetic fixture in scratch storage isolated from production state",
+    "sources": [
+      "investigations/ih-incremental-eval/results-57f2953a1.jsonl",
+      "investigations/ih-incremental-eval/tokyo-run-57f2953a1.log"
+    ],
+    "buildElapsedSeconds": 124
+  },
+  "fixture": {
+    "state": "A counter and one retained Uint8Array with both endpoint markers checked",
+    "scalar": "Increment and check the counter before each timed sleep and wake",
+    "idle": "Wake and sleep an already published checkpoint with no deliveries during the timed cycles",
+    "cyclesPerRow": 5,
+    "defaultEngineLimits": {
+      "crankBudget": "10000000",
+      "bootstrapBudget": "1000000000",
+      "slotCeiling": 1000000,
+      "chunkCeiling": 268435456,
+      "requestTimeoutMs": 60000
+    },
+    "copyBytes": "Logical source bytes counted during the whole-file hash paired with each copy"
+  },
+  "scope": {
+    "measures": "Host transport sleep and wake, direct worker publication and final-byte edits, and a native delivery regression",
+    "excludes": [
+      "Physical device writes",
+      "Hosted session or production behavior",
+      "Crash or power-loss recovery",
+      "64 KiB argument delivery on Tokyo"
+    ]
+  },
+  "rows": [
+    {
+      "payloadMiB": 1,
+      "mode": "legacy",
+      "workload": "scalar",
+      "imageBytes": 1191936,
+      "heapCopies": 10,
+      "heapHashes": 10,
+      "heapCopySamples": [
+        {
+          "phase": "snapshot",
+          "bytes": "1191936"
+        },
+        {
+          "phase": "wake",
+          "bytes": "1191936"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "1191936"
+        },
+        {
+          "phase": "wake",
+          "bytes": "1191936"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "1191936"
+        },
+        {
+          "phase": "wake",
+          "bytes": "1191936"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "1191936"
+        },
+        {
+          "phase": "wake",
+          "bytes": "1191936"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "1191936"
+        },
+        {
+          "phase": "wake",
+          "bytes": "1191936"
+        }
+      ],
+      "workerStarts": 10,
+      "snapshotRequests": 5,
+      "sleepMs": {
+        "median": 26.012576000000024,
+        "samples": [
+          27.327476999999988,
+          25.713715000000036,
+          26.012576000000024,
+          27.90361999999999,
+          25.052493000000027
+        ]
+      },
+      "wakeMs": {
+        "median": 16.33449600000006,
+        "samples": [
+          16.611185999999975,
+          14.20404400000001,
+          15.174257000000011,
+          17.459418000000028,
+          16.33449600000006
+        ]
+      }
+    },
+    {
+      "payloadMiB": 1,
+      "mode": "incremental",
+      "workload": "scalar",
+      "imageBytes": 1179648,
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 5,
+      "snapshotRequests": 5,
+      "sleepMs": {
+        "median": 6.664160000000038,
+        "samples": [
+          6.664160000000038,
+          6.87696799999992,
+          7.2371160000000145,
+          6.544043999999985,
+          6.364757000000054
+        ]
+      },
+      "wakeMs": {
+        "median": 10.302925000000073,
+        "samples": [
+          10.302925000000073,
+          11.658621999999923,
+          10.080617999999959,
+          10.47676100000001,
+          10.121263999999996
+        ]
+      }
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "legacy",
+      "workload": "scalar",
+      "imageBytes": 17043456,
+      "heapCopies": 10,
+      "heapHashes": 10,
+      "heapCopySamples": [
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        }
+      ],
+      "workerStarts": 10,
+      "snapshotRequests": 5,
+      "sleepMs": {
+        "median": 85.05424300000004,
+        "samples": [
+          80.73099100000013,
+          85.05424300000004,
+          80.46160499999996,
+          88.282105,
+          89.26309900000001
+        ]
+      },
+      "wakeMs": {
+        "median": 58.22542199999998,
+        "samples": [
+          58.21480199999996,
+          67.95385800000008,
+          58.22542199999998,
+          65.70385099999999,
+          54.72839399999998
+        ]
+      }
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "incremental",
+      "workload": "scalar",
+      "imageBytes": 17031168,
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 5,
+      "snapshotRequests": 5,
+      "sleepMs": {
+        "median": 6.9853030000003855,
+        "samples": [
+          6.196320000000014,
+          6.03344399999969,
+          8.089457000000039,
+          7.04685900000004,
+          6.9853030000003855
+        ]
+      },
+      "wakeMs": {
+        "median": 11.819764000000305,
+        "samples": [
+          9.442418999999973,
+          13.665884000000005,
+          12.861272000000099,
+          10.32720100000006,
+          11.819764000000305
+        ]
+      }
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "legacy",
+      "workload": "scalar",
+      "imageBytes": 105811968,
+      "heapCopies": 10,
+      "heapHashes": 10,
+      "heapCopySamples": [
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        }
+      ],
+      "workerStarts": 10,
+      "snapshotRequests": 5,
+      "sleepMs": {
+        "median": 354.04964800000016,
+        "samples": [
+          354.04964800000016,
+          381.3250859999998,
+          358.70174700000007,
+          351.11477300000024,
+          353.521745
+        ]
+      },
+      "wakeMs": {
+        "median": 263.73704700000053,
+        "samples": [
+          266.0256339999996,
+          252.7238870000001,
+          263.73704700000053,
+          256.2189020000005,
+          271.90861700000005
+        ]
+      }
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "incremental",
+      "workload": "scalar",
+      "imageBytes": 105799680,
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 5,
+      "snapshotRequests": 5,
+      "sleepMs": {
+        "median": 7.241073000000142,
+        "samples": [
+          6.418666999999914,
+          6.580792999999176,
+          7.241073000000142,
+          9.244236000000456,
+          7.564140000000407
+        ]
+      },
+      "wakeMs": {
+        "median": 11.1953510000003,
+        "samples": [
+          10.477803999999196,
+          10.695572999999968,
+          11.1953510000003,
+          13.539926999999807,
+          12.388862999999219
+        ]
+      }
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "incremental",
+      "workload": "idle",
+      "imageBytes": 17031168,
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 5,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "sleepMs": {
+        "median": 0.905891000000338,
+        "samples": [
+          1.10588800000005,
+          0.9893590000001495,
+          0.8779989999993631,
+          0.905891000000338,
+          0.8306199999997261
+        ]
+      },
+      "wakeMs": {
+        "median": 11.05101999999988,
+        "samples": [
+          13.942101999999977,
+          11.310738000000129,
+          11.05101999999988,
+          9.720511000000442,
+          9.248292999999649
+        ]
+      }
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "incremental",
+      "workload": "idle",
+      "imageBytes": 105799680,
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 5,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "sleepMs": {
+        "median": 0.8897309999993013,
+        "samples": [
+          1.0364680000002409,
+          0.8746520000004239,
+          0.8032600000005914,
+          0.8897309999993013,
+          1.1113880000011704
+        ]
+      },
+      "wakeMs": {
+        "median": 10.718535999998494,
+        "samples": [
+          11.13834499999939,
+          10.323683000000528,
+          10.718535999998494,
+          9.77483299999949,
+          11.777415000000474
+        ]
+      }
+    }
+  ],
+  "textDelivery": {
+    "fixture": "packages/thixotrope/test/ironhorse/scenarios.js",
+    "title": "native worker decodes repeated 23000-byte text arguments at default limits",
+    "exitStatus": 0,
+    "testsPassed": 1,
+    "elapsedSeconds": 4.7
+  },
+  "sparseCheckpoint": {
+    "worker_sha256": "39a4a9c334ddbae5195b5fdcd47300da287285969b5c451a8dda18ce689d4f3b",
+    "platform": "Linux-6.18.67-x86_64-with-glibc2.42",
+    "profile": "sparse-checkpoint-benchmark",
+    "worker_features": "native consensus, deliver-v1",
+    "limits": {
+      "crankBudget": "100000000",
+      "bootstrapBudget": "1000000000",
+      "slotCeiling": 2000000,
+      "chunkCeiling": 536870912
+    },
+    "trials": 5,
+    "benchmark": "rust/engine/targets/native/measure_sparse_checkpoint.py",
+    "rows": [
+      {
+        "mib": 16,
+        "boot_sha256": "57107032127e34cfb6d0fda1acdf3bfe4ec6e4c9148d6c4200cea1781258726e",
+        "boot_ms": 42.83,
+        "publication_ms": 96.33,
+        "wake_ms": 9.52,
+        "first_delivery_ms": 1.17,
+        "checkpoint_ms": 1.87,
+        "wal_bytes": 74192,
+        "staged_boot_bytes": 156568,
+        "boot_fingerprint": "de10f33761556b61c53244cc1f1c3de8cab4dc4c19cf637b60a3dfdcd31b92ac",
+        "meter_version": "ironhorse-meter-U1",
+        "meter_digest": "4d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+        "logical_chunk_writes": {
+          "update": {
+            "rows": 1,
+            "bytes": 17470
+          }
+        }
+      },
+      {
+        "mib": 64,
+        "boot_sha256": "5e30bed1b6121ffb471a8eee19bc14be1e2a18aa262935837b514dd6a2f143b6",
+        "boot_ms": 113.33,
+        "publication_ms": 336.57,
+        "wake_ms": 7.64,
+        "first_delivery_ms": 1.11,
+        "checkpoint_ms": 1.88,
+        "wal_bytes": 74192,
+        "staged_boot_bytes": 156568,
+        "boot_fingerprint": "de10f33761556b61c53244cc1f1c3de8cab4dc4c19cf637b60a3dfdcd31b92ac",
+        "meter_version": "ironhorse-meter-U1",
+        "meter_digest": "4d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+        "logical_chunk_writes": {
+          "update": {
+            "rows": 1,
+            "bytes": 17470
+          }
+        }
+      },
+      {
+        "mib": 100,
+        "boot_sha256": "8615d1d8fe88dd08921ada4359b55a6cd8b9022fa5e172bdbd8ed90a7a712dc3",
+        "boot_ms": 165.47,
+        "publication_ms": 547.3,
+        "wake_ms": 7.66,
+        "first_delivery_ms": 1.22,
+        "checkpoint_ms": 1.76,
+        "wal_bytes": 74192,
+        "staged_boot_bytes": 156568,
+        "boot_fingerprint": "de10f33761556b61c53244cc1f1c3de8cab4dc4c19cf637b60a3dfdcd31b92ac",
+        "meter_version": "ironhorse-meter-U1",
+        "meter_digest": "4d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+        "logical_chunk_writes": {
+          "update": {
+            "rows": 1,
+            "bytes": 17472
+          }
+        }
+      }
+    ]
+  }
+}

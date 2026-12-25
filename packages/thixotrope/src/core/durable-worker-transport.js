@@ -13,7 +13,7 @@ import { WorkerHaltError } from './worker-engine.js';
 
 /**
  * @import {WorkerEngine, WorkerIncarnation} from './worker-engine.js'
- * @import {WorkerCrashRecord, WorkerStore} from '../store/store.js'
+ * @import {WorkerCrashRecord, WorkerPendingSnapshot, WorkerSnapshot, WorkerStore} from '../store/store.js'
  */
 
 /**
@@ -22,6 +22,7 @@ import { WorkerHaltError } from './worker-engine.js';
  */
 const DEFAULT_CRASH_RETRY_DELAY_MS = 1000;
 const MAX_CRASH_RETRY_DELAY_MS = 60_000;
+const checkpointTokenPattern = harden(/^(?!0{32}$)[a-f0-9]{32}$/);
 
 /**
  * The durability envelope of one worker's hub session: the "wire" is
@@ -48,7 +49,7 @@ const MAX_CRASH_RETRY_DELAY_MS = 60_000;
  *   journal suffix and re-emits the suffix's frames under their
  *   original numbers, which the hub skips.
  *
- * Sleep ends the incarnation: snapshot, record `{ ref, cut }` (the
+ * Sleep ends the incarnation: snapshot, record the ref, token if present, and cut (the
  * journal index the snapshot subsumes), advance the outbound base,
  * truncate, terminate. The OCapN session — and every remote reference through
  * it — stays live; the next inbound frame wakes the worker.
@@ -112,6 +113,8 @@ const MAX_CRASH_RETRY_DELAY_MS = 60_000;
  *   how long to wait before the first retry of a crashed worker; each
  *   further retry waits twice as long, up to a minute
  * @param {() => void} [options.onFatal] retire the failed logical session
+ * @param {boolean} [options.releaseSnapshotOnRetire] whether the transport
+ *   owns final snapshot release. A daemon releases it after forgetting the worker.
  */
 export const makeDurableWorkerTransport = (
   { timers, logging },
@@ -128,15 +131,46 @@ export const makeDurableWorkerTransport = (
     debugLabel = undefined,
     resident = false,
     onFatal = () => {},
+    releaseSnapshotOnRetire = true,
   },
 ) => {
   typeof onFrame === 'function' ||
     Fail`durable worker transport requires an onFrame callback`;
   const debugName = `${debugLabel ?? 'worker'}(${workerId.slice(0, 8)})`;
 
+  // These measurements belong to the transport, across incarnations.
+  const metrics = {
+    coldStart: { count: 0n, milliseconds: 0 },
+    restore: { count: 0n, milliseconds: 0 },
+    init: { count: 0n, milliseconds: 0 },
+    replay: { count: 0n, milliseconds: 0 },
+    live: { count: 0n, milliseconds: 0 },
+    checkpoint: { count: 0n, milliseconds: 0 },
+    sleepSnapshot: { count: 0n, milliseconds: 0 },
+    sleep: { count: 0n, milliseconds: 0 },
+  };
+
+  /**
+   * @param {keyof typeof metrics} phase
+   * @param {number} startedAt
+   */
+  const recordTiming = (phase, startedAt) => {
+    const elapsed = timers.monotonicNow() - startedAt;
+    const metric = metrics[phase];
+    metric.count += 1n;
+    metric.milliseconds += elapsed;
+  };
+
+  /** @param {{ count: bigint, milliseconds: number }} metric */
+  const reportTiming = ({ count, milliseconds }) =>
+    harden({ count: Number(count), milliseconds });
+
   let destroyed = false;
+  let retired = false;
   /** @type {WorkerIncarnation | undefined} */
   let incarnation;
+  /** @type {WorkerIncarnation | undefined} */
+  let terminating;
   /** Outbound frames seen from the current incarnation, replay included. */
   let seenOutbound = 0;
   /** Outbound frames subsumed by the current snapshot (from meta). */
@@ -190,6 +224,7 @@ export const makeDurableWorkerTransport = (
    * retirement all serialize here.
    */
   const serial = makeSerialQueue();
+  let pendingOperations = 0n;
 
   // --- idle-sleep policy ---
 
@@ -205,7 +240,8 @@ export const makeDurableWorkerTransport = (
     }
   };
 
-  const armIdleTimer = () => {
+  const operationSettled = () => {
+    pendingOperations -= 1n;
     if (
       idleSleepMs === undefined ||
       destroyed ||
@@ -251,8 +287,9 @@ export const makeDurableWorkerTransport = (
    */
   const enqueue = operation => {
     noteActivity();
+    pendingOperations += 1n;
     const result = serial(operation);
-    result.then(armIdleTimer, armIdleTimer);
+    result.then(operationSettled, operationSettled);
     return result;
   };
 
@@ -261,10 +298,11 @@ export const makeDurableWorkerTransport = (
    * reaches it meanwhile, then terminated; settles once it has ended.
    */
   const terminateIncarnation = async () => {
-    const dying = incarnation;
+    terminating = incarnation ?? terminating;
     incarnation = undefined;
-    if (dying === undefined) return;
-    await dying.terminate();
+    if (terminating === undefined) return;
+    await terminating.terminate();
+    terminating = undefined;
   };
 
   /** @param {string} why */
@@ -422,10 +460,10 @@ export const makeDurableWorkerTransport = (
    * @param {{ index: number, phase: string }} [during] the journal frame
    *   being delivered, or the next to deliver, and what the incarnation was
    *   doing; omitted where a crash is not counted (a snapshot)
-   * @returns {never}
+   * @returns {Promise<never>}
    */
-  const abandonIncarnation = (error, during = undefined) => {
-    void terminateIncarnation().catch(() => {});
+  const abandonIncarnation = async (error, during = undefined) => {
+    await terminateIncarnation();
     if (error instanceof WorkerHaltError) {
       // Preserve the last snapshot for inspection, but do not endlessly
       // replay an input known to exhaust its budget or hit an engine gap.
@@ -463,12 +501,84 @@ export const makeDurableWorkerTransport = (
     onFrame(decodeBase64(envelope.b64), outboundBase + seenOutbound);
   };
 
+  /**
+   * Publish the snapshot and its replay watermarks together. Read the latest
+   * metadata so independent updates survive the checkpoint.
+   *
+   * @param {WorkerSnapshot} snapshot
+   * @param {number} base
+   * @param {string} hubDelivery
+   */
+  const publishSnapshot = (snapshot, base, hubDelivery) => {
+    const meta = {
+      ...store.getMeta(),
+      snapshot,
+      outboundBase: base,
+      hubDelivery,
+    };
+    delete meta.pendingSnapshot;
+    store.setMeta(meta);
+    return meta;
+  };
+
+  /**
+   * Reconcile the database commit with the journal cut before any guest
+   * delivery. Either metadata record is safe while the whole journal remains.
+   *
+   * @param {string | undefined} token
+   */
+  const recoverSnapshot = token => {
+    const meta = store.getMeta();
+    const { snapshot, pendingSnapshot } = meta;
+    if (token === undefined) {
+      (snapshot?.token === undefined && pendingSnapshot === undefined) ||
+        Fail`worker ${q(debugName)}: engine is missing a checkpoint token`;
+      return meta;
+    }
+    checkpointTokenPattern.test(token) ||
+      Fail`worker ${q(debugName)}: invalid startup checkpoint token`;
+    if (snapshot == null) {
+      pendingSnapshot === undefined ||
+        Fail`worker ${q(debugName)}: checkpoint intent has no prior snapshot`;
+      return meta;
+    }
+    (typeof snapshot.token === 'string' &&
+      checkpointTokenPattern.test(snapshot.token)) ||
+      Fail`worker ${q(debugName)}: published checkpoint token is missing or invalid`;
+    if (pendingSnapshot !== undefined) {
+      (pendingSnapshot.ref === snapshot.ref &&
+        checkpointTokenPattern.test(pendingSnapshot.token) &&
+        pendingSnapshot.token !== snapshot.token) ||
+        Fail`worker ${q(debugName)}: invalid checkpoint intent`;
+      if (token === pendingSnapshot.token) {
+        const { ref, cut, outboundBase: base, hubDelivery } = pendingSnapshot;
+        const recovered = publishSnapshot(
+          { ref, cut, token },
+          base,
+          hubDelivery,
+        );
+        store.truncateJournal(cut);
+        return recovered;
+      }
+    }
+    token === snapshot.token ||
+      Fail`worker ${q(debugName)}: unknown checkpoint token ${q(token)}`;
+    if (pendingSnapshot !== undefined) {
+      const recovered = { ...meta };
+      delete recovered.pendingSnapshot;
+      store.setMeta(recovered);
+      return recovered;
+    }
+    return meta;
+  };
+
   /** Chain-context only: start an incarnation if none is running. */
   const ensureAwake = async () => {
     !destroyed || Fail`worker ${q(debugName)} transport is closed`;
     if (incarnation !== undefined) {
       return incarnation;
     }
+    await terminateIncarnation();
     seenOutbound = 0;
     const meta = store.getMeta();
     if (meta.failure !== undefined) {
@@ -486,12 +596,11 @@ export const makeDurableWorkerTransport = (
       Fail`worker ${q(debugName)}: a wake was attempted while a retry is owed`;
     outboundBase = meta.outboundBase ?? 0;
     const snapshotRef = meta.snapshot?.ref ?? null;
-    const cut = meta.snapshot?.cut ?? 0;
-    snapshotCut = cut;
+    snapshotCut = meta.snapshot?.cut ?? 0;
     // What the incarnation is doing, and the journal frame it has reached,
     // when a failure interrupts the wake: a crash before the first frame
     // counts against that frame.
-    let during = { index: cut, phase: 'starting' };
+    let during = { index: snapshotCut, phase: 'starting' };
     const start = async () =>
       engine.start({
         debugName,
@@ -517,40 +626,64 @@ export const makeDurableWorkerTransport = (
                 if (frames.length > 0) onFrames(frames);
               },
       });
-    const started = await start().catch(error => {
-      // Only a crash has anything to count or clean up here: there is no
-      // incarnation yet, and any other failure to start is passed on as it
-      // always was.
-      if (error instanceof WorkerCrashError) abandonIncarnation(error, during);
-      throw error;
-    });
+    const startPhase = snapshotRef === null ? 'coldStart' : 'restore';
+    const startAt = timers.monotonicNow();
+    const started = await start().then(
+      worker => {
+        recordTiming(startPhase, startAt);
+        return worker;
+      },
+      error => {
+        recordTiming(startPhase, startAt);
+        // Only a crash can affect the retry count. There is no incarnation yet.
+        if (error instanceof WorkerCrashError)
+          return abandonIncarnation(error, during);
+        throw error;
+      },
+    );
     // Awake from the moment the process runs: replies to replayed
     // frames can reach userland before the replay loop returns, and an
     // observer reacting to one must see the worker awake.
     incarnation = started;
     try {
+      const recovered = recoverSnapshot(started.checkpointToken);
+      const cut = recovered.snapshot?.cut ?? 0;
+      snapshotCut = cut;
+      outboundBase = recovered.outboundBase ?? 0;
+      deliveredUpTo = cut;
+      deliveredHubSequence = String(recovered.hubDelivery ?? '0');
       if (snapshotRef === null) {
         // The peer boots from the init message on first incarnation (or
         // on every incarnation for replay engines without snapshots);
         // restored heaps already contain the booted peer.
         during = { index: cut, phase: 'initializing' };
-        await started.deliver(harden({ t: 'init', workerId, debugLabel }));
+        const message = harden({ t: 'init', workerId, debugLabel });
+        const initAt = timers.monotonicNow();
+        try {
+          await started.deliver(message);
+        } finally {
+          recordTiming('init', initAt);
+        }
       }
       const entries = store.readJournal(cut);
-      deliveredUpTo = cut;
-      deliveredHubSequence = String(meta.hubDelivery ?? '0');
       for (const { b64, hubSequence } of entries) {
         during = {
           index: deliveredUpTo,
           phase: `replaying journal frame ${deliveredUpTo}`,
         };
-        // eslint-disable-next-line no-await-in-loop
-        await started.deliver(harden({ t: 'f', b64 }));
+        const message = harden({ t: 'f', b64 });
+        const replayAt = timers.monotonicNow();
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          await started.deliver(message);
+        } finally {
+          recordTiming('replay', replayAt);
+        }
         if (hubSequence !== undefined) deliveredHubSequence = hubSequence;
         deliveredUpTo += 1;
       }
     } catch (error) {
-      abandonIncarnation(error, during);
+      await abandonIncarnation(error, during);
     }
     // A wake that completes is progress past whatever crashed before it.
     retriesArmed = 0;
@@ -653,11 +786,17 @@ export const makeDurableWorkerTransport = (
         index === deliveredUpTo ||
           Fail`worker ${q(debugName)}: journal delivery out of order`;
         try {
-          await running.deliver(harden({ t: 'f', b64 }));
+          const message = harden({ t: 'f', b64 });
+          const liveAt = timers.monotonicNow();
+          try {
+            await running.deliver(message);
+          } finally {
+            recordTiming('live', liveAt);
+          }
         } catch (error) {
           // The frame stays in the journal; the wake this failure
           // provokes replays it against a fresh incarnation.
-          abandonIncarnation(error, {
+          await abandonIncarnation(error, {
             index,
             phase: `delivering journal frame ${index}`,
           });
@@ -702,43 +841,92 @@ export const makeDurableWorkerTransport = (
   /**
    * Chain-context only: snapshot the running incarnation, record the
    * snapshot ref and journal cut, reset the outbound watermark, and
-   * truncate the subsumed journal prefix. The incarnation keeps running:
-   * a sleep terminates it afterwards, a cadence snapshot does not.
+   * truncate the subsumed journal prefix. A cadence checkpoint keeps the
+   * incarnation running. A sleep terminates it after checkpointing any work.
+   * @param {boolean} [sleeping]
    */
-  const checkpointInternal = async () => {
-    if (incarnation === undefined || !engine.canSnapshot) {
+  const checkpointInternal = async (sleeping = false) => {
+    if (destroyed || incarnation === undefined || !engine.canSnapshot) {
       return;
     }
+    const running = incarnation;
     const cut = deliveredUpTo;
-    /** @type {unknown} */
-    let ref;
+    const base = outboundBase + seenOutbound;
+    const hubDelivery = deliveredHubSequence;
     try {
-      ref = await incarnation.snapshot();
+      const { snapshot: previous, pendingSnapshot } = store.getMeta();
+      // IH-RECOVERY-HEAP-1: a published incremental heap can sleep without
+      // writing a checkpoint or rewriting its metadata and journal if the
+      // resolved cut still covers all completed deliveries and outbound.
+      if (
+        sleeping &&
+        running.checkpointToken !== undefined &&
+        previous?.token !== undefined &&
+        pendingSnapshot === undefined &&
+        cut === snapshotCut &&
+        seenOutbound === 0
+      ) {
+        return;
+      }
+      const checkpoint = {
+        /** @type {WorkerPendingSnapshot | undefined} */
+        intent: undefined,
+      };
+      /**
+       * @param {string} ref
+       * @param {string} token
+       */
+      const prepare = (ref, token) => {
+        (checkpoint.intent === undefined &&
+          checkpointTokenPattern.test(token) &&
+          token !== (previous?.token ?? running.checkpointToken)) ||
+          Fail`worker ${q(debugName)}: invalid reserved checkpoint token`;
+        (ref.length > 0 && (previous == null || previous.ref === ref)) ||
+          Fail`worker ${q(debugName)}: incremental checkpoint changed its reference`;
+        const prepared = { ref, token, cut, outboundBase: base, hubDelivery };
+        if (previous != null) {
+          store.setMeta({ ...store.getMeta(), pendingSnapshot: prepared });
+        }
+        checkpoint.intent = prepared;
+      };
+      const snapshotAt = timers.monotonicNow();
+      let ref;
+      try {
+        ref = await (running.checkpointToken === undefined
+          ? running.snapshot()
+          : running.snapshot(prepare, sleeping));
+      } finally {
+        recordTiming(sleeping ? 'sleepSnapshot' : 'checkpoint', snapshotAt);
+      }
+      /** @type {WorkerSnapshot} */
+      const snapshot = { ref, cut };
+      if (running.checkpointToken !== undefined) {
+        const { intent } = checkpoint;
+        if (intent === undefined || intent.ref !== ref) {
+          throw Fail`worker ${q(debugName)}: missing or mismatched checkpoint intent`;
+        }
+        snapshot.token = intent.token;
+      }
+      // Publication precedes truncation so a crash leaves either a selectable
+      // intent or a published snapshot with enough journal to recover.
+      publishSnapshot(snapshot, base, hubDelivery);
+      store.truncateJournal(cut);
+      snapshotCut = cut;
+      outboundBase = base;
+      seenOutbound = 0;
+      if (
+        previous?.ref !== undefined &&
+        previous.ref !== snapshot.ref &&
+        engine.releaseSnapshot
+      ) {
+        await engine.releaseSnapshot(previous.ref);
+      }
     } catch (error) {
-      // The next frame replays the whole journal. Were the cadence left
-      // where it is, that frame would also snapshot again, and a snapshot
-      // that fails every time would cost a full replay per frame.
+      // Reopen and select the committed cut before replay. Wait an entire
+      // cadence before retrying so a failing snapshot cannot cost a
+      // restart on every subsequent frame.
       snapshotFailedAt = cut;
-      abandonIncarnation(error);
-    }
-    const previous = store.getMeta().snapshot?.ref;
-    // Record the snapshot before truncating: a crash between the
-    // two leaves subsumed entries in the journal, which the next
-    // wake skips via the recorded cut. The outbound base advances
-    // to the total frames ever emitted: the snapshot subsumes
-    // them, so the next incarnation numbers from here.
-    outboundBase += seenOutbound;
-    seenOutbound = 0;
-    store.setMeta({
-      ...store.getMeta(),
-      snapshot: { ref, cut },
-      outboundBase,
-      hubDelivery: deliveredHubSequence,
-    });
-    store.truncateJournal(cut);
-    snapshotCut = cut;
-    if (previous !== undefined && previous !== ref && engine.releaseSnapshot) {
-      await engine.releaseSnapshot(previous);
+      await abandonIncarnation(error);
     }
   };
 
@@ -752,8 +940,14 @@ export const makeDurableWorkerTransport = (
       if (incarnation === undefined) {
         return;
       }
-      await checkpointInternal();
-      await terminateIncarnation();
+      const sleepAt = timers.monotonicNow();
+      try {
+        // eslint-disable-next-line @jessie.js/safe-await-separator -- Record failed sleeps alongside successful ones without changing turn scheduling.
+        await checkpointInternal(true);
+        await terminateIncarnation();
+      } finally {
+        recordTiming('sleep', sleepAt);
+      }
     });
 
   return harden({
@@ -764,6 +958,22 @@ export const makeDurableWorkerTransport = (
     /** Stop accepting frames; deliveries in flight drain. */
     end: () => connection.end(),
     isAwake: () => incarnation !== undefined,
+    isPending: () =>
+      pendingOperations > 0n ||
+      retry !== undefined ||
+      terminating !== undefined,
+    /** Completed attempts and elapsed milliseconds, since transport creation. */
+    timings: () =>
+      harden({
+        coldStart: reportTiming(metrics.coldStart),
+        restore: reportTiming(metrics.restore),
+        init: reportTiming(metrics.init),
+        replay: reportTiming(metrics.replay),
+        live: reportTiming(metrics.live),
+        checkpoint: reportTiming(metrics.checkpoint),
+        sleepSnapshot: reportTiming(metrics.sleepSnapshot),
+        sleep: reportTiming(metrics.sleep),
+      }),
     wake,
     standDown,
     /** See {@link sleepInternal}, which the idle timer shares. */
@@ -779,21 +989,20 @@ export const makeDurableWorkerTransport = (
       await enqueue(terminateIncarnation);
     },
     /**
-     * Permanently destroy the worker: terminate, release its snapshot,
-     * and abort the OCapN session so every import from it breaks.
+     * Permanently close the transport, terminate its worker, and release
+     * its snapshot when the transport owns final snapshot release.
      */
     retire: async () => {
-      if (destroyed) {
-        return;
-      }
       destroyed = true;
       cancelRetry('was cancelled: the worker is retired');
       await enqueue(async () => {
+        if (retired) return;
         await terminateIncarnation();
-        const ref = store.getMeta().snapshot?.ref;
-        if (ref !== undefined && engine.releaseSnapshot) {
-          await engine.releaseSnapshot(ref);
+        if (releaseSnapshotOnRetire && engine.releaseSnapshot) {
+          const ref = store.getMeta().snapshot?.ref;
+          if (ref !== undefined) await engine.releaseSnapshot(ref);
         }
+        retired = true;
       });
     },
   });

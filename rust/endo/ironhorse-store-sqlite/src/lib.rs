@@ -20,10 +20,9 @@
 //! `designs/daemon-sqlite-shutdown-checkpoint.md`): `journal_mode=WAL`
 //! and `foreign_keys=ON` at open, one connection owned by the worker's
 //! thread, and an explicit [`SqliteHeapStore::close`] that performs the
-//! full last-connection close — after it returns, the `.sqlite` file is
-//! self-contained (the WAL is folded in and the `-wal`/`-shm` sidecars
-//! removed), so file-level snapshot/handoff of a suspended worker's
-//! heap is single-file-safe.
+//! full last-connection close. After a successful fold the WAL is removed
+//! and the `.sqlite` file is self-contained for file-level snapshot and
+//! handoff. The worker keeps its WAL index in memory.
 //!
 //! The crate lives daemon-side (under `rust/endo/`, in the root
 //! workspace) and NOT in the `rust/engine` workspace, which stays
@@ -31,6 +30,7 @@
 //! layout); SQLite's C is the same bundled `rusqlite` the daemon
 //! already compiles.
 
+use std::cell::Cell;
 use std::path::Path;
 
 use ironhorse_snapshot::store::{
@@ -42,7 +42,7 @@ use ironhorse_snapshot::store_sections::{
     SmallSection, SECTIONED_SCHEMA, SMALL_SECTION_COUNT, WEAK_SECTIONS_SCHEMA,
 };
 use ironhorse_snapshot::SnapshotError;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{config::DbConfig, params, Connection, OpenFlags, OptionalExtension};
 
 /// Map a rusqlite failure into the store vocabulary. SQLite errors are
 /// I/O-class faults (a crashed crank at the machine surface), never
@@ -127,6 +127,91 @@ fn edge_pairs_current(conn: &Connection, epoch: u64) -> Result<bool, StoreError>
     .map_err(sql_err)
 }
 
+// SQLite encodes a BLOB's length in its record header as 12 + 2 * length.
+// In these bands the payload uses four bytes and the reserve uses two.
+const ARRAY_PAYLOAD_BAND: std::ops::Range<usize> = 1024 * 1024..(1 << 28) / 2 - 6;
+const ARRAY_RESERVE_BAND: std::ops::RangeInclusive<usize> = 2048..=6144;
+const ARRAY_RESERVE_INITIAL: usize = 4096;
+
+/// Return the reserve for the next Arrays row, or `None` if the table
+/// still has only the original three columns. Keeping the record size
+/// fixed lets SQLite skip unchanged overflow pages on its overwrite path.
+/// The reserve is storage slack; the payload and digest stay canonical.
+fn array_section_reserve(
+    conn: &Connection,
+    payload_len: usize,
+) -> Result<Option<usize>, StoreError> {
+    // req: IH-RECOVERY-RESERVE-1
+    let has_reserve: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_info('small_sections') WHERE name = 'reserve')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(sql_err)?;
+    if !ARRAY_PAYLOAD_BAND.contains(&payload_len) {
+        return Ok(has_reserve.then_some(0));
+    }
+    if !has_reserve {
+        // The caller owns the authorized write transaction. Older writers
+        // name their columns and leave the added reserve alone on update.
+        conn.execute_batch(
+            "ALTER TABLE small_sections ADD COLUMN reserve BLOB NOT NULL DEFAULT X''",
+        )
+        .map_err(sql_err)?;
+        return Ok(Some(ARRAY_RESERVE_INITIAL));
+    }
+    let prior: Option<(usize, usize)> = conn
+        .query_row(
+            "SELECT length(bytes), length(reserve) FROM small_sections WHERE id = ?1",
+            [i64::from(SmallSection::Arrays.id())],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(sql_err)?;
+    let reserve = prior
+        .filter(|(bytes, reserve)| {
+            ARRAY_PAYLOAD_BAND.contains(bytes) && ARRAY_RESERVE_BAND.contains(reserve)
+        })
+        .and_then(|(bytes, reserve)| (bytes + reserve).checked_sub(payload_len))
+        .filter(|reserve| ARRAY_RESERVE_BAND.contains(reserve))
+        .unwrap_or(ARRAY_RESERVE_INITIAL);
+    Ok(Some(reserve))
+}
+
+fn write_sections<'a>(
+    conn: &Connection,
+    sections: impl Iterator<Item = (SmallSection, &'a [u8])>,
+) -> Result<(), StoreError> {
+    let mut upsert = conn
+        .prepare(
+            "INSERT INTO small_sections (id, bytes, hash) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET bytes = excluded.bytes, hash = excluded.hash",
+        )
+        .map_err(sql_err)?;
+    for (section, bytes) in sections {
+        let id = i64::from(section.id());
+        let hash = section_hash(section, bytes);
+        if section == SmallSection::Arrays {
+            if let Some(reserve) = array_section_reserve(conn, bytes.len())? {
+                conn.execute(
+                    "INSERT INTO small_sections (id, bytes, hash, reserve)
+                     VALUES (?1, ?2, ?3, zeroblob(?4))
+                     ON CONFLICT(id) DO UPDATE SET bytes = excluded.bytes, hash = excluded.hash,
+                                                  reserve = excluded.reserve",
+                    params![id, bytes, &hash[..], reserve],
+                )
+                .map_err(sql_err)?;
+                continue;
+            }
+        }
+        upsert
+            .execute(params![id, bytes, &hash[..]])
+            .map_err(sql_err)?;
+    }
+    Ok(())
+}
+
 /// The caller owns a transaction so section rows and their manifest are
 /// atomic. A sectioned `schema` writes the sections it frames
 /// ([`section_count_at`]): a migration write to an older schema's layout
@@ -152,18 +237,10 @@ fn write_small_state(conn: &Connection, schema: u32, bytes: &[u8]) -> Result<(),
          );"
     ))
     .map_err(sql_err)?;
-    let mut upsert = conn
-        .prepare(
-            "INSERT INTO small_sections (id, bytes, hash) VALUES (?1, ?2, ?3)
-         ON CONFLICT(id) DO UPDATE SET bytes = excluded.bytes, hash = excluded.hash",
-        )
-        .map_err(sql_err)?;
-    for (id, payload) in sections.iter().enumerate() {
-        let hash = section_hash(SmallSection::from_id(id as u32)?, payload);
-        upsert
-            .execute(params![id as i64, payload, &hash[..]])
-            .map_err(sql_err)?;
-    }
+    write_sections(
+        conn,
+        SmallSection::ALL.into_iter().zip(sections.iter().copied()),
+    )?;
     // A write to an older schema's layout leaves no row that layout lacks.
     conn.execute(
         "DELETE FROM small_sections WHERE id >= ?1",
@@ -205,23 +282,12 @@ fn read_section_hashes(conn: &Connection) -> Result<[[u8; 32]; SMALL_SECTION_COU
 }
 
 fn write_section_updates(conn: &Connection, updates: &[SectionUpdate]) -> Result<(), StoreError> {
-    let mut upsert = conn
-        .prepare(
-            "INSERT INTO small_sections (id, bytes, hash) VALUES (?1, ?2, ?3)
-         ON CONFLICT(id) DO UPDATE SET bytes = excluded.bytes, hash = excluded.hash",
-        )
-        .map_err(sql_err)?;
-    for update in updates {
-        let hash = ironhorse_snapshot::store_sections::section_hash(update.section, &update.bytes);
-        upsert
-            .execute(params![
-                update.section.id() as i64,
-                &update.bytes,
-                &hash[..]
-            ])
-            .map_err(sql_err)?;
-    }
-    Ok(())
+    write_sections(
+        conn,
+        updates
+            .iter()
+            .map(|update| (update.section, update.bytes.as_slice())),
+    )
 }
 
 /// Read the small state back from its section rows, as many as the
@@ -259,22 +325,45 @@ fn read_sectioned_state(conn: &Connection, schema: u32) -> Result<Vec<u8>, Store
 #[derive(Debug)]
 pub struct SqliteHeapStore {
     conn: Connection,
+    point_manifest_checked: Option<Cell<bool>>,
 }
+
+type WalFence<'a> = &'a mut dyn FnMut(&Path) -> Result<(), StoreError>;
 
 impl SqliteHeapStore {
     /// Open (creating if absent) the heap store at `path`, applying the
     /// daemon's connection discipline (WAL, foreign keys) and the
     /// schema. A file that is not a SQLite database fails closed here.
     pub fn open(path: impl AsRef<Path>) -> Result<SqliteHeapStore, StoreError> {
-        let conn = Connection::open(path).map_err(sql_err)?;
-        Self::init(conn, false)
+        let path = path.as_ref();
+        // SQLite URIs can override the private-cache flag with cache=shared.
+        // Connections sharing a page cache can write under the same file lock.
+        let private = !path.as_os_str().as_encoded_bytes().starts_with(b"file:");
+        let flags = OpenFlags::default() | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE;
+        let conn = Connection::open_with_flags(path, flags).map_err(sql_err)?;
+        Self::init(conn, false, private, None)
+    }
+
+    /// Resume a supervised worker's existing on-disk heap. Under the exclusive writer
+    /// lock, pass the WAL path to the durability fence before stamping the
+    /// database, initializing its schema, repairing indexes or allowing a fold.
+    /// If the fence fails, closing the connection preserves the surviving WAL.
+    pub fn open_with_wal_fence(
+        path: impl AsRef<Path>,
+        mut fence: impl FnMut(&Path) -> Result<(), StoreError>,
+    ) -> Result<SqliteHeapStore, StoreError> {
+        let flags = (OpenFlags::default() | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE)
+            - OpenFlags::SQLITE_OPEN_URI
+            - OpenFlags::SQLITE_OPEN_CREATE;
+        let conn = Connection::open_with_flags(path, flags).map_err(sql_err)?;
+        Self::init(conn, false, true, Some(&mut fence))
     }
 
     /// An in-memory store for tests and ephemeral use. Same schema and
     /// semantics; nothing durable.
     pub fn open_in_memory() -> Result<SqliteHeapStore, StoreError> {
         let conn = Connection::open_in_memory().map_err(sql_err)?;
-        Self::init(conn, true)
+        Self::init(conn, true, true, None)
     }
 
     /// The `PRAGMA application_id` stamp: `IRON` as a big-endian u32 —
@@ -284,7 +373,22 @@ impl SqliteHeapStore {
     /// review's foreign-database finding).
     const APPLICATION_ID: i32 = i32::from_be_bytes(*b"IRON");
 
-    fn init(conn: Connection, in_memory: bool) -> Result<SqliteHeapStore, StoreError> {
+    fn init(
+        conn: Connection,
+        in_memory: bool,
+        private: bool,
+        wal_fence: Option<WalFence<'_>>,
+    ) -> Result<SqliteHeapStore, StoreError> {
+        // req: IH-RECOVERY-RESYNC-1
+        // A failed open drops this connection. Inhibit SQLite's implicit
+        // checkpoints before even reading the header or recovering the WAL.
+        if wal_fence.is_some() {
+            conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+                .map_err(sql_err)?;
+            conn.execute_batch("PRAGMA wal_autocheckpoint = 0")
+                .map_err(sql_err)?;
+        }
+
         // A read-only database (a write-protected file, or a `mode=ro`
         // URI) cannot take the exclusive lock below: SQLite runs BEGIN
         // IMMEDIATE there as a plain read transaction, with no lock and no
@@ -301,10 +405,31 @@ impl SqliteHeapStore {
                 "open a read-only sqlite database (open locks it for writing)",
             ));
         }
-        // Foreign-database gate before anything else touches the file.
+
+        // req: IH-RECOVERY-OPEN-1
+        // Set the connection-local mode before the first read. When SQLite
+        // opens a WAL in EXCLUSIVE mode, it takes the database lock and
+        // keeps the WAL index in memory instead of creating a -shm file.
+        // Even an application_id read in normal mode opens the WAL index.
+        conn.busy_timeout(std::time::Duration::from_millis(5000))
+            .map_err(sql_err)?;
+        let lock_mode: String = conn
+            .query_row("PRAGMA locking_mode=EXCLUSIVE", [], |r| r.get(0))
+            .map_err(sql_err)?;
+        if !lock_mode.eq_ignore_ascii_case("exclusive") {
+            return Err(StoreError::Io(format!(
+                "sqlite: locking_mode=EXCLUSIVE refused (got {lock_mode})"
+            )));
+        }
+
+        // Check the file identity before changing its journal mode or schema.
         let app_id: i32 = conn
             .query_row("PRAGMA application_id", [], |r| r.get(0))
             .map_err(sql_err)?;
+        let stamp = || {
+            conn.execute_batch(&format!("PRAGMA application_id = {}", Self::APPLICATION_ID))
+                .map_err(sql_err)
+        };
         if app_id == 0 {
             // Unstamped: acceptable only for a genuinely fresh database
             // (no tables at all) — an unstamped populated database is
@@ -321,8 +446,9 @@ impl SqliteHeapStore {
                     "sqlite: foreign database (populated, unstamped)",
                 )));
             }
-            conn.execute_batch(&format!("PRAGMA application_id = {}", Self::APPLICATION_ID))
-                .map_err(sql_err)?;
+            if wal_fence.is_none() {
+                stamp()?;
+            }
         } else if app_id != Self::APPLICATION_ID {
             // Not a heap store, which a retry cannot change: the file
             // store's foreign-magic refusal, in the same vocabulary.
@@ -331,31 +457,8 @@ impl SqliteHeapStore {
             )));
         }
 
-        // WAL + foreign keys per the daemon defaults
-        // (daemon-endo-rust-sqlite), plus the busy wait and the pinned
-        // autocheckpoint threshold those designs specify. The
-        // journal-mode pragma reports the resulting mode; anything but
-        // `wal` (or `memory`, for the in-memory tests) means the
-        // documented WAL discipline is not actually in force, and the
-        // silent fallback the review flagged must fail closed instead.
-        conn.busy_timeout(std::time::Duration::from_millis(5000))
-            .map_err(sql_err)?;
-        // Enforce the documented single-writer-per-path model instead
-        // of assuming it (the collaborator review's finding): under
-        // EXCLUSIVE locking a connection never releases a lock it has
-        // taken, and open takes the database's exclusive lock below, so
-        // a stray second opener fails closed with SQLITE_BUSY at its
-        // first query (our application_id gate) rather than silently
-        // racing. In-memory databases report "exclusive" trivially
-        // (nothing shares them).
-        let lock_mode: String = conn
-            .query_row("PRAGMA locking_mode=EXCLUSIVE", [], |r| r.get(0))
-            .map_err(sql_err)?;
-        if !lock_mode.eq_ignore_ascii_case("exclusive") {
-            return Err(StoreError::Io(format!(
-                "sqlite: locking_mode=EXCLUSIVE refused (got {lock_mode})"
-            )));
-        }
+        // Require WAL per the daemon defaults (daemon-endo-rust-sqlite),
+        // checking SQLite's reported mode to catch silent fallback.
         let mode: String = conn
             .query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))
             .map_err(sql_err)?;
@@ -368,18 +471,23 @@ impl SqliteHeapStore {
                 "sqlite: journal_mode=WAL refused (got {mode})"
             )));
         }
-        // Take that lock now, explicitly. SQLite acquires it at the
-        // connection's first write transaction (the application_id read
-        // above ran before EXCLUSIVE was set), and opening a current
-        // store writes nothing: its edge index is trusted below, not
-        // rebuilt. An empty IMMEDIATE transaction takes the lock without
-        // writing a page, and EXCLUSIVE keeps it until close. The
-        // per-open edge rebuild used to take it as a side effect; with
-        // neither, a second connection could open, read, and write a
-        // store this one had just opened. (A read-only database, where
-        // this takes no lock, was refused at the top.)
+        // Ensure the writer lock is held even if no work above acquired it.
+        // An empty IMMEDIATE transaction takes it without writing a page,
+        // and EXCLUSIVE keeps it until close.
         conn.execute_batch("BEGIN IMMEDIATE; COMMIT;")
             .map_err(sql_err)?;
+        let defer_stamp = app_id == 0 && wal_fence.is_some();
+        if let Some(fence) = wal_fence {
+            // Ask SQLite for the resolved main filename. The fence opens only
+            // the WAL and its directory: closing another fd for the main file
+            // could release SQLite's process-scoped POSIX locks.
+            let main = conn.path().filter(|name| !name.is_empty()).ok_or_else(|| {
+                StoreError::Io("sqlite: worker heap has no filesystem path".into())
+            })?;
+            fence(Path::new(&format!("{main}-wal")))?;
+            conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)
+                .map_err(sql_err)?;
+        }
         conn.execute_batch("PRAGMA wal_autocheckpoint = 1000")
             .map_err(sql_err)?;
         // Pin durability explicitly rather than riding the build-time
@@ -398,6 +506,9 @@ impl SqliteHeapStore {
             return Err(StoreError::Io(format!(
                 "sqlite: synchronous=FULL refused (got {sync})"
             )));
+        }
+        if defer_stamp {
+            stamp()?;
         }
         conn.execute_batch(
             "PRAGMA foreign_keys=ON;
@@ -492,7 +603,10 @@ impl SqliteHeapStore {
         // restamp on the callback-table signature this connection has no
         // way to know (review wave 4, F2). The EXCLUSIVE locking taken
         // above still makes that later in-place restamp safe.
-        Ok(SqliteHeapStore { conn })
+        Ok(SqliteHeapStore {
+            conn,
+            point_manifest_checked: private.then(|| Cell::new(false)),
+        })
     }
 
     /// Rebuild `edge_pairs` from the `page_edges` rows. Open runs this
@@ -552,33 +666,49 @@ impl SqliteHeapStore {
     }
 
     /// The full last-connection close of the shutdown-checkpoint
-    /// contract: checkpoints the WAL into the main file and removes the
-    /// sidecars, leaving a self-contained single file safe to copy or
-    /// hand off. Consume-on-close mirrors the daemon's "no database
-    /// request after close" invariant.
+    /// contract. A successful fold checkpoints the WAL into the main file
+    /// and removes the WAL, leaving a self-contained file safe to copy or
+    /// hand off. A shared-memory index from a previous writer may remain.
     ///
-    /// The single-file invariant holds only once this returns `Ok`: a
-    /// dropped (not closed) store runs `Connection`'s `Drop`, which
-    /// swallows any checkpoint error, and may leave live `-wal`/`-shm`
-    /// sidecars beside the file. Committed epochs are still durable
-    /// either way (WAL + `synchronous=FULL`); only the
-    /// one-self-contained-file property needs the explicit close.
+    /// SQLite can leave a WAL after a failed fold even if close returns
+    /// `Ok`. Callers that copy the main file must check that the WAL is
+    /// gone. Committed epochs are durable in the WAL under `synchronous=FULL`.
     pub fn close(self) -> Result<(), StoreError> {
         self.conn.close().map_err(|(_conn, e)| sql_err(e))
     }
 
     fn stored_manifest(conn: &Connection) -> Result<Option<StoreManifest>, StoreError> {
+        // req: IH-NATIVE-CHECKPOINT-1
         let bytes: Option<Vec<u8>> = conn
-            .query_row(
-                "SELECT value FROM meta WHERE key = ?1",
-                params![META_MANIFEST],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT value FROM meta WHERE key = ?1")
+            .map_err(sql_err)?
+            .query_row(params![META_MANIFEST], |row| row.get(0))
             .optional()
             .map_err(sql_err)?;
         match bytes {
             None => Ok(None),
             Some(b) => Ok(Some(StoreManifest::decode(&b)?)),
+        }
+    }
+
+    // req: IH-NATIVE-CHECKPOINT-1
+    // req: IH-RECOVERY-OBJECTS-1
+    // The exclusive private connection can reuse one successful check until
+    // its next write attempt. Absence and decode errors always stay live.
+    fn check_point_manifest(&self) -> Result<(), StoreError> {
+        if self.point_manifest_checked.as_ref().is_some_and(Cell::get) {
+            return Ok(());
+        }
+        self.manifest()?;
+        if let Some(checked) = &self.point_manifest_checked {
+            checked.set(true);
+        }
+        Ok(())
+    }
+
+    fn invalidate_point_manifest(&mut self) {
+        if let Some(checked) = &self.point_manifest_checked {
+            checked.set(false);
         }
     }
 
@@ -683,6 +813,7 @@ impl HeapStore for SqliteHeapStore {
         to: &StoreManifest,
         small: &[u8],
     ) -> Result<(), StoreError> {
+        self.invalidate_point_manifest();
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -974,30 +1105,24 @@ impl HeapStore for SqliteHeapStore {
         // report `Empty` for a store with no committed epoch, and
         // `MissingRow` only for a committed store lacking the row
         // (the review's parity table).
-        if Self::stored_manifest(&self.conn)?.is_none() {
-            return Err(StoreError::Empty);
-        }
+        self.check_point_manifest()?;
+        // req: IH-NATIVE-CHECKPOINT-1
         self.conn
-            .query_row(
-                "SELECT bytes FROM slot_pages WHERE page = ?1",
-                params![page as i64],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT bytes FROM slot_pages WHERE page = ?1")
+            .map_err(sql_err)?
+            .query_row(params![page as i64], |row| row.get(0))
             .optional()
             .map_err(sql_err)?
             .ok_or(StoreError::MissingRow("slot page", page))
     }
 
     fn read_chunk_extent(&self, ext: u32) -> Result<Vec<u8>, StoreError> {
-        if Self::stored_manifest(&self.conn)?.is_none() {
-            return Err(StoreError::Empty);
-        }
+        self.check_point_manifest()?;
+        // req: IH-NATIVE-CHECKPOINT-1
         self.conn
-            .query_row(
-                "SELECT bytes FROM chunk_exts WHERE ext = ?1",
-                params![ext as i64],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT bytes FROM chunk_exts WHERE ext = ?1")
+            .map_err(sql_err)?
+            .query_row(params![ext as i64], |row| row.get(0))
             .optional()
             .map_err(sql_err)?
             .ok_or(StoreError::MissingRow("chunk extent", ext))
@@ -1089,15 +1214,12 @@ impl HeapStore for SqliteHeapStore {
     }
 
     fn read_free_seg(&self, seg: u32) -> Result<Vec<u8>, StoreError> {
-        if Self::stored_manifest(&self.conn)?.is_none() {
-            return Err(StoreError::Empty);
-        }
+        self.check_point_manifest()?;
+        // req: IH-NATIVE-CHECKPOINT-1
         self.conn
-            .query_row(
-                "SELECT bytes FROM free_segs WHERE seg = ?1",
-                params![seg as i64],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT bytes FROM free_segs WHERE seg = ?1")
+            .map_err(sql_err)?
+            .query_row(params![seg as i64], |row| row.get(0))
             .optional()
             .map_err(sql_err)?
             .ok_or(StoreError::MissingRow("free segment", seg))
@@ -1107,6 +1229,7 @@ impl HeapStore for SqliteHeapStore {
         &mut self,
         verify: &mut ironhorse_snapshot::store::CommitVerifier<'_>,
     ) -> Result<(), StoreError> {
+        self.invalidate_point_manifest();
         // IMMEDIATE: take the writer lock up front so a concurrent
         // commit serializes under busy_timeout instead of surfacing
         // SQLITE_BUSY_SNAPSHOT on the mid-transaction read-to-write
@@ -1181,18 +1304,22 @@ impl HeapStore for SqliteHeapStore {
                 .map_err(sql_err)?;
             }
 
+            // req: IH-RECOVERY-EDGES-1
             // Page-edge summaries (phase 6): upsert the dirty pages'
             // summaries, drop those beyond the new geometry. Grown
             // pages are necessarily dirty, so every page in range has
             // a row by induction. The normalized `edge_pairs` twin
             // (phase 10) is maintained in the SAME transaction from
-            // the same batch rows, so the derived index can never
-            // drift from its source across a commit.
+            // the same batch rows. Open rebuilds a stale index, so later
+            // checkpoints can reuse pairs for byte-identical summaries.
+            // The first checkpoint replaces both even if rows already exist.
             {
+                let initial = stored.is_none();
                 let mut upsert = tx
                     .prepare(
                         "INSERT INTO page_edges (page, targets) VALUES (?1, ?2)
-                         ON CONFLICT(page) DO UPDATE SET targets = excluded.targets",
+                         ON CONFLICT(page) DO UPDATE SET targets = excluded.targets
+                         WHERE ?3 OR page_edges.targets IS NOT excluded.targets",
                     )
                     .map_err(sql_err)?;
                 let mut clear_pairs = tx
@@ -1206,9 +1333,12 @@ impl HeapStore for SqliteHeapStore {
                     for t in targets {
                         blob.extend_from_slice(&t.to_be_bytes());
                     }
-                    upsert
-                        .execute(params![*page as i64, blob])
+                    let changed = upsert
+                        .execute(params![*page as i64, blob, initial])
                         .map_err(sql_err)?;
+                    if changed == 0 {
+                        continue;
+                    }
                     clear_pairs
                         .execute(params![*page as i64])
                         .map_err(sql_err)?;
@@ -1249,6 +1379,11 @@ impl HeapStore for SqliteHeapStore {
                 // bounded by the initial full snapshot, never a warmed checkpoint.
                 let small = ironhorse_snapshot::store_sections::merge_framed(None, batch)?;
                 write_small_state(&tx, batch.manifest.store_schema, &small)?;
+            } else if let Some(updates) = &batch.small_updates {
+                // req: IH-RECOVERY-ARRAYS-1
+                // The verifier already admitted these bytes. Borrow them until
+                // SQLite finishes the write, including large Array payloads.
+                write_section_updates(&tx, updates)?;
             } else {
                 let updates = ironhorse_snapshot::store_sections::batch_updates(batch)?;
                 write_section_updates(&tx, &updates)?;
@@ -1281,6 +1416,117 @@ mod tests {
 
     fn sig() -> Signature {
         Signature::new("ironhorse-worker-v1")
+    }
+
+    // req: IH-RECOVERY-EDGES-1
+    #[test]
+    fn scalar_checkpoint_reuses_unchanged_page_edges() {
+        let dir = tmp_dir("scalar-page-edges");
+        let path = dir.join("worker-heap.sqlite");
+        let signature = sig();
+        let mut machine = Interp::new();
+        let (init, names) = ironhorse_compile::compile_atoms("var score = 41; score").unwrap();
+        machine.link_intrinsics(&ironhorse_vm::parse_symbols(&names));
+        let outcome = machine.run(&init);
+        assert!(
+            outcome.completed,
+            "initial crank halted: {:?}",
+            outcome.halt
+        );
+        assert_eq!(outcome.result, "41");
+        let mut store = SqliteHeapStore::open(&path).unwrap();
+        drop(
+            begin_store_session(machine, &signature, &mut store)
+                .map_err(|(_, e)| e)
+                .unwrap(),
+        );
+        store.close().unwrap();
+
+        let mut store = SqliteHeapStore::open(&path).unwrap();
+        let mut session = resume_from_store(&store, &signature).unwrap();
+        let prior_edges = store.page_edges().unwrap();
+        // Connection-local counters observe mutations even when the submitted
+        // bytes match. Their own writes stay outside the heap database and WAL.
+        store
+            .conn
+            .execute_batch("CREATE TEMP TABLE row_writes (table_name TEXT, op TEXT, page INTEGER)")
+            .unwrap();
+        for table in ["slot_pages", "page_edges", "edge_pairs"] {
+            for (op, row) in [("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")] {
+                store
+                    .conn
+                    .execute_batch(&format!(
+                        "CREATE TEMP TRIGGER count_{table}_{op} AFTER {op} ON main.{table}
+                         BEGIN INSERT INTO row_writes VALUES ('{table}', '{op}', {row}.page); END;"
+                    ))
+                    .unwrap();
+            }
+        }
+
+        let (edit, names) = ironhorse_compile::compile_atoms("score = score + 1").unwrap();
+        let edit = session
+            .machine_mut()
+            .relink_crank(&edit, &ironhorse_vm::parse_symbols(&names))
+            .unwrap();
+        let outcome = session.machine_mut().run(&edit);
+        assert!(outcome.completed, "edit crank halted: {:?}", outcome.halt);
+        assert_eq!(outcome.result, "42");
+        let epoch = checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        assert_eq!(epoch, 2);
+        assert!(edge_pairs_current(&store.conn, epoch).unwrap());
+
+        let written_pages: Vec<usize> = store
+            .conn
+            .prepare(
+                "SELECT page FROM row_writes WHERE table_name = 'slot_pages' AND op = 'UPDATE'",
+            )
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert!(
+            written_pages
+                .iter()
+                .any(|&page| !prior_edges[page].is_empty()),
+            "the edit must update a slot page with existing outgoing edges"
+        );
+        let counts: Vec<(String, String, usize)> = store
+            .conn
+            .prepare(
+                "SELECT table_name, op, count(*) FROM row_writes
+                 GROUP BY table_name, op ORDER BY table_name, op",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        drop(session);
+        store.close().unwrap();
+
+        let store = SqliteHeapStore::open(&path).unwrap();
+        assert_eq!(store.manifest().unwrap().epoch, epoch);
+        assert_eq!(store.page_edges().unwrap(), prior_edges);
+        ironhorse_snapshot::store::validate_store_content(&store, &signature).unwrap();
+        let mut session = resume_from_store(&store, &signature).unwrap();
+        let (read, names) = ironhorse_compile::compile_atoms("score").unwrap();
+        let read = session
+            .machine_mut()
+            .relink_crank(&read, &ironhorse_vm::parse_symbols(&names))
+            .unwrap();
+        let outcome = session.machine_mut().run(&read);
+        assert!(outcome.completed, "read crank halted: {:?}", outcome.halt);
+        assert_eq!(outcome.result, "42");
+        drop(session);
+        store.close().unwrap();
+
+        eprintln!("scalar checkpoint SQLite row writes: {counts:?}");
+        assert_eq!(
+            counts,
+            vec![("slot_pages".into(), "UPDATE".into(), written_pages.len())],
+            "unchanged page summaries and reverse edges must avoid SQLite row writes"
+        );
     }
 
     #[test]
@@ -1367,6 +1613,340 @@ mod tests {
                 .snapshot_image(&sig())
                 .unwrap()
                 .into_image()
+        );
+    }
+
+    const LARGE_ARRAY: &str = "var a = []; for (let i = 0; i < 50000; i++) a[i] = i; 0";
+
+    fn run_array_crank(machine: &mut Interp, source: &str) -> String {
+        let (code, names) = ironhorse_compile::compile_atoms(source).unwrap();
+        let names = ironhorse_vm::parse_symbols(&names);
+        let code = if machine.program_symbol_names().is_empty() {
+            machine.link_intrinsics(&names);
+            code
+        } else {
+            machine.relink_crank(&code, &names).unwrap()
+        };
+        let outcome = machine.run(&code);
+        assert!(outcome.completed, "{:?}", outcome.halt);
+        outcome.result
+    }
+
+    fn array_payload(small: &[u8]) -> &[u8] {
+        ironhorse_snapshot::store_sections::split_small_state(small).unwrap()
+            [SmallSection::Arrays.id() as usize]
+    }
+
+    fn legacy_array_write(conn: &Connection, bytes: &[u8]) {
+        let hash = section_hash(SmallSection::Arrays, bytes);
+        conn.execute(
+            "INSERT INTO small_sections (id, bytes, hash) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET bytes = excluded.bytes, hash = excluded.hash",
+            params![SmallSection::Arrays.id(), bytes, &hash[..]],
+        )
+        .unwrap();
+    }
+
+    fn array_record_lengths(conn: &Connection) -> (usize, usize) {
+        let (bytes, reserve, zeroed): (usize, usize, bool) = conn
+            .query_row(
+                "SELECT length(bytes), length(reserve), reserve = zeroblob(length(reserve))
+                 FROM small_sections WHERE id = ?1",
+                [SmallSection::Arrays.id()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert!(zeroed, "reserve must contain only zero bytes");
+        (bytes, reserve)
+    }
+
+    // req: IH-RECOVERY-ARRAYS-1
+    #[test]
+    fn mixed_arrays_and_arguments_survive_rollback_retry_and_reopen() {
+        let dir = tmp_dir("mixed-array-retry");
+        let path = dir.join("heap.sqlite");
+        let signature = sig();
+        let mut store = SqliteHeapStore::open(&path).unwrap();
+        let mut machine = Interp::new();
+        run_array_crank(
+            &mut machine,
+            "var a = [17]; function capture(x,y) { return arguments; }
+             var saved = capture(23,31); 0",
+        );
+        let mut session = begin_store_session(machine, &signature, &mut store)
+            .map_err(|(_, e)| e)
+            .unwrap();
+        let before = store.manifest().unwrap();
+        let inspect = "a.length + ':' + (1 in a) + ':' + a[0] + ':' + saved[0] + ':' + saved[1]";
+        run_array_crank(session.machine_mut(), "a[7] = 41; saved[1] = 37; 0");
+        store
+            .conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER abort_mixed BEFORE UPDATE ON meta WHEN NEW.key = 'manifest'
+             BEGIN SELECT RAISE(ABORT, 'mixed rollback'); END;",
+            )
+            .unwrap();
+        assert!(matches!(
+            checkpoint_to_store(&mut session, &signature, &mut store),
+            Err(StoreError::Io(message)) if message.contains("mixed rollback")
+        ));
+        store.close().unwrap();
+
+        let mut store = SqliteHeapStore::open(&path).unwrap();
+        assert_eq!(store.manifest().unwrap(), before);
+        let mut recovered = resume_from_store(&store, &signature).unwrap();
+        assert_eq!(
+            run_array_crank(recovered.machine_mut(), inspect),
+            "1:false:17:23:31"
+        );
+        drop(recovered);
+
+        checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        let image = session
+            .machine()
+            .snapshot_image(&signature)
+            .unwrap()
+            .into_image();
+        assert_eq!(store_to_image(&store).unwrap(), image);
+        store.close().unwrap();
+        let store = SqliteHeapStore::open(&path).unwrap();
+        let mut recovered = resume_from_store(&store, &signature).unwrap();
+        assert_eq!(
+            run_array_crank(recovered.machine_mut(), inspect),
+            "8:false:17:23:37"
+        );
+        assert_eq!(run_array_crank(recovered.machine_mut(), "a[7]"), "41");
+    }
+
+    // req: IH-RECOVERY-RESERVE-1
+    #[test]
+    fn array_reserve_preserves_old_sql_and_rolls_back_schema_creation() {
+        let dir = tmp_dir("array-reserve-old-sql");
+        let path = dir.join("heap.sqlite");
+        let signature = sig();
+        let column_count = |store: &SqliteHeapStore| -> usize {
+            store
+                .conn
+                .query_row(
+                    "SELECT count(*) FROM pragma_table_info('small_sections')",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+
+        let mut store = SqliteHeapStore::open(&path).unwrap();
+        let mut machine = Interp::new();
+        run_array_crank(&mut machine, "var a = [1, 2, 3]; 0");
+        drop(
+            begin_store_session(machine, &signature, &mut store)
+                .map_err(|(_, e)| e)
+                .unwrap(),
+        );
+        assert_eq!(column_count(&store), 3);
+        store.close().unwrap();
+
+        let mut store = SqliteHeapStore::open(&path).unwrap();
+        assert_eq!(column_count(&store), 3);
+        let mut session = resume_from_store(&store, &signature).unwrap();
+        assert_eq!(run_array_crank(session.machine_mut(), "a[0]"), "1");
+        run_array_crank(session.machine_mut(), "a[0] = 7");
+        checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        assert_eq!(column_count(&store), 3);
+        let prior = store.manifest().unwrap();
+        let prior_image = store_to_image(&store).unwrap();
+
+        store
+            .conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER abort_array_reserve BEFORE UPDATE ON meta
+             WHEN NEW.key = 'manifest'
+             BEGIN SELECT RAISE(ABORT, 'array reserve manifest failure'); END;",
+            )
+            .unwrap();
+        run_array_crank(
+            session.machine_mut(),
+            "for (let i = 3; i < 50000; i++) a[i] = i; 0",
+        );
+        assert!(matches!(
+            checkpoint_to_store(&mut session, &signature, &mut store),
+            Err(StoreError::Io(message)) if message.contains("array reserve manifest failure")
+        ));
+        assert_eq!(column_count(&store), 3, "adding the column rolled back");
+        assert_eq!(store.manifest().unwrap(), prior);
+        assert!(store_to_image(&store).unwrap() == prior_image);
+        ironhorse_snapshot::store::validate_store_content(&store, &signature).unwrap();
+
+        store
+            .conn
+            .execute_batch("DROP TRIGGER abort_array_reserve")
+            .unwrap();
+        checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        assert_eq!(column_count(&store), 4);
+        let layout = array_record_lengths(&store.conn);
+        assert_eq!(layout.1, 4096);
+        drop(session);
+
+        // The previous writer can change the payload length without knowing
+        // about the reserve column. The next writer starts from the resulting row.
+        let mut image = store_to_image(&store).unwrap();
+        let array = image.arrays.iter_mut().find(|a| a.length == 50000).unwrap();
+        array.length += 1;
+        array.items.push((50000, ironhorse_vm::Slot::integer(29)));
+        let committed = store.manifest().unwrap();
+        let batch = image_to_batch_unchecked(&image, committed.epoch + 1, committed.token);
+        legacy_array_write(&store.conn, array_payload(&batch.small));
+        assert_eq!(array_record_lengths(&store.conn), (layout.0 + 24, layout.1));
+        store.close().unwrap();
+
+        let mut store = SqliteHeapStore::open(&path).unwrap();
+        ironhorse_snapshot::store::validate_store_content(&store, &signature).unwrap();
+        let mut session = resume_from_store(&store, &signature).unwrap();
+        assert_eq!(run_array_crank(session.machine_mut(), "a.length"), "50001");
+        assert_eq!(run_array_crank(session.machine_mut(), "a[50000]"), "29");
+        run_array_crank(session.machine_mut(), "a[50001] = 41");
+        checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        assert_eq!(
+            array_record_lengths(&store.conn),
+            (layout.0 + 48, layout.1 - 24)
+        );
+    }
+
+    // req: IH-RECOVERY-RESERVE-1
+    #[test]
+    fn array_reserve_reuses_capacity_until_a_bound_is_crossed() {
+        let signature = sig();
+        let mut store = SqliteHeapStore::open_in_memory().unwrap();
+        let mut machine = Interp::new();
+        run_array_crank(&mut machine, LARGE_ARRAY);
+        let mut session = begin_store_session(machine, &signature, &mut store)
+            .map_err(|(_, e)| e)
+            .unwrap();
+        let (size, reserve) = array_record_lengths(&store.conn);
+        assert_eq!(reserve, 4096);
+        let index = SmallSection::Arrays.id() as usize;
+        let mut prior_hash = store.small_section_hashes().unwrap()[index];
+
+        // Each added dense item occupies 24 bytes. The 85-item change fits
+        // the reserve window in both directions; the 86th item crosses it.
+        for (source, expected) in [
+            ("a[0] = 31", (size, 4096)),
+            (
+                "for (let i = 50000; i < 50085; i++) a[i] = i; 0",
+                (size + 2040, 2056),
+            ),
+            ("a[50085] = 50085", (size + 2064, 4096)),
+            ("a.length = 50001", (size + 24, 6136)),
+            ("a.length = 50000", (size, 4096)),
+            ("a[50000] = 50000", (size + 24, 4072)),
+            ("a.length = 3", (88, 0)),
+        ] {
+            run_array_crank(session.machine_mut(), source);
+            checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+            assert_eq!(array_record_lengths(&store.conn), expected, "{source}");
+            let small = store.read_small_state().unwrap();
+            let digest = section_hash(SmallSection::Arrays, array_payload(&small));
+            assert_eq!(store.small_section_hashes().unwrap()[index], digest);
+            assert_ne!(digest, prior_hash, "{source}");
+            prior_hash = digest;
+        }
+        let other_reserved: usize = store
+            .conn
+            .query_row(
+                "SELECT count(*) FROM small_sections WHERE id != ?1 AND length(reserve) != 0",
+                [SmallSection::Arrays.id()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(other_reserved, 0);
+        ironhorse_snapshot::store::validate_store_content(&store, &signature).unwrap();
+    }
+
+    // req: IH-RECOVERY-RESERVE-1
+    #[test]
+    fn array_reserve_keeps_size_changing_wal_sparse() {
+        let signature = sig();
+        let mut machine = Interp::new();
+        run_array_crank(&mut machine, LARGE_ARRAY);
+        let mut store = SqliteHeapStore::open_in_memory().unwrap();
+        let mut session = begin_store_session(machine, &signature, &mut store)
+            .map_err(|(_, e)| e)
+            .unwrap();
+        let old = store.read_small_state().unwrap();
+        run_array_crank(session.machine_mut(), "a[50000] = 50000");
+        checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        let new = store.read_small_state().unwrap();
+        let old = array_payload(&old);
+        let new = array_payload(&new);
+        assert_eq!(new.len(), old.len() + 24);
+
+        // A/B the actual previous UPSERT and the new write on the same
+        // payload and SQLite build. Isolate the section's contribution.
+        let dir = tmp_dir("array-reserve-wal");
+        let wal_len = |reserved| {
+            let path = dir.join(if reserved {
+                "reserved.sqlite"
+            } else {
+                "legacy.sqlite"
+            });
+            let write = |conn: &Connection, bytes: &[u8]| {
+                if reserved {
+                    write_section_updates(
+                        conn,
+                        &[SectionUpdate {
+                            section: SmallSection::Arrays,
+                            bytes: bytes.to_vec(),
+                        }],
+                    )
+                    .unwrap();
+                } else {
+                    legacy_array_write(conn, bytes);
+                }
+            };
+            let mut conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "PRAGMA page_size = 4096;
+                 PRAGMA journal_mode = WAL;
+                 CREATE TABLE small_sections (
+                    id INTEGER PRIMARY KEY, bytes BLOB NOT NULL, hash BLOB NOT NULL
+                 );",
+            )
+            .unwrap();
+            let tx = conn.transaction().unwrap();
+            write(&tx, old);
+            tx.commit().unwrap();
+            conn.close().unwrap();
+            let wal = path.with_extension("sqlite-wal");
+            assert!(!wal.exists());
+
+            let mut conn = Connection::open(&path).unwrap();
+            conn.execute_batch("PRAGMA wal_autocheckpoint = 0").unwrap();
+            let tx = conn.transaction().unwrap();
+            write(&tx, new);
+            tx.commit().unwrap();
+            let wal_bytes = wal.metadata().unwrap().len();
+            let (bytes, hash): (Vec<u8>, Vec<u8>) = conn
+                .query_row(
+                    "SELECT bytes, hash FROM small_sections WHERE id = ?1",
+                    [SmallSection::Arrays.id()],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert!(bytes == new, "stored payload changed");
+            assert_eq!(hash, section_hash(SmallSection::Arrays, new));
+            conn.close().unwrap();
+            wal_bytes
+        };
+        let legacy = wal_len(false);
+        let reserved = wal_len(true);
+        eprintln!("SQLite array update WAL bytes: legacy {legacy}, reserved {reserved}");
+        assert!(
+            legacy >= new.len() as u64 / 2,
+            "legacy WAL had only {legacy} bytes"
+        );
+        assert!(
+            reserved < legacy / 4,
+            "reserved WAL {reserved} vs legacy {legacy}"
         );
     }
 
@@ -1895,6 +2475,96 @@ mod tests {
         );
     }
 
+    // req: IH-NATIVE-CHECKPOINT-1
+    #[test]
+    fn point_reads_recheck_the_manifest_after_each_write_attempt() {
+        let mut store = SqliteHeapStore::open_in_memory().unwrap();
+        let expect_error = |store: &SqliteHeapStore, error: StoreError| {
+            assert_eq!(store.read_slot_page(0).unwrap_err(), error);
+            assert_eq!(store.read_chunk_extent(0).unwrap_err(), error);
+            assert_eq!(store.read_free_seg(0).unwrap_err(), error);
+        };
+        let warm = |store: &SqliteHeapStore| {
+            assert_eq!(
+                store.read_slot_page(u32::MAX).unwrap_err(),
+                StoreError::MissingRow("slot page", u32::MAX)
+            );
+            assert!(store.point_manifest_checked.as_ref().unwrap().get());
+        };
+        let cold = |store: &SqliteHeapStore| {
+            assert!(!store.point_manifest_checked.as_ref().unwrap().get())
+        };
+
+        expect_error(&store, StoreError::Empty);
+        cold(&store);
+        let mut machine = Interp::new();
+        assert!(machine.run(&PROG_A).completed);
+        let image = machine.snapshot_image(&sig()).unwrap();
+        let first = image_to_batch(&image, 1, CommitToken::ZERO);
+        store.commit(&first).unwrap();
+        let small = store.read_small_state().unwrap();
+        warm(&store);
+        assert!(store.commit(&first).is_err());
+        cold(&store);
+        warm(&store);
+        let second = image_to_batch(&image, 2, first.manifest.token);
+        store.commit(&second).unwrap();
+        cold(&store);
+        warm(&store);
+        assert!(store
+            .replace_for_migration(&first.manifest, &first.manifest, &small)
+            .is_err());
+        cold(&store);
+        warm(&store);
+        // Damage the new durable manifest inside a successful write. All point
+        // readers must surface the same decoder error as an explicit read.
+        store
+            .conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER damage AFTER UPDATE ON meta WHEN NEW.key = 'manifest'
+             BEGIN UPDATE meta SET value = x'00' WHERE key = NEW.key; END;",
+            )
+            .unwrap();
+        store
+            .replace_for_migration(&second.manifest, &second.manifest, &small)
+            .unwrap();
+        expect_error(&store, store.manifest().unwrap_err());
+        cold(&store);
+    }
+
+    #[test]
+    fn shared_cache_uri_observes_another_connections_manifest_changes() {
+        let dir = tmp_dir("shared-cache-manifest");
+        let uri = format!("file:{}?cache=shared", dir.join("heap.sqlite").display());
+        let mut store = SqliteHeapStore::open(&uri).unwrap();
+        assert!(store.point_manifest_checked.is_none());
+        let sharing_omitted: bool = store
+            .conn
+            .query_row(
+                "SELECT sqlite_compileoption_used('OMIT_SHARED_CACHE')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        if sharing_omitted {
+            // The URI still uses the conservative point-read path, but this
+            // build does not permit two connections to share a page cache.
+            return;
+        }
+        let mut machine = Interp::new();
+        assert!(machine.run(&PROG_A).completed);
+        let image = machine.snapshot_image(&sig()).unwrap();
+        store
+            .commit(&image_to_batch(&image, 1, CommitToken::ZERO))
+            .unwrap();
+        assert!(store.read_slot_page(0).is_ok());
+        let other = Connection::open(&uri).unwrap();
+        other
+            .execute("DELETE FROM meta WHERE key = 'manifest'", [])
+            .unwrap();
+        assert_eq!(store.read_slot_page(0).unwrap_err(), StoreError::Empty);
+    }
+
     /// The identity lock through SQLite: container → store → container
     /// is byte-identical.
     #[test]
@@ -2156,6 +2826,115 @@ mod tests {
         );
     }
 
+    #[test]
+    fn page_edge_changes_survive_retry_and_shrink() {
+        // req: IH-RECOVERY-EDGES-1
+        use ironhorse_snapshot::store::{validate_store_content, SLOTS_PER_PAGE};
+        use ironhorse_vm::{Slot, SlotIndex};
+
+        let original = Interp::new().snapshot_image_for_testing(&sig()).unwrap();
+        let slot_count = original.slots.len() as u32;
+        let source = slot_page_count(slot_count);
+        let source_slot = (source * SLOTS_PER_PAGE) as usize;
+        let empty_page = source + 1;
+        let [old_target, new_target] = [0, 1].map(|page| {
+            let start = page * SLOTS_PER_PAGE;
+            SlotIndex(
+                (start..(start + SLOTS_PER_PAGE).min(slot_count))
+                    .find(|slot| !original.slot_free.contains(slot))
+                    .expect("fixture has live slots in both target pages"),
+            )
+        });
+
+        // Add a single edge from a source page the shrink can later discard.
+        let mut image = original.clone();
+        image.slots.resize(source_slot + 1, Slot::undefined());
+        image.slot_live += image.slots.len() as u32 - slot_count;
+        image.slots[source_slot].next = old_target;
+        let mut store = SqliteHeapStore::open_in_memory().unwrap();
+        // A first commit cannot reuse an unattested summary from a database
+        // with no manifest. Seed the correct target bytes but no reverse row.
+        store
+            .conn
+            .execute(
+                "INSERT INTO page_edges (page, targets) VALUES (?1, ?2)",
+                params![source, 0u32.to_be_bytes()],
+            )
+            .unwrap();
+        store
+            .commit(&image_to_batch_unchecked(&image, 1, CommitToken::ZERO))
+            .unwrap();
+        let prior = store.manifest().unwrap();
+        let mut expected_edges = store.page_edges().unwrap();
+        assert_eq!(expected_edges[source as usize], [0]);
+        let mut old_referrers = store.pages_referencing(0).unwrap();
+        assert_eq!(old_referrers.pop(), Some(source));
+        let new_referrers = store.pages_referencing(1).unwrap();
+        store.check_derived_indexes().unwrap();
+
+        // Change the target without changing its count, and grow an edgeless
+        // page that still needs a summary row. Only the tail pages travel.
+        image.slots[source_slot].next = new_target;
+        image
+            .slots
+            .resize(source_slot + SLOTS_PER_PAGE as usize + 1, Slot::undefined());
+        image.slot_live += SLOTS_PER_PAGE;
+        let mut successor = image_to_batch_unchecked(&image, 2, prior.token);
+        successor.slot_pages.retain(|(page, _)| *page >= source);
+        successor.page_edges.retain(|(page, _)| *page >= source);
+        store
+            .conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER abort_edge_checkpoint BEFORE UPDATE ON meta
+                 WHEN NEW.key = 'manifest'
+                 BEGIN SELECT RAISE(ABORT, 'late edge checkpoint failure'); END;",
+            )
+            .unwrap();
+        let err = store.commit(&successor).unwrap_err();
+        assert!(
+            matches!(&err, StoreError::Io(msg) if msg.contains("late edge checkpoint failure")),
+            "expected the late checkpoint failure, got {err:?}"
+        );
+        assert_eq!(store.manifest().unwrap(), prior);
+        assert!(edge_pairs_current(&store.conn, prior.epoch).unwrap());
+        assert_eq!(store.page_edges().unwrap(), expected_edges);
+        // Parity against the exact prior summaries checks the whole reverse
+        // index, including pairs whose replacement kept the same row count.
+        store.check_derived_indexes().unwrap();
+
+        store
+            .conn
+            .execute_batch("DROP TRIGGER abort_edge_checkpoint")
+            .unwrap();
+        store.commit(&successor).unwrap();
+        assert_eq!(store.manifest().unwrap(), successor.manifest);
+        assert!(edge_pairs_current(&store.conn, successor.manifest.epoch).unwrap());
+        expected_edges[source as usize] = vec![1];
+        expected_edges.push(vec![]);
+        assert_eq!(store.page_edges().unwrap(), expected_edges);
+        assert_eq!(store.summary_page_count().unwrap(), empty_page + 1);
+        assert_eq!(store.pages_referencing(0).unwrap(), old_referrers);
+        let mut expected_referrers = new_referrers.clone();
+        expected_referrers.push(source);
+        assert_eq!(store.pages_referencing(1).unwrap(), expected_referrers);
+        validate_store_content(&store, &sig()).unwrap();
+
+        // Both target pages remain, so dropping by target cannot erase a
+        // stale pair whose source page now lies outside the geometry.
+        store
+            .commit(&image_to_batch_unchecked(
+                &original,
+                3,
+                successor.manifest.token,
+            ))
+            .unwrap();
+        expected_edges.truncate(source as usize);
+        assert_eq!(store.page_edges().unwrap(), expected_edges);
+        assert_eq!(store.pages_referencing(1).unwrap(), new_referrers);
+        assert!(edge_pairs_current(&store.conn, 3).unwrap());
+        validate_store_content(&store, &sig()).unwrap();
+    }
+
     /// A file that is not a SQLite database fails closed at open, as a
     /// corrupt store a retry cannot change.
     #[test]
@@ -2172,6 +2951,44 @@ mod tests {
             error.classify(),
             ironhorse_snapshot::store::StoreFailure::Poisoned
         );
+    }
+
+    #[test]
+    fn wal_fence_precedes_stamp_and_schema_initialization() {
+        let dir = tmp_dir("open-wal-fence");
+        let path = dir.join("unstamped.sqlite");
+        let wal = dir.join("unstamped.sqlite-wal");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA user_version=1;")
+            .unwrap();
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+            .unwrap();
+        conn.close().unwrap();
+        let main_bytes = std::fs::read(&path).unwrap();
+        let wal_bytes = std::fs::read(&wal).unwrap();
+        assert!(!wal_bytes.is_empty());
+
+        let error = SqliteHeapStore::open_with_wal_fence(&path, |_| {
+            Err(StoreError::Io("injected fence failure".into()))
+        })
+        .unwrap_err();
+        assert_eq!(error, StoreError::Io("injected fence failure".into()));
+        assert_eq!(std::fs::read(&path).unwrap(), main_bytes);
+        assert_eq!(std::fs::read(&wal).unwrap(), wal_bytes);
+
+        let store = SqliteHeapStore::open_with_wal_fence(&path, |_| Ok(())).unwrap();
+        let stamp: i32 = store
+            .conn
+            .query_row("PRAGMA application_id", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stamp, SqliteHeapStore::APPLICATION_ID);
+        let threshold: i32 = store
+            .conn
+            .query_row("PRAGMA wal_autocheckpoint", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(threshold, 1000);
+        store.close().unwrap();
+        assert!(!wal.exists());
     }
 
     /// A SQLite database that is not a heap store (another application's
