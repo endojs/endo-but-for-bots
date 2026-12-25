@@ -1,0 +1,35 @@
+# engine=ironhorse features=default corpus=staging/sm/statements tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/statements/arrow-function-at-end-of-for-statement-head.js sloppy pass
+staging/sm/statements/arrow-function-at-end-of-for-statement-head.js strict pass
+staging/sm/statements/arrow-function-in-for-statement-head.js sloppy fail:"ironhorse failed a harness assertion the oracle passed: Test262Error: Expected a SyntaxError to be thrown but no exception was thrown at all"
+staging/sm/statements/arrow-function-in-for-statement-head.js strict fail:"ironhorse failed a harness assertion the oracle passed: Test262Error: Expected a SyntaxError to be thrown but no exception was thrown at all"
+staging/sm/statements/for-in-with-declaration.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected a SyntaxError to be thrown but no exception was thrown at all"
+staging/sm/statements/for-in-with-declaration.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected a SyntaxError to be thrown but no exception was thrown at all"
+staging/sm/statements/for-in-with-gc-and-unvisited-deletion.js sloppy skip:shared-positive-test-failure
+staging/sm/statements/for-in-with-gc-and-unvisited-deletion.js strict skip:shared-positive-test-failure
+staging/sm/statements/for-inof-finally.js sloppy pass
+staging/sm/statements/for-inof-finally.js strict pass
+staging/sm/statements/for-inof-loop-const-declaration.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: didn't get a TypeError, instead got: Error: didn't throw Expected SameValue(«false», «true») to be true"
+staging/sm/statements/for-inof-loop-const-declaration.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: didn't get a TypeError, instead got: Error: didn't throw Expected SameValue(«false», «true») to be true"
+staging/sm/statements/for-inof-name-iteration-expression-contains-index-string.js sloppy pass
+staging/sm/statements/for-inof-name-iteration-expression-contains-index-string.js strict pass
+staging/sm/statements/for-loop-declaration-contains-computed-name.js sloppy pass
+staging/sm/statements/for-loop-declaration-contains-computed-name.js strict pass
+staging/sm/statements/for-loop-declaration-contains-initializer.js sloppy pass
+staging/sm/statements/for-loop-declaration-contains-initializer.js strict pass
+staging/sm/statements/for-of-iterator-close-throw.js sloppy pass
+staging/sm/statements/for-of-iterator-close-throw.js strict pass
+staging/sm/statements/for-of-iterator-close.js sloppy pass
+staging/sm/statements/for-of-iterator-close.js strict pass
+staging/sm/statements/for-of-iterator-primitive.js sloppy pass
+staging/sm/statements/for-of-iterator-primitive.js strict pass
+staging/sm/statements/for-of-var-with-initializer.js sloppy pass
+staging/sm/statements/for-of-var-with-initializer.js strict pass
+staging/sm/statements/if-constant-folding.js sloppy pass
+staging/sm/statements/if-constant-folding.js strict pass
+staging/sm/statements/property-reference-self-assignment.js sloppy pass
+staging/sm/statements/property-reference-self-assignment.js strict pass
+staging/sm/statements/regress-642975.js sloppy skip:shared-test262-failure
+staging/sm/statements/regress-642975.js strict skip:shared-test262-failure
+staging/sm/statements/try-completion.js sloppy pass
+staging/sm/statements/try-completion.js strict pass

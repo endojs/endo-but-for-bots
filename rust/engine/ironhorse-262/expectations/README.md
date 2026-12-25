@@ -71,3 +71,63 @@ To compare an existing baseline:
 bash rust/engine/ironhorse-262/scripts/full-run.sh \
   --expectations-dir rust/engine/ironhorse-262/expectations/whole-tree
 ```
+
+## The spec grade
+
+`endot-ih` also grades each case and mode on Iron Horse's own observation,
+beside oracle agreement.
+The oracle has no vote: a positive case passes when Iron Horse runs it to
+a normal return (an async case also signals `$DONE` success), an early
+negative when Iron Horse's front end rejects it, and a runtime negative
+when Iron Horse throws the expected type, whatever XS did. Only a pass
+earns credit: a shared failure, a limit abort and a named gap are all
+misses on this axis. The observation lists keep the oracle-relative
+outcome.
+
+- `--known-failures FILE` lists exact `case:mode` IDs
+  (`language/x.js:strict`), one per line, `#` comments allowed, no
+  wildcards and no duplicates. A listed miss is `XFAIL`; a listed pass is
+  `XPASS`.
+- `--exceptions FILE` is a TSV of case path, kind, exact observation and
+  reason, with `\\`, `\t`, `\n` and `\r` escaped. The kinds are
+  `EXCEPTION` (an accepted gap), `CONFLICT` (the reason cites the
+  contradicting test by path) and `INVALID_TEST` (the reason cites the
+  40-hex upstream commit that fixed the test; the row is `EXCLUDED`). A
+  row matches only when every mode reproduces its observation exactly, the
+  token the observation lists record (`fail:"…"`, `skip:…`); a
+  "missing prerequisite" reason matches only an explicit missing-feature
+  skip, never a throw.
+- `--grade normal|strict`: normal fails on `FAIL` and `XPASS`, strict
+  also on `XFAIL`. Both come from the same run, and the report's `grade:`
+  section shows both with counts per tree.
+
+A panic (`ironhorse-worker-panic`), an interrupted run (`ironhorse-hang`)
+or a quarantined worker is always `FAIL`: neither list can excuse it, the
+known-failures writer refuses it, and the exceptions parser rejects it.
+
+### The committed records
+
+- `known-failures.txt` is every spec-grade miss of the whole-tree sweep at
+  the pinned test262, written by `full-run.sh --update-known-failures`
+  (16,585 rows at `be13516`; 82,984 rows pass). It may only shrink:
+  `scripts/known-failures-ratchet.sh --base REF` fails on an ID that REF's
+  list lacks, and the nightly runs it against the previous commit. A fix
+  makes its rows `XPASS`, which fails the normal grade until they are
+  removed.
+- `staging/` and `known-failures-staging.txt` are the staging tree's own
+  shards, manifest and known-failures list, written by one `full-run.sh
+  --staging` sweep at the pin (`be13516`: 76 batches, 1,483 cases; on the
+  spec grade 2,314 case modes pass and 460 fail, all 460 listed). Staging is
+  scored apart and its grade is informational: it never fails the sweep.
+  One case, `sm/generators/iterator-next-non-object.js`, sits at the case
+  bound: XS gives up after about 58 s a mode, against 60 s. Iron Horse alone
+  stops at its heap ceiling in every mode, and a completed run records that
+  as `ironhorse-aborted-limit` whatever XS does, so a run that times out on
+  the case records the same row (`oracle_independent_limit_result`,
+  `src/xst.rs`) rather than `oracle-nontermination`.
+- `exceptions.tsv` is empty. A row lands only in a pull request a named
+  maintainer approves; until then an accepted gap stays a known failure.
+  `grade-drafts/exceptions.tsv` holds 364 drafts for that review.
+- `grade-drafts/hand-sort-causes.tsv` sorts the 100 rows `grade-migrate`
+  could not place into causes (engine bug, missing feature, harness,
+  expected-by-design), each with its spec verdict and a reason.

@@ -1,0 +1,9 @@
+# engine=ironhorse features=default corpus=staging/sm/Iterator/prototype/take tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Iterator/prototype/take/close-iterator-when-none-remaining.js sloppy pass
+staging/sm/Iterator/prototype/take/close-iterator-when-none-remaining.js strict pass
+staging/sm/Iterator/prototype/take/length.js sloppy pass
+staging/sm/Iterator/prototype/take/length.js strict pass
+staging/sm/Iterator/prototype/take/name.js sloppy pass
+staging/sm/Iterator/prototype/take/name.js strict pass
+staging/sm/Iterator/prototype/take/take-more-than-available.js sloppy pass
+staging/sm/Iterator/prototype/take/take-more-than-available.js strict pass

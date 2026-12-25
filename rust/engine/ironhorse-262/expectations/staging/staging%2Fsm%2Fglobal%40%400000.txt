@@ -1,0 +1,25 @@
+# engine=ironhorse features=default corpus=staging/sm/global tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/global/adding-global-var-nonextensible-error.js sloppy pass
+staging/sm/global/bug-320887.js sloppy pass
+staging/sm/global/bug-320887.js strict pass
+staging/sm/global/bug660612.js sloppy pass
+staging/sm/global/bug660612.js strict pass
+staging/sm/global/decodeURI-decodes-FFFE-FFFF.js sloppy pass
+staging/sm/global/decodeURI-decodes-FFFE-FFFF.js strict pass
+staging/sm/global/delete-global-NaN-property.js strict pass
+staging/sm/global/direct-eval-but-not.js sloppy pass
+staging/sm/global/eval-01.js sloppy pass
+staging/sm/global/eval-02.js sloppy pass
+staging/sm/global/eval-in-strict-eval-in-normal-function.js sloppy pass
+staging/sm/global/eval-inside-with-is-direct.js sloppy pass
+staging/sm/global/eval-native-callback-is-indirect.js sloppy pass
+staging/sm/global/globalThis-enumeration.js sloppy pass
+staging/sm/global/globalThis-enumeration.js strict pass
+staging/sm/global/parenthesized-eval-is-direct.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«\"global\"», «\"local\"») to be true"
+staging/sm/global/parenthesized-eval-is-direct.js strict skip:oracle-xs-script-decl-eval-framing
+staging/sm/global/parseFloat-01.js sloppy pass
+staging/sm/global/parseFloat-01.js strict pass
+staging/sm/global/parseInt-01.js sloppy skip:shared-test262-failure
+staging/sm/global/parseInt-01.js strict skip:shared-test262-failure
+staging/sm/global/parseInt-default-to-decimal.js sloppy pass
+staging/sm/global/parseInt-default-to-decimal.js strict pass

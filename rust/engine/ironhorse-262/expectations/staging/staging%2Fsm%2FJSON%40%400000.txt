@@ -1,0 +1,79 @@
+# engine=ironhorse features=default corpus=staging/sm/JSON tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/JSON/cyclic-stringify-unrelated.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: TypeError: cyclic value"
+staging/sm/JSON/cyclic-stringify-unrelated.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: TypeError: cyclic value"
+staging/sm/JSON/cyclic-stringify.js sloppy pass
+staging/sm/JSON/cyclic-stringify.js strict pass
+staging/sm/JSON/parse-arguments.js sloppy pass
+staging/sm/JSON/parse-arguments.js strict pass
+staging/sm/JSON/parse-crockford-01.js sloppy pass
+staging/sm/JSON/parse-crockford-01.js strict pass
+staging/sm/JSON/parse-mega-huge-array.js sloppy pass
+staging/sm/JSON/parse-mega-huge-array.js strict pass
+staging/sm/JSON/parse-number-syntax.js sloppy pass
+staging/sm/JSON/parse-number-syntax.js strict pass
+staging/sm/JSON/parse-octal-syntax-error.js sloppy pass
+staging/sm/JSON/parse-octal-syntax-error.js strict pass
+staging/sm/JSON/parse-primitives.js sloppy pass
+staging/sm/JSON/parse-primitives.js strict pass
+staging/sm/JSON/parse-reviver-array-delete.js sloppy pass
+staging/sm/JSON/parse-reviver-array-delete.js strict pass
+staging/sm/JSON/parse-reviver.js sloppy pass
+staging/sm/JSON/parse-reviver.js strict pass
+staging/sm/JSON/parse-syntax-errors-01.js sloppy pass
+staging/sm/JSON/parse-syntax-errors-01.js strict pass
+staging/sm/JSON/parse-syntax-errors-02.js sloppy pass
+staging/sm/JSON/parse-syntax-errors-02.js strict pass
+staging/sm/JSON/parse-syntax-errors-03.js sloppy pass
+staging/sm/JSON/parse-syntax-errors-03.js strict pass
+staging/sm/JSON/parse-with-source.js sloppy fail:"error-message-differs:TypeError: oracle=\"TypeError: no text\" ironhorse=\"TypeError: call: not a function\""
+staging/sm/JSON/parse-with-source.js strict fail:"error-message-differs:TypeError: oracle=\"TypeError: no text\" ironhorse=\"TypeError: call: not a function\""
+staging/sm/JSON/parse.js sloppy pass
+staging/sm/JSON/parse.js strict pass
+staging/sm/JSON/regress-459293.js sloppy pass
+staging/sm/JSON/regress-459293.js strict pass
+staging/sm/JSON/small-codepoints.js sloppy pass
+staging/sm/JSON/small-codepoints.js strict pass
+staging/sm/JSON/stringify-boxed-primitives.js sloppy fail:"ironhorse failed a harness assertion the oracle passed: Test262Error: ToNumber failure, should throw TypeError Expected a TypeError to be thrown but no exception was thrown at all"
+staging/sm/JSON/stringify-boxed-primitives.js strict fail:"ironhorse failed a harness assertion the oracle passed: Test262Error: ToNumber failure, should throw TypeError Expected a TypeError to be thrown but no exception was thrown at all"
+staging/sm/JSON/stringify-call-replacer-once.js sloppy pass
+staging/sm/JSON/stringify-call-replacer-once.js strict pass
+staging/sm/JSON/stringify-call-toJSON-once.js sloppy pass
+staging/sm/JSON/stringify-call-toJSON-once.js strict pass
+staging/sm/JSON/stringify-dropping-elements.js sloppy pass
+staging/sm/JSON/stringify-dropping-elements.js strict pass
+staging/sm/JSON/stringify-gap.js sloppy pass
+staging/sm/JSON/stringify-gap.js strict pass
+staging/sm/JSON/stringify-ignore-noncallable-toJSON.js sloppy pass
+staging/sm/JSON/stringify-ignore-noncallable-toJSON.js strict pass
+staging/sm/JSON/stringify-large-replacer-array.js sloppy pass
+staging/sm/JSON/stringify-large-replacer-array.js strict pass
+staging/sm/JSON/stringify-missing-arguments.js sloppy pass
+staging/sm/JSON/stringify-missing-arguments.js strict pass
+staging/sm/JSON/stringify-nonarray-noncallable-replacer.js sloppy pass
+staging/sm/JSON/stringify-nonarray-noncallable-replacer.js strict pass
+staging/sm/JSON/stringify-primitives.js sloppy pass
+staging/sm/JSON/stringify-primitives.js strict pass
+staging/sm/JSON/stringify-replacer-array-boxed-elements.js sloppy pass
+staging/sm/JSON/stringify-replacer-array-boxed-elements.js strict pass
+staging/sm/JSON/stringify-replacer-array-duplicated-element.js sloppy fail:"ironhorse threw where the oracle completed: TypeError: call: not a function"
+staging/sm/JSON/stringify-replacer-array-duplicated-element.js strict fail:"ironhorse threw where the oracle completed: TypeError: call: not a function"
+staging/sm/JSON/stringify-replacer-array-edgecase-jsid-elements.js sloppy pass
+staging/sm/JSON/stringify-replacer-array-edgecase-jsid-elements.js strict pass
+staging/sm/JSON/stringify-replacer-array-hijinks.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«\"{\\\"0\\\":{\\\"1\\\":{\\\"3\\\":{\\\"3\\\":3}},\\\"3\\\":3},\\\"3\\\":3}\"», «\"{\\\"0\\\":{\\\"1\\\":{\\\"3\\\":{}}}}\"») to be true"
+staging/sm/JSON/stringify-replacer-array-hijinks.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«\"{\\\"0\\\":{\\\"1\\\":{\\\"3\\\":{\\\"3\\\":3}},\\\"3\\\":3},\\\"3\\\":3}\"», «\"{\\\"0\\\":{\\\"1\\\":{\\\"3\\\":{}}}}\"») to be true"
+staging/sm/JSON/stringify-replacer-array-skipped-element.js sloppy pass
+staging/sm/JSON/stringify-replacer-array-skipped-element.js strict pass
+staging/sm/JSON/stringify-replacer-array-trailing-holes.js sloppy pass
+staging/sm/JSON/stringify-replacer-array-trailing-holes.js strict pass
+staging/sm/JSON/stringify-replacer-with-array-indexes.js sloppy pass
+staging/sm/JSON/stringify-replacer-with-array-indexes.js strict pass
+staging/sm/JSON/stringify-replacer.js sloppy pass
+staging/sm/JSON/stringify-replacer.js strict pass
+staging/sm/JSON/stringify-special-escapes.js sloppy pass
+staging/sm/JSON/stringify-special-escapes.js strict pass
+staging/sm/JSON/stringify-toJSON-arguments.js sloppy pass
+staging/sm/JSON/stringify-toJSON-arguments.js strict pass
+staging/sm/JSON/stringify.js sloppy pass
+staging/sm/JSON/stringify.js strict pass
+staging/sm/JSON/trailing-comma.js sloppy pass
+staging/sm/JSON/trailing-comma.js strict pass

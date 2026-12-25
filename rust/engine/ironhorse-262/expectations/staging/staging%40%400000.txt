@@ -1,0 +1,9 @@
+# engine=ironhorse features=default corpus=staging tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/set-is-subset-of-empty-index.js sloppy pass
+staging/set-is-subset-of-empty-index.js strict pass
+staging/set-is-subset-on-set-like.js sloppy pass
+staging/set-is-subset-on-set-like.js strict pass
+staging/set-is-subset-table-receiver-cleared.js sloppy pass
+staging/set-is-subset-table-receiver-cleared.js strict pass
+staging/set-is-subset-table-transition.js sloppy pass
+staging/set-is-subset-table-transition.js strict pass

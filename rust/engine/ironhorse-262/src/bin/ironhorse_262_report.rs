@@ -7,8 +7,9 @@
 //! Run with `--help` for the single authoritative subcommand reference.
 
 use ironhorse_262::report::{
-    aggregate_plan, batch_case_count, batch_case_limit, discover_batches, pending_batches_checked,
-    read_batch_with_run_id, read_provenance, to_html, CaseRecord, Provenance, RunReport, Verdict,
+    aggregate_plan, batch_case_count, batch_case_limit, discover_batches, discover_staging_batches,
+    pending_batches_checked, read_batch_with_run_id, read_provenance, to_html, CaseRecord,
+    Provenance, RunReport, Verdict,
 };
 use ironhorse_262::test262::{collect_js_batch, locate_test262};
 use std::path::PathBuf;
@@ -124,9 +125,15 @@ fn resolve_test_root(arguments: &[String]) -> PathBuf {
 }
 
 /// Discover the batch list, optionally restricted to a `--subtree` prefix.
+/// `--staging` discovers the `staging/` tree alone, which the whole-tree plan
+/// excludes and which is scored apart.
 fn discover_scoped(arguments: &[String]) -> Vec<String> {
     let root = resolve_test_root(arguments);
-    let mut batches = discover_batches(&root);
+    let mut batches = if arguments.iter().any(|a| a == "--staging") {
+        discover_staging_batches(&root)
+    } else {
+        discover_batches(&root)
+    };
     if let Some(prefix) = option_value(arguments, "--subtree") {
         let prefix = prefix.trim_end_matches('/');
         batches.retain(|batch| {
@@ -299,10 +306,11 @@ USAGE:
     ironhorse-262-report <SUBCOMMAND> [OPTIONS]
 
 SUBCOMMANDS:
-    discover   [--test262-dir DIR] [--subtree PREFIX]
-        Print every case-count-capped batch under the test262 test/ tree.
+    discover   [--test262-dir DIR] [--subtree PREFIX] [--staging]
+        Print every case-count-capped batch under the test262 test/ tree,
+        less staging/; with --staging, the batches of staging/ alone.
 
-    plan       --results DIR --test262-dir DIR [--subtree PREFIX] [--run-id ID]
+    plan       --results DIR --test262-dir DIR [--subtree PREFIX] [--staging] [--run-id ID]
         Print the batches not yet completed in the results dir (resume plan).
         With --run-id, a batch stamped with a different identity is pending.
 
