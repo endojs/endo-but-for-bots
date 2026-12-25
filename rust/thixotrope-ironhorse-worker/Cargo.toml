@@ -5,6 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
+ironhorse-checkpoint-policy = { path = "../engine/gen/checkpoint-policy" }
 ironhorse-vm = { path = "../engine/ironhorse-vm", features = ["consensus"] }
 ironhorse-compile = { path = "../engine/ironhorse-compile" }
 ironhorse-snapshot = { path = "../engine/ironhorse-snapshot" }

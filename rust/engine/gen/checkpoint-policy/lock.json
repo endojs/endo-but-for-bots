@@ -1,0 +1,33 @@
+{
+  "id": "checkpoint-policy",
+  "nodeHash": "5abf6f0dee4bf25b228be8c7e13f61b409434dbb7587cb8dcf25b932dd5b1b77",
+  "requirements": {
+    "IH-POLICY-BOOT-1": "525a8a7c4f80f656f761eabef7c7318aea13cca6a81019a9177c7919745582d1",
+    "IH-POLICY-REQUEST-1": "b1afff48bcde5211fd4fad737b80fef68af0fcea60b73d916f629a71b7c6bab2",
+    "IH-POLICY-STOP-1": "b965fbabe707daf4d5c990149c0120d5a955bc3acdabcf73279caa0d3ef49d0c"
+  },
+  "sections": {
+    "contract": "5ee7f05a7a9a852ee780d19bda4ea24172c75c92a258fe6185b1306536c6bd22",
+    "vectors": "e33a2532148f0406da509701428c6ce47012e37fdf8e9d469bd507119849b1e6",
+    "other": "eac19813b8545abf5adfa1e18df455c1cbe900557de9a99ae9ab5e61a13188be"
+  },
+  "deps": {},
+  "constraints": {
+    "rust-unit": "65f19d8d503a3cbd318a0b990d8c268567ab7bb8df3cd0218ecba31aba242170",
+    "traceability": "7bd7eefb9b88dc716f4649ab002ca822fd82181233d3c96676a1a2b6efcd08a9"
+  },
+  "files": {
+    "Cargo.lock": "7459b841a0f6a7fedb81e32fa1281c7fccfce8ee82d6fc0f2d7990421ebb7347",
+    "Cargo.toml": "65c22d21e17d10e6f23024bcf187ece4a85e183156c5f19a07dbfb76d3f2b3ab",
+    "check/adv-exact-token.rs": "17a74adf442d7a85a60c942b9103580b04b881e06073a5fb028625b752f16e68",
+    "check/checks.rs": "e3dc34100678314819673b3ae576cd4423e75c5b74748ca742a2d38d1f77271a",
+    "check/inputs.sha256": "b5563c21eca0293c7b9001f0cdfb95ec69582e622edbf264e0bfd0391a97aa14",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "5b6fe855bd25eefbb06ef22252477b31048d2ec1790845471b8c18957beb05b3"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  },
+  "regenerated": "Regenerate the scoped input digest for the Rust adapter import of the checked-in workflow. The policy implementation and checks are unchanged."
+}
