@@ -1,0 +1,28 @@
+# engine=ironhorse features=default corpus=staging/sm/Iterator/prototype/some tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Iterator/prototype/some/check-fn-after-getting-iterator.js sloppy pass
+staging/sm/Iterator/prototype/some/check-fn-after-getting-iterator.js strict pass
+staging/sm/Iterator/prototype/some/coerce-result-to-boolean.js sloppy skip:feature:IsHTMLDDA
+staging/sm/Iterator/prototype/some/descriptor.js sloppy pass
+staging/sm/Iterator/prototype/some/descriptor.js strict pass
+staging/sm/Iterator/prototype/some/error-from-correct-realm.js sloppy skip:shared-positive-test-failure
+staging/sm/Iterator/prototype/some/error-from-correct-realm.js strict skip:shared-positive-test-failure
+staging/sm/Iterator/prototype/some/fn-not-callable-throws.js sloppy pass
+staging/sm/Iterator/prototype/some/fn-not-callable-throws.js strict pass
+staging/sm/Iterator/prototype/some/fn-throws-close-iterator.js sloppy pass
+staging/sm/Iterator/prototype/some/fn-throws-close-iterator.js strict pass
+staging/sm/Iterator/prototype/some/length.js sloppy pass
+staging/sm/Iterator/prototype/some/length.js strict pass
+staging/sm/Iterator/prototype/some/name.js sloppy pass
+staging/sm/Iterator/prototype/some/name.js strict pass
+staging/sm/Iterator/prototype/some/next-throws-iterator-not-closed.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/Iterator/prototype/some/next-throws-iterator-not-closed.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/Iterator/prototype/some/proxy.js sloppy pass
+staging/sm/Iterator/prototype/some/proxy.js strict pass
+staging/sm/Iterator/prototype/some/return-false-if-none-match.js sloppy pass
+staging/sm/Iterator/prototype/some/return-false-if-none-match.js strict pass
+staging/sm/Iterator/prototype/some/short-circuit-on-true.js sloppy pass
+staging/sm/Iterator/prototype/some/short-circuit-on-true.js strict pass
+staging/sm/Iterator/prototype/some/this-not-iterator-throws.js sloppy pass
+staging/sm/Iterator/prototype/some/this-not-iterator-throws.js strict pass
+staging/sm/Iterator/prototype/some/value-throws-iterator-not-closed.js sloppy pass
+staging/sm/Iterator/prototype/some/value-throws-iterator-not-closed.js strict pass

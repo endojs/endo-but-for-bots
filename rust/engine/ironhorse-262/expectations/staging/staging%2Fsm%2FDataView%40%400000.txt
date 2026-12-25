@@ -1,0 +1,7 @@
+# engine=ironhorse features=default corpus=staging/sm/DataView tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/DataView/detach-after-construction.js sloppy pass
+staging/sm/DataView/detach-after-construction.js strict pass
+staging/sm/DataView/get-set-index-range.js sloppy skip:shared-test262-failure
+staging/sm/DataView/get-set-index-range.js strict skip:shared-test262-failure
+staging/sm/DataView/getter-name.js sloppy pass
+staging/sm/DataView/getter-name.js strict pass

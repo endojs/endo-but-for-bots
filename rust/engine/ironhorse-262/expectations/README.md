@@ -114,6 +114,15 @@ known-failures writer refuses it, and the exceptions parser rejects it.
   list lacks, and the nightly runs it against the previous commit. A fix
   makes its rows `XPASS`, which fails the normal grade until they are
   removed.
+- `staging/` and `known-failures-staging.txt` are the staging tree's own
+  shards, manifest and known-failures list, written by one `full-run.sh
+  --staging` sweep at the pin (`be13516`: 76 batches, 1,483 cases; on the
+  spec grade 2,314 case modes pass and 460 fail, all 460 listed). Staging is
+  scored apart and its grade is informational: it never fails the sweep.
+  One case, `sm/generators/iterator-next-non-object.js`, sits at the case
+  bound: XS gives up after about 58 s a mode, so it is recorded as
+  `ironhorse-aborted-limit` on a quick run and `oracle-nontermination` on a
+  slow one, and a slow run reports its row as expectation drift.
 - `exceptions.tsv` is empty. A row lands only in a pull request a named
   maintainer approves; until then an accepted gap stays a known failure.
   `grade-drafts/exceptions.tsv` holds 364 drafts for that review.

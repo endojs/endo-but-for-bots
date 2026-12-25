@@ -1,0 +1,15 @@
+# engine=ironhorse features=default corpus=staging/sm/destructuring tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/destructuring/array-default-class.js sloppy pass
+staging/sm/destructuring/array-default-class.js strict pass
+staging/sm/destructuring/array-iterator-close.js sloppy pass
+staging/sm/destructuring/array-iterator-close.js strict pass
+staging/sm/destructuring/bug1396261.js sloppy skip:shared-positive-test-failure
+staging/sm/destructuring/bug1396261.js strict skip:shared-positive-test-failure
+staging/sm/destructuring/constant-folding.js sloppy pass
+staging/sm/destructuring/constant-folding.js strict pass
+staging/sm/destructuring/iterator-primitive.js sloppy pass
+staging/sm/destructuring/iterator-primitive.js strict pass
+staging/sm/destructuring/order-super.js sloppy skip:shared-positive-test-failure
+staging/sm/destructuring/order-super.js strict skip:shared-positive-test-failure
+staging/sm/destructuring/order.js sloppy skip:shared-positive-test-failure
+staging/sm/destructuring/order.js strict skip:shared-positive-test-failure

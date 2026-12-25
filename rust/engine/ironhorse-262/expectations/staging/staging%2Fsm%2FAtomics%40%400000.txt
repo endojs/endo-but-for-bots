@@ -1,0 +1,5 @@
+# engine=ironhorse features=default corpus=staging/sm/Atomics tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Atomics/cross-compartment.js sloppy skip:shared-positive-test-failure
+staging/sm/Atomics/cross-compartment.js strict skip:shared-positive-test-failure
+staging/sm/Atomics/detached-buffers.js sloppy pass
+staging/sm/Atomics/detached-buffers.js strict pass

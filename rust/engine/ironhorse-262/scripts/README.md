@@ -200,9 +200,8 @@ whole-tree records are untouched. Its spec grade is informational until
 parity closes (design rollout step 3, Kris's answer 5): the runner reports
 it under `--grade-informational` and a `FAIL` or `XPASS` never fails the
 sweep, though an observation drift or an incomplete sweep still does. The
-records and the nightly step come with the first complete staging sweep at
-the pin. Four staging cases do not terminate in Iron Horse today, and their
-`ironhorse-hang` rows are ones the list writer refuses. `--subtree` with `--staging`
+nightly runs it after the whole tree in a `continue-on-error` step, and the
+step summary shows its grade as its own tree. `--subtree` with `--staging`
 takes a prefix under `staging/`; a `staging/` prefix without `--staging` is
 refused.
 

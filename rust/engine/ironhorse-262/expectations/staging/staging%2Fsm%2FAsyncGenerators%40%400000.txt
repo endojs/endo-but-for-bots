@@ -1,0 +1,8 @@
+# engine=ironhorse features=default corpus=staging/sm/AsyncGenerators tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/AsyncGenerators/async-generator-declaration-in-modules.js sloppy pass
+staging/sm/AsyncGenerators/async-generator-declaration-in-modules.js strict pass
+staging/sm/AsyncGenerators/create-function-parse-before-getprototype.js sloppy pass
+staging/sm/AsyncGenerators/create-function-parse-before-getprototype.js strict pass
+staging/sm/AsyncGenerators/for-await-bad-syntax.js sloppy pass
+staging/sm/AsyncGenerators/for-await-of-error.js sloppy pass
+staging/sm/AsyncGenerators/for-await-of-error.js strict pass

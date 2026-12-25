@@ -1,0 +1,3 @@
+# engine=ironhorse features=default corpus=staging/sm/WeakMap tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/WeakMap/symbols.js sloppy skip:shared-positive-test-failure
+staging/sm/WeakMap/symbols.js strict skip:shared-positive-test-failure
