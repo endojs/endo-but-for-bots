@@ -2722,10 +2722,15 @@ fn run_case_bounded_with(
     let owned_config = cfg.clone();
     let owned_harness_directory = harness_dir.to_path_buf();
     let owned_source = src.to_string();
+    // Set at the bound: the worker's oracle runs stop at XS's next meter
+    // check rather than run on in the abandoned thread.
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
+    let worker_cancel = cancel.clone();
     let spawn = std::thread::Builder::new()
         .name("ironhorse-xst-case".into())
         .stack_size(CASE_THREAD_STACK_BYTES)
         .spawn(move || {
+            xs_oracle::cancel_thread_runs_on(worker_cancel);
             // The receiver may already be gone (we timed out): a failed send is
             // expected, never a panic.
             let _ = tx.send(runner(
@@ -2746,8 +2751,12 @@ fn run_case_bounded_with(
             r
         }
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-            // Leak the worker (stuck in an uncancellable native dispatch cycle);
-            // it dies with the batch process. But `run_case` timed out inside
+            // Stop the worker's oracle: an XS run that never finishes (the
+            // oracle's own non-termination) aborts at its next meter check, so
+            // it no longer spins and allocates beside the attribution run and
+            // every later case in the batch. Ironhorse has no such hook: a
+            // worker stuck in an Ironhorse dispatch cycle is leaked and dies
+            // with the batch process. But `run_case` timed out inside
             // `dual_run`, which runs the ORACLE and ironhorse on one thread — so
             // this bound alone cannot say *which* engine failed to terminate.
             // Attribute it: re-run ironhorse ALONE under the same bound. If
@@ -2757,6 +2766,7 @@ fn run_case_bounded_with(
             // the differential cannot cover, not the bar-forbidden ironhorse
             // dispatch loop. Only when ironhorse *also* fails to terminate is it
             // the `ironhorse-hang` failure the bar forbids.
+            cancel.store(1, std::sync::atomic::Ordering::Relaxed);
             drop(handle);
             let verdict = if ironhorse_terminates_alone(
                 harness_dir,
@@ -4147,6 +4157,44 @@ mod tests {
         }
         assert_eq!(bounded_mode_count("1;"), 2);
         assert_eq!(bounded_mode_count("/*---\nflags: [module]\n---*/\n1;"), 1);
+    }
+
+    #[test]
+    fn a_timed_out_case_stops_its_oracle_run() {
+        // The abandoned worker's XS run must stop at the bound, not loop on
+        // (and, for test262's `staging/sm/generators/iterator-next-non-object.js`,
+        // allocate) for the rest of the batch. The runner reports when its
+        // oracle run returns; without the cancel hook it never does.
+        let (returned_tx, returned_rx) = std::sync::mpsc::channel();
+        let looping = move |_: &Config, _: &Path, _: &str| {
+            let outcome = xs_oracle::run("for (;;) {}").expect("oracle starts");
+            let _ = returned_tx.send(outcome.exit_status);
+            CaseResult {
+                verdict: Verdict::Covered,
+                strict_skipped: false,
+                computron_gap: false,
+                mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
+            }
+        };
+        let source = "/*---\nflags: [noStrict]\n---*/\n1;";
+        let result = run_case_bounded_with(
+            &Config::default(),
+            Path::new("."),
+            source,
+            std::time::Duration::from_millis(200),
+            looping,
+        );
+        assert!(
+            matches!(result.verdict, Verdict::RunSkip(ref reason) if reason.starts_with("oracle-nontermination")),
+            "{:?}",
+            result.verdict
+        );
+        let status = returned_rx
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the timed-out oracle run is still going 20 s after the bound");
+        // XS_TOO_MUCH_COMPUTATION_EXIT (xsCommon.h).
+        assert_eq!(status, 7);
     }
 
     #[test]

@@ -28,6 +28,7 @@
 #include "xsAll.h"
 #include "xsScript.h"
 #include <pthread.h>
+#include <stdatomic.h>
 #include <time.h>
 #include <stdlib.h>
 #include <string.h>
@@ -288,6 +289,33 @@ static txCreation gEndorCreation = {
 	0,          /* nativeStackSize */
 };
 
+/* Cancellation. A caller that bounds an oracle run by wall clock (the
+ * test262 runner's per-case timeout) cannot kill a thread stuck in XS: on a
+ * guest program XS never finishes (`[...it]` over an iterator whose next()
+ * returns a primitive loops forever, allocating) the abandoned thread kept
+ * running, and growing, for the life of the batch process. The caller names
+ * a flag for its thread with xs_oracle_set_thread_cancel; every machine the
+ * thread creates checks it at XS's own meter points (branches, calls,
+ * RegExp steps) every XS_ORACLE_CANCEL_INTERVAL computrons, and once it is
+ * set aborts the run with XS_TOO_MUCH_COMPUTATION_EXIT, a recoverable exit
+ * to the shim's mxTry. The check reads the flag and never touches
+ * meterIndex, so computron counts are unchanged. */
+#define XS_ORACLE_CANCEL_INTERVAL 1000000
+static _Thread_local const atomic_int *gEndorThreadCancel = C_NULL;
+
+void xs_oracle_set_thread_cancel(const atomic_int *flag)
+{
+	gEndorThreadCancel = flag;
+}
+
+static txBoolean xs_oracle_meter_continue(txMachine *the, txU8 index)
+{
+	(void)the;
+	(void)index;
+	return !(gEndorThreadCancel
+		&& atomic_load_explicit(gEndorThreadCancel, memory_order_relaxed));
+}
+
 /* See gEndorMachineLifecycleMutex: the latch and the cluster-usage
  * mutations inside fxCreateMachine run under the lock. */
 static txMachine *xs_oracle_create_machine(const char *name)
@@ -300,6 +328,14 @@ static txMachine *xs_oracle_create_machine(const char *name)
 	}
 	the = fxCreateMachine(&gEndorCreation, (txString)name, C_NULL, 0);
 	pthread_mutex_unlock(&gEndorMachineLifecycleMutex);
+	if (the) {
+		/* fxBeginMetering would also zero meterIndex; set the three
+		 * fields alone. fxCheckMetering re-arms meterCount after each
+		 * check. */
+		the->meterCallback = xs_oracle_meter_continue;
+		the->meterInterval = ((txU8)XS_ORACLE_CANCEL_INTERVAL) << 16;
+		the->meterCount = the->meterIndex + the->meterInterval;
+	}
 	return the;
 }
 
