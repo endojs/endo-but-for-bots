@@ -549,6 +549,11 @@ fn reaction_snapshot(
         ReactionKind::FromAsyncMap(i) => (9, from_async[&i], 0),
         ReactionKind::FromAsyncClose(i) => (10, from_async[&i], 0),
         ReactionKind::FinallyAwait(r) => (11, r as u32, 0),
+        // The persist gate refuses these (no atom carries the continuation
+        // yet), so they never reach a written image; the tags keep the
+        // encoder exhaustive, and restore refuses them as unknown kinds.
+        ReactionKind::AsyncFromSyncDone(p) => (13, p.0, 0),
+        ReactionKind::AsyncFromSyncStep(p, i) => (14, p.0, i.0),
     };
     PromiseReactionRow {
         on_fulfilled: r.on_fulfilled,

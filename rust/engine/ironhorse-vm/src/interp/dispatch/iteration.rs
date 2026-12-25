@@ -71,35 +71,19 @@ impl Interp {
             self.push(iterator);
             return Ok(());
         }
-        // `for await` falls back to the synchronous iterator and
-        // awaits each compiler-emitted `next()` result/value.
-        // Async generators themselves have no synchronous fallback.
+        // `for await` (and an async generator's `yield*`) with no
+        // `@@asyncIterator` falls back to GetIterator(obj, sync) and wraps
+        // the result in CreateAsyncFromSyncIterator (ECMA-262 7.4.3,
+        // 27.1.6.1), whose methods unwrap each step's value through a
+        // promise; the compiled loop then drives the wrapper like any
+        // async iterator.
         if op == XS_CODE_FOR_AWAIT_OF {
-            let async_generator = match iterable.value {
-                Payload::Reference(i) if self.async_generators.contains_key(&i) => Some(i),
-                _ => None,
-            };
-            if let Some(instance) = async_generator {
-                // XS falls back through fxGetIterator, whose call
-                // of a missing synchronous method has this message.
-                // A supplied sync method still needs the separate
-                // AsyncFromSyncIterator semantic implementation;
-                // do not claim that XS throws in that case.
-                let sync_id = self
-                    .well_known_symbol_property_id("iterator")
-                    .unwrap_or(crate::value::XS_NO_ID);
-                let sync_method = if sync_id == crate::value::XS_NO_ID {
-                    Slot::undefined()
-                } else {
-                    (self.mop_get(code, instance, sync_id, iterable))?
-                };
-                if matches!(sync_method.kind, Kind::Undefined | Kind::Null) {
-                    return Err(self.catchable_type_error_msg("call: not a function".into()));
-                }
-                return Err(self.catchable_type_error_msg(
-                    "async generator: synchronous iterator fallback unavailable".into(),
-                ));
-            }
+            self.push(iterable);
+            self.dispatch_for_of(code, XS_CODE_FOR_OF)?;
+            let sync_iterator = self.pop_checked()?;
+            let wrapper = self.make_async_from_sync_iterator(code, sync_iterator)?;
+            self.push(wrapper);
+            return Ok(());
         }
         match iterable.value {
             Payload::Reference(i) if self.arrays.contains_key(&i) => {

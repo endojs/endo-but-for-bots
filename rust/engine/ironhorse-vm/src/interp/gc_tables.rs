@@ -612,7 +612,14 @@ macro_rules! gc_slot_row {
                     ReactionKind::AsyncAwait(inst)
                     | ReactionKind::AsyncGeneratorAwait(inst)
                     | ReactionKind::AsyncGeneratorYield(inst)
-                    | ReactionKind::AsyncGeneratorReturn(inst) => $visit(inst),
+                    | ReactionKind::AsyncGeneratorReturn(inst)
+                    | ReactionKind::AsyncFromSyncDone(inst) => $visit(inst),
+                    ReactionKind::AsyncFromSyncStep(promise, iterator) => {
+                        $visit(promise);
+                        if !iterator.is_null() {
+                            $visit(iterator);
+                        }
+                    }
                     ReactionKind::Combine(ci, _) | ReactionKind::CombineDirect(ci, _) => {
                         if let Some(c) = $vm.combinators.get(ci as usize) {
                             c.resolve.each_ref_slot(&mut *$visit);

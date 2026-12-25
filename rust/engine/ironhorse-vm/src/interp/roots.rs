@@ -185,7 +185,14 @@ macro_rules! gc_root {
                         ReactionKind::AsyncAwait(inst)
                         | ReactionKind::AsyncGeneratorAwait(inst)
                         | ReactionKind::AsyncGeneratorYield(inst)
-                        | ReactionKind::AsyncGeneratorReturn(inst) => $roots.push(inst),
+                        | ReactionKind::AsyncGeneratorReturn(inst)
+                        | ReactionKind::AsyncFromSyncDone(inst) => $roots.push(inst),
+                        ReactionKind::AsyncFromSyncStep(promise, iterator) => {
+                            $roots.push(promise);
+                            if !iterator.is_null() {
+                                $roots.push(iterator);
+                            }
+                        }
                         ReactionKind::Combine(ci, _) | ReactionKind::CombineDirect(ci, _) => {
                             if let Some(c) = $vm.combinators.get(ci as usize) {
                                 slot_roots(&c.resolve, $roots);

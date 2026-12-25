@@ -945,6 +945,11 @@ pub enum NativeMethod {
     AsyncGeneratorNext,
     AsyncGeneratorReturn,
     AsyncGeneratorThrow,
+    /// `%AsyncFromSyncIteratorPrototype%.next`, `.return` and `.throw`: the
+    /// wrapper a `for await` or an async `yield*` puts around a sync iterator.
+    AsyncFromSyncIteratorNext,
+    AsyncFromSyncIteratorReturn,
+    AsyncFromSyncIteratorThrow,
     AsyncIteratorIdentity,
     /// `%IteratorPrototype%[@@dispose]()`: call the receiver's `return`
     /// method, when it has one, and answer `undefined`.

@@ -1026,6 +1026,27 @@ impl Interp {
             let result = self.new_generator_result(value, true);
             return self.finish_async_generator_request(code, gen, result, false);
         }
+        // An `%AsyncFromSyncIteratorPrototype%` continuation: the awaited
+        // value fulfills the method's promise as a fresh iterator result, and
+        // a rejection rejects it, first closing the sync iterator when the
+        // step asked to (IteratorClose with a throw completion, whose own
+        // errors are discarded).
+        if let ReactionKind::AsyncFromSyncDone(promise)
+        | ReactionKind::AsyncFromSyncStep(promise, _) = reaction.kind
+        {
+            self.meter.tick_raw(PROMISE_JOB_FRAME_METERING);
+            if rejected {
+                if let ReactionKind::AsyncFromSyncStep(_, iterator) = reaction.kind {
+                    if !iterator.is_null() {
+                        self.async_from_sync_close_on_throw(code, iterator)?;
+                    }
+                }
+                return self.settle_promise(code, promise, value, true);
+            }
+            let done = matches!(reaction.kind, ReactionKind::AsyncFromSyncDone(_));
+            let result = self.new_generator_result(value, done);
+            return self.settle_promise(code, promise, result, false);
+        }
         // The `finally` native reaction: run `onFinally` and pass the
         // settlement through (the `fxOnResolvedPromise`/`fxOnRejectedPromise`
         // trampoline frame).
@@ -1265,7 +1286,7 @@ impl Interp {
     /// A branded promise whose observable constructor is `C` is returned
     /// unchanged; every other value is resolved through a fresh capability so
     /// custom constructors and resolving callbacks remain observable.
-    fn promise_resolve_with_constructor(
+    pub(in crate::interp) fn promise_resolve_with_constructor(
         &mut self,
         code: &[u8],
         constructor: Slot,

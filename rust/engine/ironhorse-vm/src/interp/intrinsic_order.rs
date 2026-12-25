@@ -935,6 +935,10 @@ pub(super) const INTRINSIC_KEY_ORDER: &[(&str, &[&str])] = &[
         "%AsyncGeneratorPrototype%",
         &["next", "return", "throw", "constructor", "@@toStringTag"],
     ),
+    (
+        "%AsyncFromSyncIteratorPrototype%",
+        &["next", "return", "throw"],
+    ),
     // Ironhorse's own, in boot roster order: XS has no counterpart.
     (
         "Intl",
@@ -1252,6 +1256,7 @@ impl Interp {
             "%AsyncIteratorPrototype%" => self.instance_prototype(self.async_generator_proto),
             "%GeneratorPrototype%" => self.generator_proto,
             "%AsyncGeneratorPrototype%" => self.async_generator_proto,
+            "%AsyncFromSyncIteratorPrototype%" => self.async_from_sync_iterator_proto,
             "%GeneratorFunction%" => member(self.generator_function_proto, "constructor")?,
             "%AsyncFunction%" => member(self.async_function_proto, "constructor")?,
             "%AsyncGeneratorFunction%" => {
