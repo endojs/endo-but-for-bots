@@ -17,7 +17,12 @@ impl Drop for Fixture {
 
 impl Fixture {
     fn new() -> Fixture {
-        let root = std::env::temp_dir().join(format!("ironhorse-grade-cli-{}", std::process::id()));
+        Fixture::named("grade")
+    }
+
+    fn named(name: &str) -> Fixture {
+        let root =
+            std::env::temp_dir().join(format!("ironhorse-{name}-cli-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("test/language")).unwrap();
         fs::create_dir(root.join("harness")).unwrap();
@@ -171,4 +176,65 @@ fn the_spec_grade_gates_beside_the_oracle_axis() {
     let out = fixture.run(&["--known-failures", &bad]);
     assert_eq!(out.status.code(), Some(2), "{}", stdout(&out));
     assert!(String::from_utf8_lossy(&out.stderr).contains("wildcards"));
+}
+
+#[test]
+fn the_spec_grade_judges_ironhorse_alone_and_writes_its_misses() {
+    let fixture = Fixture::named("alone");
+    // XS has no Temporal: the oracle throws its unresolved-name ReferenceError,
+    // so the oracle axis can only skip this case, while Ironhorse runs it to a
+    // normal return. The spec grade credits that pass; the observation list
+    // keeps the oracle-relative skip.
+    fs::write(
+        fixture.0.join("test/language/alone.js"),
+        "/*---\nflags: [raw]\n---*/\nif (typeof Temporal.Now.instant !== 'function') throw 'Test262Error: no Temporal';",
+    )
+    .unwrap();
+    let observations = fixture.path("observations.txt");
+    let baseline = fixture.run(&["--update-expectations", &observations]);
+    assert_eq!(baseline.status.code(), Some(1), "{}", stdout(&baseline));
+    let observed = fs::read_to_string(&observations).unwrap();
+    assert!(
+        observed.contains("language/alone.js sloppy skip:oracle-host-missing-temporal"),
+        "{observed}"
+    );
+
+    let empty = fixture.write("empty.txt", "");
+    let out = fixture.run(&[
+        "--expectations",
+        &observations,
+        "--known-failures",
+        &empty,
+        "--grade",
+        "normal",
+    ]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("PASS: 2, FAIL: 1,"), "{text}");
+    assert!(text.contains("\"language/miss.js:sloppy\": FAIL"), "{text}");
+    assert!(!text.contains("alone.js"), "{text}");
+
+    // The writer lists exactly the misses, and grading against that list
+    // meets the normal grade.
+    let written = fixture.path("known-failures.txt");
+    let out = fixture.run(&[
+        "--expectations",
+        &observations,
+        "--update-known-failures",
+        &written,
+    ]);
+    // The writer run gates on the observation list, not on the grade.
+    assert!(out.status.success(), "{}", stdout(&out));
+    let list = fs::read_to_string(&written).unwrap();
+    let ids: Vec<_> = list.lines().filter(|l| !l.starts_with('#')).collect();
+    assert_eq!(ids, ["language/miss.js:sloppy"], "{list}");
+    let out = fixture.run(&[
+        "--expectations",
+        &observations,
+        "--known-failures",
+        &written,
+        "--grade",
+        "normal",
+    ]);
+    assert!(out.status.success(), "{}", stdout(&out));
 }

@@ -43,7 +43,7 @@
 //! number of cases per process; each subprocess frees everything on exit.
 
 use ironhorse_262::expectations::{compare, Expectations, Header};
-use ironhorse_262::grade::{grade, Exceptions, GradeMode, KnownFailures};
+use ironhorse_262::grade::{grade, Exceptions, GradeMode, KnownFailures, Verdict};
 use ironhorse_262::report::RunReport;
 use ironhorse_262::test262::{collect_js, collect_js_batch, collect_js_direct, locate_test262};
 use ironhorse_262::xst::{run_files, Config, SesMode, DEFAULT_CASE_TIMEOUT_SECONDS};
@@ -67,6 +67,7 @@ fn main() {
     let mut known_failures_path: Option<PathBuf> = None;
     let mut exceptions_path: Option<PathBuf> = None;
     let mut grade_mode: Option<GradeMode> = None;
+    let mut update_known_failures: Option<PathBuf> = None;
     let mut subtrees: Vec<String> = Vec::new();
 
     let mut args = std::env::args().skip(1);
@@ -194,6 +195,12 @@ fn main() {
                     args.next()
                         .unwrap_or_else(|| fail("--exceptions needs a path")),
                 ));
+            }
+            "--update-known-failures" => {
+                update_known_failures =
+                    Some(PathBuf::from(args.next().unwrap_or_else(|| {
+                        fail("--update-known-failures needs a path")
+                    })));
             }
             "--grade" => {
                 grade_mode = Some(
@@ -323,8 +330,10 @@ fn main() {
 
     // The spec grade's records are read before any case runs, so a malformed
     // list fails closed without a sweep.
-    let grading =
-        known_failures_path.is_some() || exceptions_path.is_some() || grade_mode.is_some();
+    let grading = known_failures_path.is_some()
+        || exceptions_path.is_some()
+        || grade_mode.is_some()
+        || update_known_failures.is_some();
     let grade_mode = grade_mode.unwrap_or(GradeMode::Normal);
     let read_list = |path: &PathBuf| {
         std::fs::read_to_string(path)
@@ -352,7 +361,41 @@ fn main() {
         .unwrap_or_default();
 
     let rep = run_files(&cfg, &harness, &root, &files);
-    let spec_grade = grading.then(|| grade(&rep.observed, &known_failures, &exceptions));
+    let spec_grade = grading.then(|| grade(&rep.spec_observed, &known_failures, &exceptions));
+
+    // `--update-known-failures`: the run's spec-grade misses not matched by an
+    // exception row, as a known-failures list. The writer refuses a panic, an
+    // interrupted run or a quarantined worker, which are fixed, never listed.
+    if let (Some(path), Some(g)) = (&update_known_failures, &spec_grade) {
+        let misses: std::collections::BTreeMap<_, _> = g
+            .rows
+            .iter()
+            .filter(|row| matches!(row.verdict, Verdict::Fail | Verdict::XFail))
+            .map(|row| {
+                let key = (row.path.clone(), row.mode);
+                let outcome = rep.spec_observed[&key].clone();
+                (key, outcome)
+            })
+            .collect();
+        let header = format!(
+            "spec-grade misses of endot-ih at test262 {}",
+            std::env::var("GARDEN_TEST262_TIP").unwrap_or_else(|_| "unknown".to_string())
+        );
+        match KnownFailures::write(&header, &misses) {
+            Ok(text) => std::fs::write(path, text)
+                .unwrap_or_else(|e| fail(&format!("could not write {}: {}", path.display(), e))),
+            Err(refused) => {
+                for (id, why) in &refused {
+                    eprintln!("endot-ih: refused known failure ({why}): {id}");
+                }
+                fail(&format!(
+                    "{} row(s) can never be listed; fix them first ({} not written)",
+                    refused.len(),
+                    path.display()
+                ));
+            }
+        }
+    }
 
     println!("{}", "=".repeat(72));
     println!(
@@ -497,8 +540,12 @@ fn main() {
         }
     }
 
-    // The spec grade gates beside the oracle axis, never instead of it.
-    if let Some(g) = &spec_grade {
+    // The spec grade gates beside the oracle axis, never instead of it. A
+    // `--update-known-failures` run writes the list instead of gating on it.
+    if let Some(g) = spec_grade
+        .as_ref()
+        .filter(|_| update_known_failures.is_none())
+    {
         if !g.passes(grade_mode) {
             println!(
                 "GRADE NOT MET ({}): {} failing row(s)",
@@ -648,9 +695,14 @@ OPTIONS:
                              (EXCEPTION, CONFLICT, INVALID_TEST), exact
                              observation, reason
     --grade normal|strict    gate on the spec grade (normal fails on FAIL and
-                             XPASS; strict also on XFAIL). Any of these three
+                             XPASS; strict also on XFAIL). Any of these four
                              flags adds the report's grade: section; the
                              oracle-agreement gate still applies
+    --update-known-failures FILE
+                             write the run's spec-grade misses (FAIL or XFAIL,
+                             less exception rows) as a known-failures list;
+                             refuses panic, interrupted and quarantined rows.
+                             The writer run does not gate on the grade
     -h, --help               print this help
 
 THIRD-HOST (ses-xs-parity axis, alongside `xst -l` and node+SES prelude):

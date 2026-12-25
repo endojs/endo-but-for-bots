@@ -20,6 +20,8 @@
 #   full-run.sh [--test262-dir DIR] [--subtree PREFIX] [--output DIR]
 #               [--jobs N] [--oracle on|off] [--no-fetch]
 #               [--expectations-dir DIR | --update-expectations-dir DIR]
+#               [--known-failures FILE] [--exceptions FILE] [--grade normal|strict]
+#               [--update-known-failures FILE]
 #
 #   --test262-dir DIR  an existing test262 checkout (a root with test/ and
 #                      harness/). Default: clone tc39/test262 at the pinned
@@ -41,6 +43,15 @@
 #   --update-expectations-dir DIR  generate shards in a new output directory;
 #                          write its manifest only after a complete sweep.
 #                          Refused with --subtree: a baseline is whole-tree.
+#   --known-failures FILE, --exceptions FILE, --grade normal|strict
+#                      grade every batch on the spec grade (Iron Horse alone,
+#                      designs/ironhorse-test262-grading-discipline.md) against
+#                      the whole-tree records; a batch that misses the grade
+#                      fails the sweep, as a ratchet drift does. The grade's
+#                      totals and failing rows go to <output>/grade-summary.txt.
+#   --update-known-failures FILE  write the sweep's spec-grade misses (less
+#                      exception rows) as one sorted list, only after a
+#                      complete sweep; a panic or interrupted row refuses it.
 #
 # NOTE: an indicative run at 14f26d0a6 on a 32-vCPU host with jobs=16 and the
 # XS oracle enabled took 16m30s; later watchdog/quarantine changes and slower runners
@@ -69,6 +80,10 @@ case_timeout=60
 allow_fetch="yes"
 expectations_dir=""
 update_expectations_dir=""
+known_failures_file=""
+exceptions_file=""
+grade_mode=""
+update_known_failures_file=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -81,6 +96,10 @@ while [ $# -gt 0 ]; do
     --no-fetch) allow_fetch="no"; shift ;;
     --expectations-dir) expectations_dir="$2"; shift 2 ;;
     --update-expectations-dir) update_expectations_dir="$2"; shift 2 ;;
+    --known-failures) known_failures_file="$2"; shift 2 ;;
+    --exceptions) exceptions_file="$2"; shift 2 ;;
+    --grade) grade_mode="$2"; shift 2 ;;
+    --update-known-failures) update_known_failures_file="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^set -euo pipefail$/{ /^set -euo pipefail$/d; p; }' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "full-run.sh: unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -134,6 +153,19 @@ if [ -n "$update_expectations_dir" ]; then
     echo "full-run: generate into a new directory, then review the complete baseline diff" >&2; exit 2
   fi
   mkdir -p "$update_expectations_dir"
+fi
+case "$grade_mode" in
+  ''|normal|strict) ;;
+  *) echo "full-run: --grade must be normal or strict" >&2; exit 2 ;;
+esac
+for record in "$known_failures_file" "$exceptions_file"; do
+  if [ -n "$record" ] && [ ! -f "$record" ]; then
+    echo "full-run: grade record not found: $record" >&2; exit 2
+  fi
+done
+grading=""
+if [ -n "$known_failures_file$exceptions_file$grade_mode$update_known_failures_file" ]; then
+  grading="yes"
 fi
 # shellcheck source=expectation-shards.sh
 source "$here/expectation-shards.sh"
@@ -269,6 +301,12 @@ if [ -n "$expectations_dir" ]; then
 elif [ -n "$update_expectations_dir" ]; then
   run_id="$run_id;expectations=generate:$(canonical_path "$update_expectations_dir")"
 fi
+# A batch graded against other records must not be resumed as this grade.
+if [ -n "$grading" ]; then
+  grade_digest=$(cat "${known_failures_file:-/dev/null}" "${exceptions_file:-/dev/null}" | git hash-object --stdin)
+  run_id="$run_id;grade=${grade_mode:-normal}:$grade_digest"
+  [ -z "$update_known_failures_file" ] || run_id="$run_id;update-known-failures"
+fi
 
 provenance="$output/provenance.json"
 
@@ -320,7 +358,8 @@ fi
 attempts="$output/attempts/$run_key"
 quarantines="$output/quarantines/$run_key"
 ratchets="$output/ratchets/$run_key"
-mkdir -p "$logs" "$attempts" "$quarantines" "$ratchets"
+known_parts="$output/known-failures/$run_key"
+mkdir -p "$logs" "$attempts" "$quarantines" "$ratchets" "$known_parts"
 # The per-batch attempt cap. Quarantine (below) fires once a batch has failed
 # this many times. The cap counts attempts ACROSS invocations (persisted in
 # `$attempts/<batch>`) AND is retried in-process within one invocation, so the
@@ -346,6 +385,19 @@ run_one_batch() {
   expectation_arguments=()
   expectation_part=""
   expectation_final=""
+  grade_arguments=()
+  known_part=""
+  known_final=""
+  if [ -n "$grading" ]; then
+    [ -n "$update_known_failures_file" ] || grade_arguments=(--grade "${grade_mode:-normal}")
+    [ -z "$known_failures_file" ] || grade_arguments+=(--known-failures "$known_failures_file")
+    [ -z "$exceptions_file" ] || grade_arguments+=(--exceptions "$exceptions_file")
+    if [ -n "$update_known_failures_file" ]; then
+      known_final="$known_parts/$basename.txt"
+      known_part="$known_final.part"
+      grade_arguments+=(--update-known-failures "$known_part")
+    fi
+  fi
   if [ -n "$expectations_dir" ]; then
     expectation_arguments=(--strict-skip-reasons --expectations "$(expectation_shard_name "$expectations_dir" "$batch" "$report_binary")")
   elif [ -n "$update_expectations_dir" ]; then
@@ -366,7 +418,7 @@ run_one_batch() {
     status=0
     "$xst_binary" --direct-only --batch-size "$batch_size" --batch-index "$((10#$batch_index))" \
       $oracle_flag --case-timeout "$case_timeout" --run-id "$run_id" --json "$part" --test262-dir "$test262_dir" \
-      "${expectation_arguments[@]}" "$test_root/$directory" >"$log" 2>&1 &
+      "${expectation_arguments[@]}" "${grade_arguments[@]}" "$test_root/$directory" >"$log" 2>&1 &
     worker=$!
     (
       # timer starts EMPTY, never 0: a TERM that lands after the trap is installed
@@ -402,7 +454,7 @@ run_one_batch() {
       # A valid JSON report is independent of the ratchet exit status. Keep
       # mismatch evidence and finish the report, but do not turn exit 1/2 into
       # a successful expectation gate merely by promoting that JSON.
-      if [ -n "$expectations_dir" ]; then
+      if [ -n "$expectations_dir" ] || { [ -n "$grading" ] && [ -z "$update_known_failures_file" ]; }; then
         if [ "$status" -ne 0 ]; then
           printf 'exit-status:%s\n' "$status" > "$ratchets/$basename"
         else
@@ -417,6 +469,15 @@ run_one_batch() {
           continue
         fi
         mv -f "$expectation_part" "$expectation_final"
+      fi
+      if [ -n "$known_part" ]; then
+        # As for a baseline: exit 1 is an ordinary graded miss; anything else,
+        # or a refused (panic) row, leaves no list part to promote.
+        if [ "$status" -gt 1 ] || [ ! -f "$known_part" ]; then
+          rm -f "$part" "$known_part"
+          continue
+        fi
+        mv -f "$known_part" "$known_final"
       fi
       mv -f "$part" "$final"
       return 0
@@ -438,7 +499,7 @@ run_one_batch() {
   fi
 }
 export -f run_one_batch expectation_shard_name
-export xst_binary report_binary results test262_dir test_root oracle_flag case_timeout batch_size run_id logs attempts quarantines ratchets expectations_dir update_expectations_dir
+export xst_binary report_binary results test262_dir test_root oracle_flag case_timeout batch_size run_id logs attempts quarantines ratchets expectations_dir update_expectations_dir grading grade_mode known_failures_file exceptions_file update_known_failures_file known_parts
 export GARDEN_TEST262_TIP="$test262_sha"
 
 if [ "${#pending[@]}" -gt 0 ]; then
@@ -514,9 +575,54 @@ if [ -n "$update_expectations_dir" ]; then
     exit 1
   fi
 fi
-if [ -n "$expectations_dir" ]; then
+if [ -n "$grading" ]; then
+  # The spec grade over the sweep: each batch log's final grade: section,
+  # summed, with every failing row. Per-batch logs keep the detail.
+  grade_summary="$output/grade-summary.txt"
+  while IFS= read -r batch; do
+    [ -n "$batch" ] || continue
+    batch_file=$("$report_binary" batch-filename "$batch")
+    cat "$logs/${batch_file%.json}.log" 2>/dev/null || true
+  done < "$discovery_file" | awk -v mode="${grade_mode:-normal}" '
+    /^  total: \{/ {
+      line = $0; sub(/^  total: \{/, "", line); sub(/\}$/, "", line)
+      n = split(line, parts, /, /)
+      for (i = 1; i <= n; i++) { split(parts[i], kv, /: /); sum[kv[1]] += kv[2] }
+    }
+    /^    - ".*": (FAIL|XPASS|XFAIL)$/ { failing[++count] = $0 }
+    END {
+      printf "grade: %s\n", mode
+      printf "  total: {PASS: %d, FAIL: %d, XFAIL: %d, XPASS: %d, EXCEPTION: %d, EXCLUDED: %d}\n",
+        sum["PASS"], sum["FAIL"], sum["XFAIL"], sum["XPASS"], sum["EXCEPTION"], sum["EXCLUDED"]
+      printf "  failing: # %d\n", count
+      for (i = 1; i <= count; i++) print failing[i]
+    }' > "$grade_summary"
+  sed -n '1,2p' "$grade_summary" >&2
+fi
+if [ -n "$update_known_failures_file" ]; then
+  if [ "$completion" != "complete" ]; then
+    echo "full-run: incomplete sweep cannot write a known-failures list" >&2; exit 1
+  fi
+  missing_parts=0
+  while IFS= read -r batch; do
+    [ -n "$batch" ] || continue
+    batch_file=$("$report_binary" batch-filename "$batch")
+    [ -f "$known_parts/${batch_file%.json}.txt" ] || missing_parts=$((missing_parts + 1))
+  done < "$discovery_file"
+  if [ "$missing_parts" -ne 0 ]; then
+    echo "full-run: $missing_parts batch(es) wrote no known-failures part; refusing a partial list" >&2; exit 1
+  fi
+  {
+    printf '# The spec grade'"'"'s known failures: exact case:mode IDs, shrink-only\n'
+    printf '# (designs/ironhorse-test262-grading-discipline.md). Generated by\n'
+    printf '# full-run.sh --update-known-failures at test262 %s.\n' "$test262_sha"
+    find "$known_parts" -name '*.txt' -exec cat {} + | grep -v '^#' | LC_ALL=C sort -u
+  } > "$update_known_failures_file"
+  echo "full-run: wrote $(grep -vc '^#' "$update_known_failures_file") known failure(s) to $update_known_failures_file" >&2
+fi
+if [ -n "$expectations_dir" ] || [ -n "$grading" ]; then
   if [ "$completion" != "complete" ] || find "$ratchets" -type f -print -quit | grep -q .; then
-    echo "full-run: expectation gate ($expectations_mode) failed; inspect per-batch logs and ratchets" >&2; exit 1
+    echo "full-run: expectation gate (${expectations_mode:-off}) or grade gate failed; inspect per-batch logs and ratchets" >&2; exit 1
   fi
 fi
 

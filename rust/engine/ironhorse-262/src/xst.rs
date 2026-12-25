@@ -316,6 +316,14 @@ pub struct CaseResult {
     /// file-level verdict. Empty for legacy/single-mode callers, for which the
     /// report keeps its historical inference.
     pub mode_outcomes: Vec<(Mode, Outcome)>,
+    /// The modes in which ironhorse, judged alone against the test's own
+    /// assertions, passed: a positive case whose run returned normally (and,
+    /// for an async case, signaled `$DONE` success with no unhandled
+    /// rejection). The oracle has no vote here. This is the spec grade's
+    /// observation; [`Self::mode_outcomes`] stays the oracle-relative record
+    /// the observation lists keep. Empty where a path makes no such claim,
+    /// which credits nothing beyond a covered pass.
+    pub spec_pass_modes: Vec<Mode>,
 }
 
 fn expectation_outcome(verdict: &Verdict) -> Outcome {
@@ -332,6 +340,7 @@ fn preskip(reason: &str) -> CaseResult {
         strict_skipped: false,
         computron_gap: false,
         mode_outcomes: Vec::new(),
+        spec_pass_modes: Vec::new(),
     }
 }
 
@@ -581,6 +590,45 @@ fn setup_failure(runs: &[AsyncDualRun]) -> Option<Verdict> {
 struct Eval {
     outcome: Verdict,
     computron_gap: bool,
+    /// Ironhorse alone met the test's own expectation ([`ironhorse_alone_passes`]).
+    spec_pass: bool,
+}
+
+/// The spec grade's verdict on one run, judged on ironhorse alone (design
+/// `designs/ironhorse-test262-grading-discipline.md`, § Two axes in one run):
+/// a covered pass, or what the runner would call covered with the oracle's
+/// vote removed. A positive case passes when ironhorse ran it to a normal
+/// return; an async case must also have called `$DONE` without error and left
+/// no rejection unobserved. A parse- or resolution-phase negative passes when
+/// ironhorse's own front end rejected the source, and a runtime negative when
+/// ironhorse threw the expected type ([`ironhorse_negative_ok`]). A
+/// nondeterministic run never passes.
+fn ironhorse_alone_passes(
+    outcome: &Verdict,
+    run: &DualRun,
+    fm: &Frontmatter,
+    async_run: Option<&AsyncDualRun>,
+) -> bool {
+    if let Some(async_run) = async_run {
+        if async_run.ironhorse_unhandled_rejection
+            || async_run.ironhorse_signal.as_deref() != Some("Test262:AsyncTestComplete")
+        {
+            return false;
+        }
+    }
+    if matches!(outcome, Verdict::Covered) {
+        return true;
+    }
+    if matches!(outcome, Verdict::Fail(reason) if reason.starts_with("nondeterministic")) {
+        return false;
+    }
+    match &fm.negative {
+        None => matches!(run.ironhorse_halt, Halt::Return),
+        Some(neg) if neg.phase == "parse" || neg.phase == "resolution" => {
+            matches!(run.ironhorse_compile, IronhorseCompile::Rejected(_))
+        }
+        Some(neg) => !ironhorse_completed(run.agreement) && ironhorse_negative_ok(&neg.ty, run),
+    }
 }
 
 /// Compute one case's verdict from a dual-run record already in hand and its
@@ -651,12 +699,14 @@ fn evaluate(cfg: &Config, assembly: &Assembly, fm: &Frontmatter, meter_exact_gat
         return Eval {
             outcome: Verdict::RunSkip("oracle-machine-error".into()),
             computron_gap: false,
+            spec_pass: false,
         };
     };
     if let Some(outcome) = setup_failure(&runs) {
         return Eval {
             outcome,
             computron_gap: false,
+            spec_pass: false,
         };
     }
     let run = &runs.last().unwrap().run;
@@ -669,9 +719,11 @@ fn evaluate(cfg: &Config, assembly: &Assembly, fm: &Frontmatter, meter_exact_gat
     };
     let computron_gap =
         matches!(outcome, Verdict::Covered) && run.oracle_computrons != run.ironhorse_computrons;
+    let spec_pass = ironhorse_alone_passes(&outcome, run, fm, None);
     Eval {
         outcome,
         computron_gap,
+        spec_pass,
     }
 }
 
@@ -1648,6 +1700,7 @@ pub fn run_case(cfg: &Config, harness_dir: &Path, src: &str) -> CaseResult {
             strict_skipped: run_strict,
             computron_gap: false,
             mode_outcomes: Vec::new(),
+            spec_pass_modes: Vec::new(),
         };
     }
 
@@ -1687,11 +1740,18 @@ pub fn run_case(cfg: &Config, harness_dir: &Path, src: &str) -> CaseResult {
     };
 
     let mut mode_outcomes = Vec::new();
+    let mut spec_pass_modes = Vec::new();
     if let Some(eval) = &sloppy {
         mode_outcomes.push((Mode::Sloppy, expectation_outcome(&eval.outcome)));
+        if eval.spec_pass {
+            spec_pass_modes.push(Mode::Sloppy);
+        }
     }
     if let Some(eval) = &strict {
         mode_outcomes.push((Mode::Strict, expectation_outcome(&eval.outcome)));
+        if eval.spec_pass {
+            spec_pass_modes.push(Mode::Strict);
+        }
     }
 
     let (verdict, computron_gap) = match (sloppy, strict) {
@@ -1719,6 +1779,7 @@ pub fn run_case(cfg: &Config, harness_dir: &Path, src: &str) -> CaseResult {
         strict_skipped,
         computron_gap,
         mode_outcomes,
+        spec_pass_modes,
     }
 }
 
@@ -1743,6 +1804,7 @@ fn run_module_case(cfg: &Config, harness_dir: &Path, src: &str, fm: &Frontmatter
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             };
         }
     };
@@ -1763,6 +1825,7 @@ fn evaluate_module_compile(
             strict_skipped: false,
             computron_gap: false,
             mode_outcomes: Vec::new(),
+            spec_pass_modes: Vec::new(),
         };
     }
 
@@ -1784,6 +1847,7 @@ fn evaluate_module_compile(
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             };
         }
     }
@@ -1827,6 +1891,7 @@ fn evaluate_module_compile(
                         strict_skipped: false,
                         computron_gap: false,
                         mode_outcomes: Vec::new(),
+                        spec_pass_modes: Vec::new(),
                     };
                 }
             }
@@ -1841,6 +1906,7 @@ fn evaluate_module_compile(
                             strict_skipped: false,
                             computron_gap: false,
                             mode_outcomes: Vec::new(),
+                            spec_pass_modes: Vec::new(),
                         };
                     }
                     true
@@ -1851,6 +1917,7 @@ fn evaluate_module_compile(
                         strict_skipped: false,
                         computron_gap: false,
                         mode_outcomes: Vec::new(),
+                        spec_pass_modes: Vec::new(),
                     };
                 }
                 Ok(Ok(_)) => false,
@@ -1872,6 +1939,7 @@ fn evaluate_module_compile(
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             };
         }
 
@@ -1881,6 +1949,7 @@ fn evaluate_module_compile(
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             };
         }
     }
@@ -1923,6 +1992,7 @@ fn evaluate_module_compile(
         strict_skipped: false,
         computron_gap: false,
         mode_outcomes: Vec::new(),
+        spec_pass_modes: Vec::new(),
     }
 }
 
@@ -2202,6 +2272,7 @@ fn run_async_case(
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             }
         }
     };
@@ -2215,6 +2286,7 @@ fn run_async_case(
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             }
         }
     };
@@ -2225,6 +2297,7 @@ fn run_async_case(
             strict_skipped: false,
             computron_gap: false,
             mode_outcomes: Vec::new(),
+            spec_pass_modes: Vec::new(),
         };
     }
     let async_run = runs.last().unwrap();
@@ -2248,12 +2321,23 @@ fn run_async_case(
     } else {
         outcome
     };
+    let mode = if strict_mode {
+        Mode::Strict
+    } else {
+        Mode::Sloppy
+    };
+    let spec_pass_modes = if ironhorse_alone_passes(&verdict, &async_run.run, fm, Some(async_run)) {
+        vec![mode]
+    } else {
+        Vec::new()
+    };
 
     CaseResult {
         verdict,
         strict_skipped: false,
         computron_gap,
         mode_outcomes: Vec::new(),
+        spec_pass_modes,
     }
 }
 
@@ -2263,11 +2347,14 @@ fn run_async_case(
 /// mode instead of silently treating the sloppy pass as file coverage.
 fn combine_mode_results(sloppy: Option<CaseResult>, strict: Option<CaseResult>) -> CaseResult {
     let mut mode_outcomes = Vec::new();
+    let mut spec_pass_modes = Vec::new();
     if let Some(result) = &sloppy {
         mode_outcomes.push((Mode::Sloppy, expectation_outcome(&result.verdict)));
+        spec_pass_modes.extend(result.spec_pass_modes.iter().copied());
     }
     if let Some(result) = &strict {
         mode_outcomes.push((Mode::Strict, expectation_outcome(&result.verdict)));
+        spec_pass_modes.extend(result.spec_pass_modes.iter().copied());
     }
     match (sloppy, strict) {
         (Some(sloppy), Some(strict)) => {
@@ -2288,10 +2375,12 @@ fn combine_mode_results(sloppy: Option<CaseResult>, strict: Option<CaseResult>) 
                 strict_skipped: false,
                 computron_gap: sloppy.computron_gap || strict.computron_gap,
                 mode_outcomes,
+                spec_pass_modes,
             }
         }
         (Some(mut result), None) | (None, Some(mut result)) => {
             result.mode_outcomes = mode_outcomes;
+            result.spec_pass_modes = spec_pass_modes;
             result
         }
         (None, None) => unreachable!("strict_mode_status always selects a mode"),
@@ -2368,6 +2457,11 @@ pub struct XstReport {
     /// compared against a committed one (`--expectations`); the aggregate
     /// `met_bar()` path is unchanged when neither flag is set.
     pub observed: BTreeMap<(String, crate::expectations::Mode), crate::expectations::Outcome>,
+    /// The spec grade's observation: [`Self::observed`], except that a mode in
+    /// which ironhorse passed alone ([`CaseResult::spec_pass_modes`]) is a
+    /// `pass` whatever the oracle could certify. The grade reads this, never
+    /// the observation lists, which keep the oracle-relative outcome.
+    pub spec_observed: BTreeMap<(String, crate::expectations::Mode), crate::expectations::Outcome>,
 }
 
 impl XstReport {
@@ -2463,6 +2557,17 @@ impl XstReport {
                     );
                 }
             }
+        }
+        for ((case, mode), outcome) in self
+            .observed
+            .range((path.to_string(), Mode::Sloppy)..=(path.to_string(), Mode::Strict))
+        {
+            let spec = if result.spec_pass_modes.contains(mode) {
+                Outcome::Pass
+            } else {
+                outcome.clone()
+            };
+            self.spec_observed.insert((case.clone(), *mode), spec);
         }
         match result.verdict {
             Verdict::Covered => {
@@ -2675,6 +2780,7 @@ fn run_case_bounded_with(
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             }
         }
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
@@ -2697,6 +2803,7 @@ fn run_case_bounded_with(
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             }
         }
     }
@@ -4018,6 +4125,7 @@ mod tests {
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             }
         };
         let bound = std::time::Duration::from_secs(1);
@@ -4140,6 +4248,7 @@ mod tests {
                 strict_skipped: true,
                 computron_gap: true,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             },
         );
         rep.record(
@@ -4149,6 +4258,7 @@ mod tests {
                 strict_skipped: true,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             },
         );
         rep.record(
@@ -4158,6 +4268,7 @@ mod tests {
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             },
         );
         let y = rep.to_yaml();
@@ -5263,6 +5374,149 @@ mod tests {
             run("$DONE('first'); Promise.resolve().then(function () { $DONE(); });"),
             (failed.clone(), failed)
         );
+    }
+
+    #[test]
+    fn the_spec_grade_credits_ironhorse_alone_on_positive_cases_only() {
+        let positive = frontmatter::parse("/*---\n---*/\n");
+        let negative =
+            frontmatter::parse("/*---\nnegative:\n  phase: runtime\n  type: TypeError\n---*/\n");
+        let oracle_missing = Verdict::RunSkip("oracle-host-missing-temporal".into());
+        // Ironhorse returned normally where XS could not certify: a pass.
+        let returned = synthetic_ironhorse_only_complete(false, "ReferenceError: Temporal");
+        assert!(ironhorse_alone_passes(
+            &oracle_missing,
+            &returned,
+            &positive,
+            None
+        ));
+        // Both completed with different completion values: test262 ignores
+        // the completion value, so a positive case still passed.
+        let mut both = synthetic_abort(Halt::Return, "");
+        both.agreement = Agreement::BothComplete;
+        let divergence = Verdict::RunSkip("non-primitive-completion".into());
+        assert!(ironhorse_alone_passes(&divergence, &both, &positive, None));
+        // A throw, a limit or a declined opcode is never a pass, whatever
+        // the oracle did.
+        for halt in [
+            Halt::Throw {
+                value: ironhorse_vm::Slot::undefined(),
+                rendered: "Test262Error: x".into(),
+            },
+            Halt::MeterAbort,
+            Halt::StackOverflow(1),
+            Halt::NotImplemented("x"),
+        ] {
+            let run = synthetic_abort(halt, "");
+            let shared = Verdict::RunSkip("shared-test262-failure".into());
+            assert!(!ironhorse_alone_passes(&shared, &run, &positive, None));
+        }
+        // A runtime negative passes on ironhorse's own throw of the
+        // expected type, never on a normal return or another type.
+        let unexpected = Verdict::RunSkip("negative-oracle-unexpected".into());
+        assert!(!ironhorse_alone_passes(
+            &unexpected,
+            &returned,
+            &negative,
+            None
+        ));
+        let typed = |rendered: &str| {
+            synthetic_abort(
+                Halt::Throw {
+                    value: ironhorse_vm::Slot::undefined(),
+                    rendered: rendered.into(),
+                },
+                "",
+            )
+        };
+        assert!(ironhorse_alone_passes(
+            &unexpected,
+            &typed("TypeError: x"),
+            &negative,
+            None
+        ));
+        assert!(!ironhorse_alone_passes(
+            &unexpected,
+            &typed("RangeError: x"),
+            &negative,
+            None
+        ));
+        // An early negative passes when ironhorse's front end rejected it.
+        let early =
+            frontmatter::parse("/*---\nnegative:\n  phase: parse\n  type: SyntaxError\n---*/\n");
+        let mut rejected = typed("SyntaxError: x");
+        assert!(!ironhorse_alone_passes(
+            &unexpected,
+            &rejected,
+            &early,
+            None
+        ));
+        rejected.ironhorse_compile = IronhorseCompile::Rejected(Default::default());
+        assert!(ironhorse_alone_passes(&unexpected, &rejected, &early, None));
+        let mut accepted = returned.clone();
+        accepted.ironhorse_compile = IronhorseCompile::Accepted;
+        assert!(!ironhorse_alone_passes(
+            &unexpected,
+            &accepted,
+            &early,
+            None
+        ));
+        // A nondeterministic run is never credited.
+        assert!(!ironhorse_alone_passes(
+            &nondeterministic(2),
+            &returned,
+            &positive,
+            None
+        ));
+        // An async case also needs `$DONE` success and no unhandled rejection.
+        for (signal, unhandled, passes) in [
+            (Some("Test262:AsyncTestComplete"), false, true),
+            (Some("Test262:AsyncTestComplete"), true, false),
+            (
+                Some("Test262:AsyncTestFailure:Test262Error: x"),
+                false,
+                false,
+            ),
+            (None, false, false),
+        ] {
+            let async_run = synthetic_async(signal, unhandled);
+            assert_eq!(
+                ironhorse_alone_passes(&oracle_missing, &returned, &positive, Some(&async_run)),
+                passes,
+                "{signal:?} {unhandled}"
+            );
+            // Even a covered differential needs the async success signal.
+            assert_eq!(
+                ironhorse_alone_passes(&Verdict::Covered, &returned, &positive, Some(&async_run)),
+                passes,
+                "covered {signal:?} {unhandled}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_spec_observation_overrides_only_the_modes_ironhorse_passed_alone() {
+        let skip = Outcome::Skip("oracle-host-missing-temporal".into());
+        let result = CaseResult {
+            verdict: Verdict::RunSkip("oracle-host-missing-temporal".into()),
+            strict_skipped: false,
+            computron_gap: false,
+            mode_outcomes: vec![(Mode::Sloppy, skip.clone()), (Mode::Strict, skip.clone())],
+            spec_pass_modes: vec![Mode::Strict],
+        };
+        let mut report = XstReport::default();
+        report.record("built-ins/Temporal/a.js", result);
+        let key = |mode| ("built-ins/Temporal/a.js".to_string(), mode);
+        // The observation lists keep the oracle-relative outcome.
+        assert_eq!(report.observed.get(&key(Mode::Sloppy)), Some(&skip));
+        assert_eq!(report.observed.get(&key(Mode::Strict)), Some(&skip));
+        // The spec grade sees ironhorse's own pass, mode by mode.
+        assert_eq!(report.spec_observed.get(&key(Mode::Sloppy)), Some(&skip));
+        assert_eq!(
+            report.spec_observed.get(&key(Mode::Strict)),
+            Some(&Outcome::Pass)
+        );
+        assert_eq!(report.spec_observed.len(), report.observed.len());
     }
 
     #[test]
