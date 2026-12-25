@@ -58,12 +58,6 @@
     "*.js",
     "*.ts"
   ],
-  "ava": {
-    "files": [
-      "test/**/*.test.js"
-    ],
-    "timeout": "2m"
-  },
   "publishConfig": {
     "access": "public"
   },
