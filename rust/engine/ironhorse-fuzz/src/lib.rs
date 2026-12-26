@@ -1061,6 +1061,16 @@ pub fn gen_stage3b_regexp_program(data: &[u8]) -> String {
     // code-unit↔byte remap this arm keeps out of scope. (gen_regexp does not
     // currently emit them, but guard so a future generator change stays safe.)
     let flags: String = flags.chars().filter(|c| *c != 'g' && *c != 'y').collect();
+    // A pattern whose match runs past the step budget (optional groups
+    // full of `.*`) would backtrack for hours on both engines, and the
+    // whole-program run has no computron limit: substitute a literal, as
+    // `differential_regexp` skips such a case (the timeout that stopped
+    // endo-but-for-bots#1742's fuzz-ironhorse row).
+    let pattern = if regexp::regexp_case_is_bounded(&pattern, &flags, &subject) {
+        pattern
+    } else {
+        "a".to_string()
+    };
     let pat = js_string_escape(&pattern);
     let flg = js_string_escape(&flags);
     let subj = js_string_escape(&subject);

@@ -1162,10 +1162,32 @@ typedef struct {
 	txU8 match_computrons;   /* match meter >> 16 */
 	txU8 match_meter_raw;
 	char error[ENDOR_ERROR_MAX]; /* compile error message when ok == 0 */
+	/* 1 = the match ran past the caller's budget and XS abandoned it
+	 * (XS_TOO_MUCH_COMPUTATION_EXIT); ok stays 1 and matched/captures are
+	 * meaningless. Appended last so the earlier fields keep their offsets. */
+	txU4 aborted;
 } EndorRegExpResult;
 
-int xs_oracle_regexp(const char *pattern, const char *modifier,
-	const char *subject, txU4 subjectLen, txS4 start, EndorRegExpResult *out)
+/* The regexp match budget's meter callback: refuse at the first
+ * consultation, so XS aborts the match with XS_TOO_MUCH_COMPUTATION_EXIT
+ * (xsnap-platform.c's fxAbort longjmps to the shim's mxCatch). */
+static txBoolean endor_regexp_meter_refuse(txMachine *the, txU8 index)
+{
+	(void)the;
+	(void)index;
+	return 0;
+}
+
+/* xs_oracle_regexp with a match budget in raw 16.16 meter units
+ * (XS_REGEXP_METERING per step), 0 for unbounded. XS consults the meter
+ * only on a backward step (a backtrack or a loop), so a match may run a
+ * pattern's length of forward steps past the budget before it stops.
+ * Without a budget a catastrophic pattern (nested quantified groups of
+ * `.*`) backtracks for hours: the differential_regexp timeout of
+ * endo-but-for-bots#1742's fuzz-ironhorse row. */
+int xs_oracle_regexp_budgeted(const char *pattern, const char *modifier,
+	const char *subject, txU4 subjectLen, txS4 start, txU8 matchBudgetRaw,
+	EndorRegExpResult *out)
 {
 	txMachine *the;
 	memset(out, 0, sizeof(*out));
@@ -1207,8 +1229,14 @@ int xs_oracle_regexp(const char *pattern, const char *modifier,
 				(void)subjectLen;
 
 				the->meterIndex = 0;
+				if (matchBudgetRaw) {
+					the->meterCallback = endor_regexp_meter_refuse;
+					the->meterCount = matchBudgetRaw;
+					the->meterInterval = matchBudgetRaw;
+				}
 				out->matched = fxMatchRegExp(the, code, data,
 					(txString)subject, start) ? 1 : 0;
+				the->meterInterval = 0;
 				out->match_meter_raw = (txU8)the->meterIndex;
 				out->match_computrons = the->meterIndex >> 16;
 
@@ -1222,14 +1250,33 @@ int xs_oracle_regexp(const char *pattern, const char *modifier,
 			}
 		}
 		mxCatch(the) {
-			/* A machine-level abort during compile/match (e.g. stack
-			 * overflow on a pathological pattern). Report as a compile
-			 * failure with a best-effort message. */
-			out->ok = 0;
-			endor_error_from_exception(the, out->error, ENDOR_ERROR_MAX);
+			the->meterInterval = 0;
+			if (out->ok && (the->exitStatus == XS_TOO_MUCH_COMPUTATION_EXIT)) {
+				/* The match ran out of the caller's budget: keep ok, so
+				 * the caller does not read a compiled pattern as a
+				 * rejection, and record the meter reached. */
+				out->aborted = 1;
+				out->matched = 0;
+				out->match_meter_raw = (txU8)the->meterIndex;
+				out->match_computrons = the->meterIndex >> 16;
+			}
+			else {
+				/* A machine-level abort during compile/match (e.g. stack
+				 * overflow on a pathological pattern). Report as a compile
+				 * failure with a best-effort message. */
+				out->ok = 0;
+				endor_error_from_exception(the, out->error, ENDOR_ERROR_MAX);
+			}
 		}
 	}
 	fxEndHost(the);
 	xs_oracle_delete_machine(the);
 	return 0;
+}
+
+int xs_oracle_regexp(const char *pattern, const char *modifier,
+	const char *subject, txU4 subjectLen, txS4 start, EndorRegExpResult *out)
+{
+	return xs_oracle_regexp_budgeted(pattern, modifier, subject, subjectLen,
+		start, 0, out);
 }

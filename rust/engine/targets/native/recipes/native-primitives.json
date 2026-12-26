@@ -52,6 +52,10 @@
         "sqlite-rollback"
       ],
       "pending": "Review caller-driven recovery and the absence of aborted state independently."
+    },
+    "IH-NATIVE-REGEXP-1": {
+      "node": "native-regexp-differential",
+      "pending": "Record the ironhorse-fuzz budgeted comparison tests as a native witness and review them independently."
     }
   },
   "primitives": {

@@ -82,8 +82,39 @@ fn raw_spread(salt: u32) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// The seed corpus for one target.
+/// Minimized inputs of past fuzz findings, kept in the seed corpus beside
+/// the derived spread so libFuzzer starts from each known-hard case and a
+/// regression shows up in the first seconds of a run. Each is a fixture
+/// under `tests/fixtures/`, named for the finding.
+pub fn regression_seeds(target: &str) -> Vec<Vec<u8>> {
+    match target {
+        // The `differential_regexp` timeout that stopped
+        // endo-but-for-bots#1742's `fuzz-ironhorse` row: a catastrophic
+        // backtracking pattern both engines must abandon at
+        // `regexp::REGEXP_MATCH_STEP_BUDGET`.
+        "differential_regexp" => {
+            vec![include_bytes!("../tests/fixtures/finding-f6302579fdfdffa5.input.bin").to_vec()]
+        }
+        // The same timeout input, and the 18 s `differential_regexp_surface`
+        // slow unit of the same run: both fold to patterns the surface
+        // generator must replace (`regexp::regexp_case_is_bounded`).
+        "differential_regexp_surface" => vec![
+            include_bytes!("../tests/fixtures/finding-f6302579fdfdffa5.input.bin").to_vec(),
+            include_bytes!("../tests/fixtures/finding-0eea3f9a2923e83b.input.bin").to_vec(),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+/// The seed corpus for one target: the derived spread, then
+/// [`regression_seeds`].
 pub fn seed_corpus(target: &str) -> Vec<Vec<u8>> {
+    let mut seeds = derived_seeds(target);
+    seeds.extend(regression_seeds(target));
+    seeds
+}
+
+fn derived_seeds(target: &str) -> Vec<Vec<u8>> {
     let salt = target
         .bytes()
         .fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
@@ -198,7 +229,10 @@ mod tests {
             // has quietly shrunk. A generator change that folded twenty of
             // twenty-four seeds into one would leave both sets equal and
             // four seeds on disk. Hold the floor separately.
-            assert_eq!(generated.len(), SEEDS_PER_TARGET);
+            assert_eq!(
+                generated.len(),
+                SEEDS_PER_TARGET + regression_seeds(target).len()
+            );
             assert!(
                 expected.len() * 2 > SEEDS_PER_TARGET,
                 "{target}'s seeds collapsed to {} distinct inputs out of \
