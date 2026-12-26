@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import generated  # noqa: E402
 import profiles  # noqa: E402
 
 
@@ -25,16 +26,68 @@ class Tables(unittest.TestCase):
             paths = {pin["path"] for pin in pins[name]}
             for helper in profile["helpers"]:
                 self.assertIn(helper, paths, name)
-            if profile["adapter"] in ("script", "output"):
+            if profile["adapter"] in ("script", "output", "generated"):
                 self.assertTrue(any(profile["cases"].search(path) for path in paths), name)
                 known = profiles.PROFILES / name / "known-failures.txt"
                 self.assertTrue(known.is_file(), name)
 
     def test_adapters_are_known(self):
         for name, profile in profiles.profiles().items():
-            self.assertIn(profile["adapter"], ("script", "output", "pending"), name)
+            self.assertIn(profile["adapter"], ("script", "output", "generated", "pending"), name)
             if profile["adapter"] == "output":
                 self.assertIn(name, profiles.EXPECTED)
+            if profile["adapter"] == "generated":
+                self.assertIn(name, generated.GENERATORS)
+
+
+class Generators(unittest.TestCase):
+    def test_shortest_spelling_follows_number_to_string(self):
+        spell = generated.shortest_spelling
+        self.assertEqual(spell(False, "0", 1), "0")
+        self.assertEqual(spell(True, "0", 1), "0")
+        self.assertEqual(spell(False, "123", 2), "12.3")
+        self.assertEqual(spell(False, "1", 22), "1e+21")
+        self.assertEqual(spell(False, "1", 21), "100000000000000000000")
+        self.assertEqual(spell(False, "5", -6), "5e-7")
+        self.assertEqual(spell(False, "5", -5), "0.000005")
+        self.assertEqual(spell(True, "17976931348623157", 309), "-1.7976931348623157e+308")
+
+    def test_ryu_operands_keep_the_overlapping_exponent_bit(self):
+        self.assertEqual(generated.ryu_operand("ieeeParts2Double(false, 6, maxMantissa)"), 0x007FFFFFFFFFFFFF)
+        self.assertEqual(generated.ryu_operand("int64Bits2Double(1)"), 1)
+        self.assertEqual(generated.ryu_operand("-0.0"), 1 << 63)
+        self.assertEqual(generated.ryu_operand("1.0e+15 + 1.0e+0"), generated.ryu_operand("1000000000000001"))
+        self.assertEqual(generated.ryu_spelling("2.9802322387695312E-8"), "2.9802322387695312e-8")
+        self.assertEqual(generated.ryu_spelling("-0E0"), "0")
+
+    def test_double_operands_are_built_from_bits(self):
+        self.assertEqual(generated.double(1.0), "__double__(0x3ff00000, 0x00000000)")
+        self.assertEqual(generated.double(-0.0), "__double__(0x80000000, 0x00000000)")
+
+    def test_to_fixed_and_to_precision_tie_conflicts_are_found(self):
+        # 0.5.toFixed(0) is "1" by the spec (ties up); dtoa's ties-to-even "0" conflicts.
+        self.assertEqual(generated.dc_fixed_expected(0.5, 0, "", 1), ("0", "1"))
+        self.assertEqual(generated.dc_fixed_expected(1.25, 1, "13", 1), ("1.3", "1.3"))
+        self.assertEqual(generated.dc_fixed_expected(1e21, 2, "1", 22), (None, None))
+        self.assertEqual(generated.dc_precision_expected(123.456, 4, "1235", 3), ("123.5", "123.5"))
+        self.assertEqual(generated.dc_precision_expected(0.000001234, 2, "12", -5), ("0.0000012", "0.0000012"))
+        self.assertEqual(generated.dc_precision_expected(1e21, 3, "1", 22), ("1.00e+21", "1.00e+21"))
+
+    def test_go_rows_read_multiline_and_hex_fields(self):
+        source = '''var quoTests = []struct {
+	x, y string
+}{
+	{
+		"7", // seven
+		"-0x02",
+	},
+	{"-0", "1"},
+}
+'''
+        rows = generated.go_rows(source, "quoTests")
+        self.assertEqual(rows, [['"7"', '"-0x02"'], ['"-0"', '"1"']])
+        self.assertEqual([generated.go_int(f) for f in rows[0]], [7, -2])
+        self.assertEqual(generated.bigint(-2), "(-2n)")
 
 
 class Extractors(unittest.TestCase):

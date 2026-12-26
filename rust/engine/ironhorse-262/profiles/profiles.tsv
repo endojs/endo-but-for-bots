@@ -2,6 +2,8 @@
 # adapter "script": one raw case per matching script, run on Iron Horse alone.
 # adapter "output": a script whose printed output is compared with its suite's
 # baseline (chakra), expected blocks (duktape) or FileCheck lines (hermes).
+# adapter "generated": checks generated from tables or strings in the matching
+# files by scripts/generated.py (profiles/README.md § Generated profiles).
 # adapter "pending": pinned and fetched, but no adapter yet (profiles/README.md).
 jerry	1-engine	script	JerryScript	^tests/jerry/regexp-.*\.js$	-
 mjsunit	1-engine	script	V8 mjsunit	^test/mjsunit/es6/.*\.js$	test/mjsunit/mjsunit.js
@@ -15,7 +17,7 @@ hermes	1-engine	output	Hermes	^test/hermes/.*\.js$	-
 boa	1-engine	pending	Boa	^core/engine/src/builtins/.*/tests\.rs$	-
 acorn	1-parser	pending	Acorn	^test/tests-.*\.js$	-
 regexpp	1-parser	pending	regexpp	^test/fixtures/parser/literal/.*\.json$	-
-ryu	1-number	pending	Ryū d2s	^ryu/tests/d2s_test\.cc$	-
-fast_float	1-number	pending	fast_float	^tests/javascript_fmt\.cpp$	-
-go_big	1-number	pending	Go math/big	^src/math/big/int_test\.go$	-
-double_conversion	1-number	pending	double-conversion	^test/cctest/gay-.*\.cc$	-
+ryu	1-number	generated	Ryū d2s	^ryu/tests/d2s_test\.cc$	-
+fast_float	1-number	generated	fast_float	^tests/javascript_fmt\.cpp$	-
+go_big	1-number	generated	Go math/big	^src/math/big/int_test\.go$	-
+double_conversion	1-number	generated	double-conversion	^test/cctest/gay-.*\.cc$	-

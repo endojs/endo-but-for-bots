@@ -30,6 +30,9 @@ runs them. Parity with XS stays the bar.
   what the script printed with a ChakraCore baseline, Duktape's
   `/*=== ... ===*/` blocks, or Hermes' FileCheck `CHECK`, `CHECK-NEXT` and
   `CHECK-LABEL` lines.
+- `scripts/generated.py`, `checks.js` and `checks-epilogue.js`: the
+  `generated` adapter, for suites whose cases are tables or strings inside
+  C++, Go, Rust, JSON or JavaScript test files (§ Generated profiles).
 - `<profile>/known-failures.txt`: the profile's known failures, exact
   `case:mode` IDs, shrink-only by convention, as
   `expectations/known-failures.txt` is for test262.
@@ -62,12 +65,51 @@ remove lines. `ironhorse-xst <case>` prints why one built case fails.
 
 The unit tests: `python3 -m unittest discover -s ironhorse-262/scripts -p 'test_*.py'`.
 
+## Generated profiles
+
+A `generated` profile's cases are written by `scripts/generated.py` from
+its pinned files: each case is `checks.js`, then one check or a batch of
+checks, then `checks-epilogue.js`, which throws once, after every check
+ran, naming each failing check. Operands are built from their IEEE-754
+bits (`__double__`), not parsed by the engine under test, and expected
+spellings are re-derived by the ECMA-262 rules from the upstream digits.
+
+- **`ryu`**: `String(x)` of each `ASSERT_D2S` operand in `d2s_test.cc`,
+  `ieeeParts2Double` and `int64Bits2Double` forms included (the former ORs
+  a 53-bit mantissa into the exponent's low bit, as upstream does), against
+  Ryū's digits spelled by `Number::toString`. An operand repeated at a later
+  line is checked once. One case per check, as jillclimb's 127.
+- **`fast_float`**: `parseFloat` of each row of `javascript_fmt.cpp`'s
+  `accept` and `accept_sloppy` lists, compared by `Object.is` with the
+  row's value (the trailing junk is what `parseFloat` ignores). jillclimb's
+  119 also compiles each rejected token and each row as source in both
+  modes and reads the parse tree; with no parse tree here, those are left
+  out, so 42 cases.
+- **`go_big`**: the six tables jillclimb uses from `int_test.go`
+  (`divisionSignsTests`, `quoTests`, `rshTests`, `lshTests`,
+  `bitwiseTests`, `notTests`): truncating `/` and `%`, both shifts and the
+  `TestLshRsh` round trip, `&`, `|`, `^`, `& ~` and `~` and `~~`, each
+  compared as the decimal `String` of the result. Euclidean division and
+  Go's representation checks are left out, as in jillclimb. One case per
+  check, 182.
+- **`double_conversion`**: every row of the three Gay tables
+  (`gay-shortest.cc`, `gay-fixed.cc`, `gay-precision.cc`) as `String(x)`,
+  `x.toFixed(n)` and `x.toPrecision(n)` checks against dtoa's digits. A
+  case is a batch of 500 rows, so the 300,000 checks jillclimb counts one
+  by one are 600 cases here, and one failing row marks its whole batch.
+  The generator also derives each fixed and precision answer from the
+  exact binary value by ECMA-262's rule (ties round up, where dtoa rounds
+  to even) and would set a row aside where the two differ; none do at this
+  pin. A shortest row whose digits differ from Python's `repr` would be
+  set aside too; none do.
+
 ## The profiles
 
 Tier 1 of the supplemental-profiles study: ten engine suites, two parser
-suites and four number-conversion suites. Cases here are whole scripts;
-jillclimb's counts are its own units (assertion sequences, LibJS
-callbacks, one-line checks), so the two columns differ.
+suites and four number-conversion suites. A script or output profile's
+case is a whole script, and a generated profile's case is one upstream
+check or a batch of them; jillclimb's counts are its own units (assertion
+sequences, LibJS callbacks, one-line checks), so the two columns differ.
 
 | Profile | Adapter | Cases | PASS | XFAIL | jillclimb count |
 | --- | --- | --- | --- | --- | --- |
@@ -83,12 +125,12 @@ callbacks, one-line checks), so the two columns differ.
 | `boa` | pending | | | | 39 |
 | `acorn` | pending | | | | 157 |
 | `regexpp` | pending | | | | 1,094 |
-| `ryu` | pending | | | | 127 |
-| `fast_float` | pending | | | | 119 |
-| `go_big` | pending | | | | 182 |
-| `double_conversion` | pending | | | | 300,000 |
+| `ryu` (Ryū d2s) | generated | 127 | 126 | 1 | 127 |
+| `fast_float` (fast_float JavaScript format) | generated | 42 | 42 | 0 | 119 |
+| `go_big` (Go math/big) | generated | 182 | 182 | 0 | 182 |
+| `double_conversion` (double-conversion Gay tables) | generated | 600 | 575 | 25 | 300,000 |
 
-Measured at the commit that added this file. Where the adapters are
+Measured at the commit that last changed this table. Where the adapters are
 coarser than jillclimb's, and what is left:
 
 - **No assertion-count replay.** jillclimb also checks that each script
@@ -103,10 +145,8 @@ coarser than jillclimb's, and what is left:
   separate.
 - **Not yet adapted.** `quickjs_ng`'s two module tests (`test_bigint.js`,
   `test_string_exports.js`); `boa`, whose cases are JavaScript strings
-  inside Rust test files; the parsers (`acorn`'s AST tests and `regexpp`'s
-  JSON fixtures, judged on acceptance and early errors); and the
-  number-conversion suites, whose C++ and Go tables become
-  `Number.prototype.toString`, `toFixed`, `toPrecision`, `parseFloat` and
-  `BigInt` checks. Their files are pinned and fetched already.
+  inside Rust test files; and the parsers (`acorn`'s AST tests and
+  `regexpp`'s JSON fixtures, judged on acceptance and early errors). Their
+  files are pinned and fetched already.
 - **ChakraCore's catalog.** Every script with a baseline runs, without
   reading `rlexe.xml`'s per-test flags.

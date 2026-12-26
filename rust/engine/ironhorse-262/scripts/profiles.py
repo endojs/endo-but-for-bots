@@ -41,6 +41,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import generated
+
 CRATE = Path(__file__).resolve().parent.parent
 PROFILES = CRATE / "profiles"
 RAW = "https://raw.githubusercontent.com/{project}/{revision}/{path}"
@@ -159,6 +161,12 @@ flags: [raw]
 ---*/
 """
 
+GENERATED_FRONTMATTER = """/*---
+description: {profile} supplemental profile, generated from {sources}
+flags: [{flags}]
+{negative}---*/
+"""
+
 # A raw case carries its own harness; endot-ih only requires that the profile
 # root look like a test262 checkout.
 STA = "// Supplemental profiles are raw cases; see profiles/README.md.\n"
@@ -206,6 +214,41 @@ EXPECTED = {
 }
 
 
+def write_generated(name, profile, pins, cache, root, extra=False):
+    """Write the cases a generator in generated.py makes from the profile's
+    pinned files (profiles/README.md § Generated profiles)."""
+    by_path = {pin["path"]: pin for pin in pins.get(name, [])}
+    files = {}
+    for path, pin in by_path.items():
+        source = cache / name / path
+        if not source.is_file() or sha256(source) != pin["sha256"]:
+            fail(f"{name}: {path} is missing or unpinned in {cache}; fetch first")
+        if profile["cases"].search(path) or path in profile["helpers"] or extra:
+            files[path] = source.read_text()
+    generator = (generated.EXTRAS if extra else generated.GENERATORS)[name]
+    cases = generator(files)
+    checks = (PROFILES / "checks.js").read_text()
+    epilogue = (PROFILES / "checks-epilogue.js").read_text()
+    pin = next(iter(by_path.values()))
+    matching = ", ".join(sorted(p for p in files if profile["cases"].search(p)))
+    for case in cases:
+        sources = f"{case.source or matching} at {pin['project']}@{pin['revision']}"
+        negative = ""
+        if case.negative:
+            negative = "negative:\n" + "".join(f"  {k}: {v}\n" for k, v in case.negative.items())
+        text = GENERATED_FRONTMATTER.format(
+            profile=name, sources=sources, flags=", ".join(case.flags), negative=negative
+        )
+        if "module" in case.flags:
+            text += case.body
+        else:
+            text += checks + "\n;\n" + case.body + "\n;\n// --- epilogue\n" + epilogue
+        path = root / "test" / name / case.path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return len(cases)
+
+
 def build(args):
     pins = manifest()
     table = profiles()
@@ -213,6 +256,13 @@ def build(args):
     out = Path(args.out)
     for name in select(args.profiles, table, "profile"):
         profile = table[name]
+        if profile["adapter"] == "generated":
+            root = out / name
+            (root / "harness").mkdir(parents=True, exist_ok=True)
+            for harness in ("sta.js", "assert.js"):
+                (root / "harness" / harness).write_text(STA)
+            print(f"{name}: {write_generated(name, profile, pins, cache, root)} cases")
+            continue
         if profile["adapter"] not in ("script", "output"):
             print(f"{name}: adapter {profile['adapter']}, not built")
             continue
@@ -264,6 +314,8 @@ def build(args):
                 + ("\n;\n// --- epilogue\n" + epilogue if epilogue else "")
             )
             cases += 1
+        if name in generated.EXTRAS:
+            cases += write_generated(name, profile, pins, cache, root, extra=True)
         if cases == 0:
             fail(f"{name}: no cases matched")
         print(f"{name}: {cases} cases")
@@ -284,7 +336,7 @@ def run(args):
     for name in select(args.profiles, table, "profile"):
         profile = table[name]
         row = {"profile": name, "tier": profile["tier"], "title": profile["title"]}
-        if profile["adapter"] not in ("script", "output"):
+        if profile["adapter"] not in ("script", "output", "generated"):
             row["status"] = f"adapter {profile['adapter']}"
             rows.append(row)
             continue
