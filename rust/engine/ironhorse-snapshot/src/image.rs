@@ -276,6 +276,9 @@ pub struct BufferImage {
 /// [`BufferImage::flags`] bit 2: the buffer is resizable (growable, when
 /// shared), and its row carries [`BufferImage::max_length`].
 pub const BUFFER_RESIZABLE: u8 = 0b100;
+/// The array-buffers side table's immutable bit (the immutable ArrayBuffer
+/// proposal's `[[ArrayBufferIsImmutable]]`).
+pub const BUFFER_IMMUTABLE: u8 = 0b1000;
 
 /// One TypedArray instance's serialized side-table row (the `TARR`
 /// atom / small-state typed-arrays section): the owning slot, the
@@ -1884,9 +1887,9 @@ pub(crate) fn decode_buffers(p: &[u8]) -> Result<Vec<BufferImage>, SnapshotError
         let data = c.u32()?;
         let length = c.u32()?;
         let flags = c.u8()?;
-        // Only the two brand bits (detached, shared) and the resizable bit
-        // exist; anything else is a non-canonical encoding.
-        if flags > 0b111 {
+        // Only the two brand bits (detached, shared), the resizable bit and
+        // the immutable bit exist; anything else is a non-canonical encoding.
+        if flags > 0b1111 {
             return Err(SnapshotError::Corrupt(
                 "array-buffers side table: unknown flag bits",
             ));
@@ -5726,7 +5729,7 @@ mod tests {
             owner: 1,
             data: 4,
             length: 8,
-            flags: 8,
+            flags: 16,
             max_length: 0,
         }];
         assert!(matches!(
@@ -8696,11 +8699,11 @@ mod side_table_field_refusals {
             flags: 0,
             max_length: 0,
         };
-        for flags in 0..=7 {
+        for flags in 0..=8 {
             buffer.flags = flags;
             assert!(decode_buffers(&encode_buffers(&[buffer.clone()])).is_ok());
         }
-        for flags in [8, 128, 255] {
+        for flags in [16, 128, 255] {
             buffer.flags = flags;
             assert_eq!(
                 decode_buffers(&encode_buffers(&[buffer.clone()])),

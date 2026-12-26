@@ -383,6 +383,7 @@ impl Interp {
             }
             NativeMethod::Uint8ArraySetFromBase64 | NativeMethod::Uint8ArraySetFromHex => {
                 let ta = self.validate_uint8_array(this)?;
+                self.ta_require_mutable(ta)?;
                 let off = string_arg(self)?;
                 let options = if m == NativeMethod::Uint8ArraySetFromBase64 {
                     Some(self.base64_options(code, arg(self, 1), true)?)

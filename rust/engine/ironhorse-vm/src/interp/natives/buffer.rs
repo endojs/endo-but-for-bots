@@ -287,6 +287,9 @@ impl Interp {
         if result_ref == source {
             return Err(self.catchable_type_error_msg("same ArrayBuffer instance".into()));
         }
+        if self.immutable_buffers.contains(&result_ref) {
+            return Err(self.catchable_type_error_msg("immutable ArrayBuffer instance".into()));
+        }
         if self.array_buffers[&result_ref].length < new_length {
             return Err(self.catchable_type_error_msg("smaller ArrayBuffer instance".into()));
         }
@@ -411,6 +414,9 @@ impl Interp {
         if self.detached_buffers.contains(&source) {
             return Err(self.catchable_type_error_msg("detached buffer".into()));
         }
+        if self.immutable_buffers.contains(&source) {
+            return Err(self.catchable_type_error_msg("immutable buffer".into()));
+        }
         let max_length = if preserve {
             self.array_buffers[&source].max_length
         } else {
@@ -440,6 +446,109 @@ impl Interp {
                 .copy_from_slice(&bytes);
         }
         self.detach_array_buffer(source);
+        Ok(Slot::of(Kind::Reference, Payload::Reference(result)))
+    }
+
+    /// Whether the view's buffer is immutable (`IsImmutableBuffer`): one set
+    /// lookup, never a visit to the view's elements.
+    #[inline]
+    pub(in crate::interp) fn ta_buffer_is_immutable(&self, ta: TypedArrayData) -> bool {
+        !self.immutable_buffers.is_empty() && self.immutable_buffers.contains(&ta.buffer)
+    }
+
+    /// `ValidateTypedArray(O, order, write)`'s immutable clause: a TypeError
+    /// when a write-access method reaches a view over an immutable buffer.
+    pub(in crate::interp) fn ta_require_mutable(&mut self, ta: TypedArrayData) -> Result<(), Step> {
+        if self.ta_buffer_is_immutable(ta) {
+            return Err(self.catchable_type_error_msg("immutable buffer".into()));
+        }
+        Ok(())
+    }
+
+    /// `ArrayBuffer.prototype.transferToImmutable([newLength])`
+    /// (`ArrayBufferCopyAndDetach(O, newLength, immutable)`): the same steps
+    /// as `transferToFixedLength`, whose result is then marked immutable.
+    pub(in crate::interp) fn array_buffer_transfer_to_immutable(
+        &mut self,
+        code: &[u8],
+        this: Slot,
+        new_length_arg: Slot,
+    ) -> Result<Slot, Step> {
+        let result = self.array_buffer_transfer(code, this, new_length_arg, false)?;
+        if let Payload::Reference(buffer) = result.value {
+            self.immutable_buffers.insert(buffer);
+        }
+        Ok(result)
+    }
+
+    /// `ArrayBuffer.prototype.sliceToImmutable(start, end)` (the immutable
+    /// ArrayBuffer proposal; `fx_ArrayBuffer_prototype_sliceToImmutable`): a
+    /// fresh realm-intrinsic immutable buffer holding `[first, final)` of the
+    /// receiver's bytes. No species lookup, and the receiver may itself be
+    /// immutable. The bounds are converted against the length before the
+    /// conversions and the copy checks them against the length after, so a
+    /// receiver shrunk by `valueOf` throws a RangeError.
+    pub(in crate::interp) fn array_buffer_slice_to_immutable(
+        &mut self,
+        code: &[u8],
+        this: Slot,
+        base: usize,
+        argc: usize,
+    ) -> Result<Slot, Step> {
+        let source = self.array_buffer_ref(this).ok_or_else(|| {
+            self.catchable_type_error_msg("this: not an ArrayBuffer instance".into())
+        })?;
+        if self.shared_buffers.contains(&source) {
+            return Err(self.catchable_type_error_msg("this: not an ArrayBuffer instance".into()));
+        }
+        if self.detached_buffers.contains(&source) {
+            return Err(self.catchable_type_error_msg("detached buffer".into()));
+        }
+        let length = self.array_buffers[&source].length;
+        let start_arg = self
+            .stack
+            .get(base + 4)
+            .copied()
+            .unwrap_or_else(Slot::undefined);
+        let end_arg = self
+            .stack
+            .get(base + 5)
+            .copied()
+            .unwrap_or_else(Slot::undefined);
+        let first = Self::typed_array_relative_index(
+            self.array_to_integer_or_infinity(code, start_arg)?,
+            length,
+        );
+        let final_index = if argc < 2 || end_arg.kind == Kind::Undefined {
+            length
+        } else {
+            Self::typed_array_relative_index(
+                self.array_to_integer_or_infinity(code, end_arg)?,
+                length,
+            )
+        };
+        let new_length = final_index.saturating_sub(first);
+        if self.detached_buffers.contains(&source) {
+            return Err(self.catchable_type_error_msg("detached buffer".into()));
+        }
+        let current_length = self.array_buffers[&source].length;
+        if final_index > current_length {
+            return Err(self.catchable_range_error_msg("out of range".into()));
+        }
+        let source_buffer = self.array_buffers[&source];
+        let mut bytes = Self::reserved_vec(new_length as usize)?;
+        bytes.extend_from_slice(&self.buffer_bytes(
+            source_buffer.data,
+            first as usize..(first + new_length) as usize,
+        ));
+        let result = self.alloc_array_buffer(new_length)?;
+        if new_length > 0 {
+            let target_buffer = self.array_buffers[&result];
+            self.chunks
+                .slice_mut(target_buffer.data, new_length as usize)
+                .copy_from_slice(&bytes);
+        }
+        self.immutable_buffers.insert(result);
         Ok(Slot::of(Kind::Reference, Payload::Reference(result)))
     }
 
@@ -805,6 +914,7 @@ impl Interp {
             return Err(self.catchable_type_error_msg("result: not a TypedArray instance".into()));
         }
         let (ta, result_length) = self.validate_typed_array(result)?;
+        self.ta_require_mutable(ta)?;
         if u64::from(result_length) < length {
             return Err(
                 self.catchable_type_error_msg("result: too small TypedArray instance".into())
@@ -1099,6 +1209,12 @@ impl Interp {
             }
         };
         let (target, target_length) = self.validate_typed_array(result)?;
+        // `slice`, `map` and `filter` create their result for writing
+        // (`TypedArraySpeciesCreate(…, write)`); `subarray`, which passes no
+        // minimum length, only reads it.
+        if minimum_length.is_some() {
+            self.ta_require_mutable(target)?;
+        }
         // Preserve the spec content-domain guard. Pinned XS defers this to
         // element coercion, so empty/mapped cross-domain species can succeed;
         // there is no corresponding XS diagnostic for this earlier error.
@@ -1338,6 +1454,7 @@ impl Interp {
         code: &[u8],
     ) -> Result<Slot, Step> {
         let (typed_array, length) = self.validate_typed_array(this)?;
+        self.ta_require_mutable(typed_array)?;
         let compare = self
             .stack
             .get(base + 4)
@@ -1841,6 +1958,7 @@ impl Interp {
                 .unwrap_or_else(Slot::undefined)
         };
         let (ta, length) = self.validate_typed_array(this)?;
+        self.ta_require_mutable(ta)?;
         let size = TYPED_ARRAY_TYPES[ta.kind as usize].size as usize;
 
         match method {
@@ -2371,11 +2489,13 @@ impl Interp {
                 .unwrap_or_else(Slot::undefined)
         };
         self.meter.tick_raw(TYPED_ARRAY_ELEMENT_METERING);
+        // Over an immutable buffer the element is a frozen data property.
+        let mutable = !self.ta_buffer_is_immutable(ta);
         Some(OrdinaryDescriptor {
             value: Some(value),
-            writable: Some(true),
+            writable: Some(mutable),
             enumerable: Some(true),
-            configurable: Some(true),
+            configurable: Some(mutable),
             ..OrdinaryDescriptor::default()
         })
     }
@@ -2395,8 +2515,32 @@ impl Interp {
         n: f64,
         desc: OrdinaryDescriptor,
     ) -> Result<bool, Step> {
-        if self.ta_valid_index(ta, n).is_none() {
+        let Some(index) = self.ta_valid_index(ta, n) else {
             return Ok(false);
+        };
+        if self.ta_buffer_is_immutable(ta) {
+            // The proposal's immutable clause, as XS's
+            // `fxTypedArrayDefineOwnProperty` reads it: only a descriptor
+            // compatible with `{ value, writable: false, enumerable: true,
+            // configurable: false }` is accepted, and a value must be the
+            // same as the element's.
+            if desc.configurable == Some(true)
+                || desc.enumerable == Some(false)
+                || desc.is_accessor()
+                || desc.writable == Some(true)
+            {
+                return Ok(false);
+            }
+            if let Some(value) = desc.value {
+                let current = if ta.kind <= 1 {
+                    self.typed_array_element_get_bigint(ta, index)
+                } else {
+                    self.typed_array_element_get(ta, index)
+                        .unwrap_or_else(Slot::undefined)
+                };
+                return Ok(self.same_value(current, value));
+            }
+            return Ok(true);
         }
         if desc.configurable == Some(false)
             || desc.enumerable == Some(false)
@@ -2447,6 +2591,11 @@ impl Interp {
         }
 
         let ta = self.atomics_integer_typed_array(a0)?;
+        // Every operation but `load` writes: `ValidateIntegerTypedArray(ta,
+        // waitable, write)` refuses a view over an immutable buffer.
+        if op != 4 {
+            self.ta_require_mutable(ta)?;
+        }
         let length = self.checked_ta_length(ta)?;
         let index = self.atomics_access_index(code, arg(self, 1), length)?;
         let bigint = ta.kind <= 1;

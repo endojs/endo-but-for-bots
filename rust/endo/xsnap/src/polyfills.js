@@ -93,10 +93,16 @@ if (typeof globalThis.TextEncoder === 'undefined') {
       }
       // Same distinction as `decode`, in the other direction: writes to an
       // emulated view are silently dropped, so reporting a `written` count for
-      // bytes that never landed would be worse than refusing.
-      if (!ArrayBuffer.isView(destination)) {
+      // bytes that never landed would be worse than refusing. A genuine view
+      // over an immutable buffer is equally unwritable. Reject it explicitly:
+      // this polyfill must not depend on the host throwing for a strict indexed
+      // assignment before it reports bytes as written.
+      if (
+        !ArrayBuffer.isView(destination) ||
+        destination.buffer.immutable === true
+      ) {
         throw new TypeError(
-          'encodeInto: emulated ArrayBuffer views are not writable',
+          'encodeInto: immutable ArrayBuffer views are not writable',
         );
       }
       return encodeUtf8Into(s, destination);

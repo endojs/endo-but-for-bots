@@ -643,6 +643,15 @@ impl Interp {
             // index is a coercion-only no-op. Any non-canonical key is an
             // ordinary named write up the chain.
             if let Some(n) = self.ta_numeric_index_at(id, index) {
+                // An immutable buffer refuses every integer-indexed write
+                // before the value is coerced, as XS's
+                // `fxTypedArraySetPropertyValue` does.
+                if self.ta_buffer_is_immutable(ta) {
+                    if self.strict || define {
+                        return Err(self.catchable_type_error_msg("set ?: immutable buffer".into()));
+                    }
+                    return Ok(());
+                }
                 return self.ta_indexed_element_set(code, ta, n, value);
             }
             let id = if id == crate::value::XS_NO_ID {
@@ -2046,6 +2055,9 @@ impl Interp {
                     .and_then(|name| canonical_numeric_index_string(&name))
             };
             if let Some(index) = numeric_index {
+                if self.ta_buffer_is_immutable(ta) {
+                    return Ok(false);
+                }
                 let target = Slot::of(Kind::Reference, Payload::Reference(inst));
                 if self.same_value(target, receiver) {
                     self.ta_indexed_element_set(code, ta, index, value)?;
@@ -2167,6 +2179,9 @@ impl Interp {
         let Some(index) = numeric_index else {
             return Ok(None);
         };
+        if self.ta_buffer_is_immutable(ta) {
+            return Ok(Some(false));
+        }
         let target = Slot::of(Kind::Reference, Payload::Reference(inst));
         if self.same_value(target, receiver) {
             self.ta_indexed_element_set(code, ta, index, value)?;

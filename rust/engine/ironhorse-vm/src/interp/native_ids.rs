@@ -882,6 +882,17 @@ pub enum NativeMethod {
     /// `ArrayBuffer.prototype.transfer` / `transferToFixedLength`.
     ArrayBufferTransfer,
     ArrayBufferTransferToFixedLength,
+    /// `ArrayBuffer.prototype.transferToImmutable([newLength])`
+    /// (`fx_ArrayBuffer_prototype_transferToImmutable`): copy and detach into
+    /// a fresh immutable buffer.
+    ArrayBufferTransferToImmutable,
+    /// `ArrayBuffer.prototype.sliceToImmutable(start, end)`
+    /// (`fx_ArrayBuffer_prototype_sliceToImmutable`): a fresh immutable
+    /// buffer holding the byte range, with no species lookup.
+    ArrayBufferSliceToImmutable,
+    /// `get ArrayBuffer.prototype.immutable`
+    /// (`fx_ArrayBuffer_prototype_get_immutable`).
+    ArrayBufferImmutableGetter,
     /// `ArrayBuffer.prototype.concat` (XS extension) —
     /// recognized-but-unimplemented.
     ArrayBufferConcat,
