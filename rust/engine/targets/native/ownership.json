@@ -56,7 +56,6 @@
     "rust/engine/ironhorse-runtime/Cargo.toml": "ebba05788cdc5affada91cdccaa916056abf5b1a",
     "rust/engine/ironhorse-runtime/src/lib.rs": "846121962ab4637954d9ee87c722b6083cb4a13d",
     "rust/engine/ironhorse-snapshot/src/atom.rs": "937c2eed0c005e019339154663771a058c431cb9",
-    "rust/engine/ironhorse-snapshot/src/sidetable.rs": "ce482defcb3c8e3bdf3aab83c3f8885b3394586f",
     "rust/engine/ironhorse-snapshot/src/sink.rs": "6b996adfb394aeef7e8f9bd2bc0bfae7cbb35540",
     "rust/engine/ironhorse-snapshot/src/snapshot_roster.rs": "52936320ac57e5fc1c055cc06e0c5cee21be62b7",
     "rust/engine/ironhorse-snapshot/src/stream.rs": "c3fe01fa019786e14875e883d33d20f030ff8bad",
@@ -344,6 +343,13 @@
         "IH-U8H-RESUME-1",
         "IH-NATIVE-CHECKPOINT-1",
         "IH-NATIVE-ROLLBACK-1"
+      ]
+    },
+    "rust/engine/ironhorse-snapshot/src/sidetable.rs": {
+      "baseline_blob": "ce482defcb3c8e3bdf3aab83c3f8885b3394586f",
+      "owner": "ironhorse-snapshot",
+      "requirements": [
+        "IH-U8H-RESUME-1"
       ]
     },
     "rust/engine/ironhorse-snapshot/src/slot_codec.rs": {
