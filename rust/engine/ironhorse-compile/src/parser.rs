@@ -23,7 +23,7 @@
 //! first [`ParseError`] short-circuits the parse. No byte sequence
 //! panics the parser (the fuzz target in a later child depends on this).
 
-use crate::ast::{flags, node_name, Item, Node, Value};
+use crate::ast::{flags, node_name, Children, Item, Node, Value};
 use crate::error::LexError;
 use crate::lexer::{Lexeme, Lexer};
 use crate::meter::ParseMeter;
@@ -344,7 +344,7 @@ impl<'a> Parser<'a> {
         token: Token,
         line: u32,
         flags: u32,
-        children: Vec<Item>,
+        children: impl Into<Children>,
         value: Value,
     ) -> Node {
         let id = self.next_node_id.get().unwrap_or(u32::MAX);
@@ -543,7 +543,7 @@ impl<'a> Parser<'a> {
             line,
             flags,
             Vec::new(),
-            Value::Str(value),
+            Value::Str(Box::new(value)),
         ))));
     }
 
@@ -563,7 +563,7 @@ impl<'a> Parser<'a> {
             line,
             flags,
             Vec::new(),
-            Value::Str(value),
+            Value::Str(Box::new(value)),
         ))));
     }
 
@@ -602,7 +602,7 @@ impl<'a> Parser<'a> {
             line,
             0,
             Vec::new(),
-            Value::Str(value),
+            Value::Str(Box::new(value)),
         ))));
     }
 
@@ -613,7 +613,7 @@ impl<'a> Parser<'a> {
             line,
             0,
             Vec::new(),
-            Value::BigInt(value),
+            Value::BigInt(Box::new(value)),
         ))));
     }
 
@@ -625,8 +625,11 @@ impl<'a> Parser<'a> {
         if count > self.stack.len() {
             return Err(self.error(&format!("invalid {}", node_name(token))));
         }
-        let start = self.stack.len() - count;
-        let children: Vec<Item> = self.stack.split_off(start);
+        let children = if count == 1 {
+            Children::one(self.stack.pop().expect("one stack item"))
+        } else {
+            Children::from(self.take_stack_top(count))
+        };
         let node = self.new_node(
             token,
             line,
@@ -653,10 +656,22 @@ impl<'a> Parser<'a> {
         if count > self.stack.len() {
             return Err(self.error("invalid list"));
         }
-        let start = self.stack.len() - count;
-        let items: Vec<Item> = self.stack.split_off(start);
+        let items = self.take_stack_top(count);
         self.push(Item::List(items));
         Ok(())
+    }
+
+    /// Pop the top `count` stack items, in stack order. Taking the whole
+    /// stack moves its buffer rather than copying it, so a program's
+    /// top-level statement list does not hold a second copy of the items
+    /// while the stack keeps the first for the rest of the compile.
+    fn take_stack_top(&mut self, count: usize) -> Vec<Item> {
+        let start = self.stack.len() - count;
+        if start == 0 {
+            std::mem::take(&mut self.stack)
+        } else {
+            self.stack.split_off(start)
+        }
     }
 
     /// `fxSwapNodes` — swap the top two stack items.

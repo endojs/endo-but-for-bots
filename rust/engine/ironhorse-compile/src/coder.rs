@@ -2096,6 +2096,25 @@ impl Coder<'_, '_> {
     /// folds `former->nextLabel = self`.
     #[inline(never)]
     fn code_label(&mut self, node: &Node) {
+        // The label chain's checks and targets are opened apart, so their
+        // locals (the label vector, the error messages) take no room in this
+        // frame, which stays on the stack for every nested labeled statement
+        // (each loop of a nest of loops).
+        let (statement, break_target, continue_target) = self.open_label(node);
+        self.code(statement);
+        if let Some(continue_target) = continue_target {
+            self.first_continue_target = self.targets[continue_target].next_target;
+        }
+        self.place_target(0, break_target);
+        self.first_break_target = self.targets[break_target].next_target;
+    }
+
+    /// `code_label`'s work before the wrapped statement: the label chain's
+    /// duplicate checks and its break target, and its continue target unless
+    /// the innermost label is named. Returns the statement and the two
+    /// targets for `code_label` to close.
+    #[inline(never)]
+    fn open_label<'n>(&mut self, node: &'n Node) -> (&'n Item, usize, Option<usize>) {
         // Descend the label chain to the wrapped statement, collecting the
         // label symbols. XS's collapsed `nextLabel` order is innermost
         // first, so we reverse the outermost-first descent.
@@ -2152,17 +2171,13 @@ impl Coder<'_, '_> {
         self.first_break_target = Some(break_target);
 
         if inner_has_symbol {
-            self.code(statement);
-        } else {
-            let continue_target = self.create_target();
-            self.targets[continue_target].labels = labels;
-            self.targets[continue_target].next_target = self.first_continue_target;
-            self.first_continue_target = Some(continue_target);
-            self.code(statement);
-            self.first_continue_target = self.targets[continue_target].next_target;
+            return (statement, break_target, None);
         }
-        self.place_target(0, break_target);
-        self.first_break_target = self.targets[break_target].next_target;
+        let continue_target = self.create_target();
+        self.targets[continue_target].labels = labels;
+        self.targets[continue_target].next_target = self.first_continue_target;
+        self.first_continue_target = Some(continue_target);
+        (statement, break_target, Some(continue_target))
     }
 
     /// `fxWhileNodeCode`. Children `[expression, statement]`; break /
@@ -2175,10 +2190,16 @@ impl Coder<'_, '_> {
             self.add_byte(1, XS_CODE_UNDEFINED);
             self.add_byte(-1, XS_CODE_SET_RESULT);
         }
+        // Both children are read at once, so the second index's check does
+        // not keep `node` live across the expression's coding: this frame
+        // is on the stack for every loop of a nest of loops.
+        let [expression, statement] = &node.children[..] else {
+            panic!("while without expression and statement");
+        };
         self.place_target(0, cont);
-        self.code(&node.children[0]);
+        self.code(expression);
         self.add_branch(-1, XS_CODE_BRANCH_ELSE_1, brk);
-        self.code(&node.children[1]);
+        self.code(statement);
         self.add_branch(0, XS_CODE_BRANCH_1, cont);
     }
 
@@ -2191,10 +2212,14 @@ impl Coder<'_, '_> {
             self.add_byte(1, XS_CODE_UNDEFINED);
             self.add_byte(-1, XS_CODE_SET_RESULT);
         }
+        // Both children are read at once, as in `code_while`.
+        let [statement, expression] = &node.children[..] else {
+            panic!("do without statement and expression");
+        };
         self.place_target(0, loop_target);
-        self.code(&node.children[0]);
+        self.code(statement);
         self.place_target(0, cont);
-        self.code(&node.children[1]);
+        self.code(expression);
         self.add_branch(-1, XS_CODE_BRANCH_IF_1, loop_target);
     }
 

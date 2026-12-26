@@ -242,7 +242,7 @@ fn worklist_teardown(tree: Item) {
     let mut work = vec![tree];
     while let Some(item) = work.pop() {
         match item {
-            Item::Node(mut node) => work.append(&mut node.children),
+            Item::Node(mut node) => work.extend(std::mem::take(&mut node.children)),
             Item::List(mut list) => work.append(&mut list),
             Item::Symbol(_) | Item::Null => {}
         }

@@ -350,6 +350,53 @@ pub struct Interp {
     /// self-targeting backward branch, an unbounded loop) aborts in bounded
     /// time rather than wedging the caller.
     step_limit: u64,
+    #[boot_new(u64::MAX)]
+    #[gc_root(none)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// The meter's park line in raw 16.16 units, set by
+    /// [`Interp::set_meter_park_line`]. `u64::MAX` (the default) never
+    /// parks. When the meter's index reaches it at an instruction boundary
+    /// of the outermost dispatch loop, the run returns [`Halt::MeterPark`]
+    /// with its activation kept for [`Interp::resume_parked`]. Host
+    /// configuration, like the meter host: it never travels in a snapshot.
+    meter_park_raw: u64,
+    #[boot_new(false)]
+    #[gc_root(none)]
+    #[quiescent(false)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// True only while the outermost dispatch loop of a crank runs: the one
+    /// [`Interp::run`] (or [`Interp::resume_parked`]) entered for the
+    /// script itself. Every nested dispatch (a callback, a generator or
+    /// async step, an eval segment, a promise job) clears it for its
+    /// duration, so a park never strands a native Rust activation.
+    park_eligible: bool,
+    #[boot_new(None)]
+    #[gc_root(none)]
+    #[quiescent(none)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// The parked run [`Interp::resume_parked`] continues: its program
+    /// buffer, the program counter of the instruction it has not started,
+    /// and how the crank was entered. `None` at every crank boundary.
+    parked: Option<ParkedRun>,
     #[boot_new(0)]
     #[gc_root(none)]
     #[quiescent(retained)]
