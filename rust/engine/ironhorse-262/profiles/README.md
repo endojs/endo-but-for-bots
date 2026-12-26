@@ -134,6 +134,12 @@ spellings are re-derived by the ECMA-262 rules from the upstream digits.
   Boa's display form) are left out. Direct `eval` stands in for Boa's
   script-per-action because Iron Horse's indirect `eval` and `Function`
   do not yet see a script's global `let` and `const` bindings. 40 cases.
+- **`quickjs_ng`'s module tests**: `test_bigint.js` imports only
+  `assert.js`, so it runs as a single-file module case with that import
+  replaced by the helper's text (its `export`s dropped).
+  `test_string_exports.js` is not adapted: its string export names need a
+  second module, and `endot-ih` runs only single-file modules (an import
+  is the named skip `unsupported-opcode:module:static-linking`).
 
 ## The profiles
 
@@ -150,7 +156,7 @@ sequences, LibJS callbacks, one-line checks), so the two columns differ.
 | `non262` (SpiderMonkey RegExp) | script | 4 | 4 | 0 | 4 |
 | `jsc` (JavaScriptCore stress) | script | 54 | 43 | 11 | 53 |
 | `libjs` (LibJS Iterator, Proxy) | script | 49 | 10 | 39 | 362 |
-| `quickjs_ng` (QuickJS-NG) | script | 2 | 1 | 1 | 4 |
+| `quickjs_ng` (QuickJS-NG) | script | 3 | 2 | 1 | 4 |
 | `chakra` (ChakraCore Array) | output | 46 | 31 | 15 | 48 |
 | `duktape` (Duktape JSON) | output | 46 | 36 | 10 | 42 |
 | `hermes` (Hermes BigInt, destructuring) | output | 39 | 32 | 7 | 38 |
@@ -175,7 +181,7 @@ coarser than jillclimb's, and what is left:
   list. Most of `libjs`'s 39 are `toThrowWithMessage` checks of LibJS's
   wording inside otherwise passing files, which callback-level rows would
   separate.
-- **Not yet adapted.** `quickjs_ng`'s two module tests (`test_bigint.js`,
-  `test_string_exports.js`). Their files are pinned and fetched already.
+- **Not yet adapted.** `quickjs_ng`'s `test_string_exports.js`, which needs module
+  linking (§ Generated profiles), and LibJS at callback level.
 - **ChakraCore's catalog.** Every script with a baseline runs, without
   reading `rlexe.xml`'s per-test flags.

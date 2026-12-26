@@ -674,6 +674,23 @@ def boa(files):
     return cases
 
 
+# --- quickjs_ng's module tests.
+
+
+def quickjs_ng_modules(files):
+    """test_bigint.js imports only assert.js; inlined, it is a single-file
+    module. test_string_exports.js needs a second module for its string
+    export names, and endot-ih links no modules (profiles/README.md)."""
+    helper = re.sub(r"^export\s+", "", files["tests/assert.js"], flags=re.MULTILINE)
+    test = files["tests/test_bigint.js"]
+    test, count = re.subn(
+        r'^import \{[^}]*\} from "\./assert\.js";\n', "// --- tests/assert.js, inlined\n" + helper + "\n", test, flags=re.MULTILINE
+    )
+    if count != 1:
+        raise ValueError("quickjs_ng: test_bigint.js no longer imports assert.js alone")
+    return [Case("tests/test_bigint.js", test, ("module", "raw"), source="tests/test_bigint.js, tests/assert.js")]
+
+
 GENERATORS = {
     "ryu": ryu,
     "fast_float": fast_float,
@@ -686,4 +703,5 @@ GENERATORS = {
 
 # Cases a script or output profile adds beside its scripts, from all its files.
 EXTRAS = {
+    "quickjs_ng": quickjs_ng_modules,
 }
