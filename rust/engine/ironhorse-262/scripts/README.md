@@ -88,7 +88,8 @@ gitignored `rust/engine/target/`.
   provenance timestamps intentionally differ between runs.
 - **Honest coverage.** Discovery walks the authoritative `test/**` case trees,
   including `annexB/` and `intl402/`. It excludes non-authoritative `staging/`,
-  harness support files, all named in the report lede. Synchronous single-file
+  which `--staging` sweeps and grades apart, and harness support files, all
+  named in the report lede. Synchronous single-file
   module cases run; loader-dependent module shapes surface as named gaps. An
   unsupported language feature surfaces as a named `unsupported` gap, never
   hidden. The report distinguishes a genuine **Ironhorse failure** (a
@@ -175,4 +176,43 @@ bash rust/engine/ironhorse-262/scripts/full-run.sh \
   --test262-dir "$GITHUB_WORKSPACE/test262-src" --subtree language --jobs "$(nproc)" \
   --expectations-dir rust/engine/ironhorse-262/expectations/whole-tree \
   --output "$RUNNER_TEMP/language-gate"
+```
+
+### The spec grade
+
+The nightly run also passes `--known-failures`, `--exceptions` and
+`--grade normal` with `../expectations/known-failures.txt` and
+`exceptions.tsv`: every batch is graded on Iron Horse alone, a new miss
+(`FAIL`) or a fixed but still listed row (`XPASS`) fails the sweep as a
+ratchet drift does, and `grade-summary.txt` sums the batches' grade
+sections. Before the sweep, `known-failures-ratchet.sh --base HEAD^` fails
+the night if the list grew. Regenerate the list after a fix with
+`--update-known-failures FILE` on a complete sweep; the records' digest is
+part of the resume identity.
+
+### Staging, scored apart
+
+`full-run.sh --staging` sweeps test262's `staging/` tree alone, the one
+tree the whole-tree discovery leaves out, so no case is graded twice. It has
+its own shards and manifest, `../expectations/staging/`, and its own
+known-failures list, `../expectations/known-failures-staging.txt`; the
+whole-tree records are untouched. Its spec grade is informational until
+parity with XS closes: the runner reports
+it under `--grade-informational` and a `FAIL` or `XPASS` never fails the
+sweep, though an observation drift or an incomplete sweep still does. The
+nightly runs it after the whole tree in a `continue-on-error` step, and the
+step summary shows its grade as its own tree. `--subtree` with `--staging`
+takes a prefix under `staging/`; a `staging/` prefix without `--staging` is
+refused.
+
+Each grade section also counts `proposals:`, the cases that declare a
+feature `features.txt` lists as an unfinished proposal. A case in both
+staging and a proposal counts once, under staging, as jillclimb counts it.
+
+```sh
+bash rust/engine/ironhorse-262/scripts/full-run.sh --staging \
+  --expectations-dir rust/engine/ironhorse-262/expectations/staging \
+  --known-failures rust/engine/ironhorse-262/expectations/known-failures-staging.txt \
+  --exceptions rust/engine/ironhorse-262/expectations/exceptions.tsv \
+  --grade normal
 ```

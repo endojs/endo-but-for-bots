@@ -1,0 +1,7 @@
+# engine=ironhorse features=default corpus=staging/sm/Error tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Error/AggregateError.js sloppy skip:shared-positive-test-failure
+staging/sm/Error/AggregateError.js strict skip:shared-positive-test-failure
+staging/sm/Error/constructor-ordering.js sloppy pass
+staging/sm/Error/constructor-ordering.js strict pass
+staging/sm/Error/isError.js sloppy pass
+staging/sm/Error/isError.js strict pass

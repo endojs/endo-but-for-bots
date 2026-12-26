@@ -1,0 +1,61 @@
+# engine=ironhorse features=default corpus=staging/sm/Math tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Math/20.2.2.ToNumber.js sloppy skip:shared-test262-failure
+staging/sm/Math/20.2.2.ToNumber.js strict skip:shared-test262-failure
+staging/sm/Math/acosh-approx.js sloppy fail:"ironhorse threw where the oracle completed: Error: got 0.0016914556651292853, expected a number near 0.0016914556651292944 (relative error: 42)"
+staging/sm/Math/acosh-approx.js strict fail:"ironhorse threw where the oracle completed: Error: got 0.0016914556651292853, expected a number near 0.0016914556651292944 (relative error: 42)"
+staging/sm/Math/acosh-exact.js sloppy skip:shared-positive-test-failure
+staging/sm/Math/acosh-exact.js strict skip:shared-positive-test-failure
+staging/sm/Math/asinh-approx.js sloppy pass
+staging/sm/Math/asinh-approx.js strict pass
+staging/sm/Math/asinh-exact.js sloppy pass
+staging/sm/Math/asinh-exact.js strict pass
+staging/sm/Math/atanh-approx.js sloppy fail:"ironhorse threw where the oracle completed: Error: got -6.998237084679375, expected a number near -6.998237084679027 (relative error: 392)"
+staging/sm/Math/atanh-approx.js strict fail:"ironhorse threw where the oracle completed: Error: got -6.998237084679375, expected a number near -6.998237084679027 (relative error: 392)"
+staging/sm/Math/atanh-exact.js sloppy skip:shared-positive-test-failure
+staging/sm/Math/atanh-exact.js strict skip:shared-positive-test-failure
+staging/sm/Math/cbrt-approx.js sloppy pass
+staging/sm/Math/cbrt-approx.js strict pass
+staging/sm/Math/cbrt-exact.js sloppy pass
+staging/sm/Math/cbrt-exact.js strict pass
+staging/sm/Math/clz32.js sloppy pass
+staging/sm/Math/clz32.js strict pass
+staging/sm/Math/cosh-approx.js sloppy pass
+staging/sm/Math/cosh-approx.js strict pass
+staging/sm/Math/cosh-exact.js sloppy pass
+staging/sm/Math/cosh-exact.js strict pass
+staging/sm/Math/exp-exact.js sloppy pass
+staging/sm/Math/exp-exact.js strict pass
+staging/sm/Math/expm1-approx.js sloppy pass
+staging/sm/Math/expm1-approx.js strict pass
+staging/sm/Math/expm1-exact.js sloppy pass
+staging/sm/Math/expm1-exact.js strict pass
+staging/sm/Math/expm1-monotonicity.js sloppy pass
+staging/sm/Math/expm1-monotonicity.js strict pass
+staging/sm/Math/f16round.js sloppy pass
+staging/sm/Math/f16round.js strict pass
+staging/sm/Math/fround.js sloppy pass
+staging/sm/Math/fround.js strict pass
+staging/sm/Math/log10-approx.js sloppy pass
+staging/sm/Math/log10-approx.js strict pass
+staging/sm/Math/log10-exact.js sloppy pass
+staging/sm/Math/log10-exact.js strict pass
+staging/sm/Math/log1p-approx.js sloppy pass
+staging/sm/Math/log1p-approx.js strict pass
+staging/sm/Math/log1p-exact.js sloppy skip:shared-positive-test-failure
+staging/sm/Math/log1p-exact.js strict skip:shared-positive-test-failure
+staging/sm/Math/log2-approx.js sloppy pass
+staging/sm/Math/log2-approx.js strict pass
+staging/sm/Math/log2-exact.js sloppy pass
+staging/sm/Math/log2-exact.js strict pass
+staging/sm/Math/sign.js sloppy pass
+staging/sm/Math/sign.js strict pass
+staging/sm/Math/sinh-approx.js sloppy pass
+staging/sm/Math/sinh-approx.js strict pass
+staging/sm/Math/sinh-exact.js sloppy pass
+staging/sm/Math/sinh-exact.js strict pass
+staging/sm/Math/tanh-approx.js sloppy pass
+staging/sm/Math/tanh-approx.js strict pass
+staging/sm/Math/tanh-exact.js sloppy pass
+staging/sm/Math/tanh-exact.js strict pass
+staging/sm/Math/trunc.js sloppy skip:shared-positive-test-failure
+staging/sm/Math/trunc.js strict skip:shared-positive-test-failure

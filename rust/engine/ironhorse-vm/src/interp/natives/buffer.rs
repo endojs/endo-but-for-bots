@@ -1357,68 +1357,105 @@ impl Interp {
             });
         }
 
-        // Stable insertion sort keeps comparator calls sequenced and fallible
-        // without laundering guest exceptions through a Rust comparator.
-        for index in 1..values.len() {
-            let value = values[index];
-            let mut destination = index;
-            while destination > 0 {
-                let previous = values[destination - 1];
-                let ordering = if custom {
-                    let result =
-                        self.run_callback(code, compare, Slot::undefined(), &[value, previous])?;
-                    let number = self.to_number_f64(code, result)?;
-                    if number < 0.0 {
-                        std::cmp::Ordering::Less
-                    } else if number > 0.0 {
-                        std::cmp::Ordering::Greater
-                    } else {
-                        std::cmp::Ordering::Equal
-                    }
-                } else if typed_array.kind <= 1 {
-                    let (Payload::BigInt(left), Payload::BigInt(right)) =
-                        (value.value, previous.value)
-                    else {
-                        unreachable!("BigInt TypedArray sort values")
-                    };
-                    let (left_negative, left_magnitude) = self.read_bigint(left);
-                    let (right_negative, right_magnitude) = self.read_bigint(right);
-                    bi_cmp(
-                        left_negative,
-                        &left_magnitude,
-                        right_negative,
-                        &right_magnitude,
-                    )
-                } else {
-                    let left = numeric_of(&value).unwrap_or(f64::NAN);
-                    let right = numeric_of(&previous).unwrap_or(f64::NAN);
-                    if left.is_nan() {
-                        if right.is_nan() {
-                            std::cmp::Ordering::Equal
+        // A stable bottom-up merge sort: O(n log n) comparisons, each one
+        // sequenced and fallible, so a guest comparator's exception is never
+        // laundered through a Rust comparator. (An insertion sort here made a
+        // 2^18-element sort, test262's
+        // `staging/sm/TypedArray/sort_large_countingsort.js`, run for minutes.)
+        if values.len() > 1 {
+            let mut scratch = values.clone();
+            let mut width = 1usize;
+            while width < values.len() {
+                let mut start = 0usize;
+                while start < values.len() {
+                    let middle = start.saturating_add(width).min(values.len());
+                    let end = middle.saturating_add(width).min(values.len());
+                    let (mut left, mut right, mut out) = (start, middle, start);
+                    while left < middle && right < end {
+                        let ordering = self.typed_array_sort_compare(
+                            code,
+                            typed_array,
+                            custom.then_some(compare),
+                            values[left],
+                            values[right],
+                        )?;
+                        if ordering == std::cmp::Ordering::Greater {
+                            scratch[out] = values[right];
+                            right += 1;
                         } else {
-                            std::cmp::Ordering::Greater
+                            // Taking the left item on equality keeps the
+                            // sort stable.
+                            scratch[out] = values[left];
+                            left += 1;
                         }
-                    } else if right.is_nan() {
-                        std::cmp::Ordering::Less
-                    } else if left == 0.0 && right == 0.0 {
-                        right.is_sign_negative().cmp(&left.is_sign_negative())
-                    } else {
-                        left.partial_cmp(&right)
-                            .unwrap_or(std::cmp::Ordering::Equal)
+                        out += 1;
                     }
-                };
-                if ordering != std::cmp::Ordering::Less {
-                    break;
+                    scratch[out..out + (middle - left)].copy_from_slice(&values[left..middle]);
+                    out += middle - left;
+                    scratch[out..out + (end - right)].copy_from_slice(&values[right..end]);
+                    start = end;
                 }
-                values[destination] = previous;
-                destination -= 1;
+                std::mem::swap(&mut values, &mut scratch);
+                width = width.saturating_mul(2);
             }
-            values[destination] = value;
         }
         for (index, value) in values.into_iter().enumerate() {
             self.typed_array_element_set(code, typed_array, index as u32, value)?;
         }
         Ok(this)
+    }
+
+    /// `CompareTypedArrayElements(x, y, compare)` for `typed_array_sort`: the
+    /// guest comparator's ToNumber-coerced result when one is given, else the
+    /// numeric or BigInt order with NaN last and -0 before +0.
+    fn typed_array_sort_compare(
+        &mut self,
+        code: &[u8],
+        typed_array: TypedArrayData,
+        compare: Option<Slot>,
+        x: Slot,
+        y: Slot,
+    ) -> Result<std::cmp::Ordering, Step> {
+        Ok(if let Some(compare) = compare {
+            let result = self.run_callback(code, compare, Slot::undefined(), &[x, y])?;
+            let number = self.to_number_f64(code, result)?;
+            if number < 0.0 {
+                std::cmp::Ordering::Less
+            } else if number > 0.0 {
+                std::cmp::Ordering::Greater
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        } else if typed_array.kind <= 1 {
+            let (Payload::BigInt(left), Payload::BigInt(right)) = (x.value, y.value) else {
+                unreachable!("BigInt TypedArray sort values")
+            };
+            let (left_negative, left_magnitude) = self.read_bigint(left);
+            let (right_negative, right_magnitude) = self.read_bigint(right);
+            bi_cmp(
+                left_negative,
+                &left_magnitude,
+                right_negative,
+                &right_magnitude,
+            )
+        } else {
+            let left = numeric_of(&x).unwrap_or(f64::NAN);
+            let right = numeric_of(&y).unwrap_or(f64::NAN);
+            if left.is_nan() {
+                if right.is_nan() {
+                    std::cmp::Ordering::Equal
+                } else {
+                    std::cmp::Ordering::Greater
+                }
+            } else if right.is_nan() {
+                std::cmp::Ordering::Less
+            } else if left == 0.0 && right == 0.0 {
+                right.is_sign_negative().cmp(&left.is_sign_negative())
+            } else {
+                left.partial_cmp(&right)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            }
+        })
     }
 
     /// `TypedArrayCreateSameType(exemplar, « length »)`: construct the

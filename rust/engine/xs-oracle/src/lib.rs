@@ -13,6 +13,7 @@
 //! not the compiler, during stages 1 through 4.
 
 use std::os::raw::{c_char, c_int};
+use std::sync::{atomic::AtomicI32, Arc};
 
 // NOT #![forbid(unsafe_code)] — this crate is the audited FFI seam.
 
@@ -70,6 +71,7 @@ impl Default for XsOracleResultRaw {
 }
 
 extern "C" {
+    fn xs_oracle_set_thread_cancel(flag: *const AtomicI32);
     fn xs_oracle_run_timed(
         source: *const c_char,
         source_len: u32,
@@ -318,6 +320,32 @@ impl OracleOutcome {
     pub fn xs_accounted_heap_bytes(&self) -> u64 {
         self.heap_count as u64 * 32 + self.chunks_size as u64
     }
+}
+
+thread_local! {
+    /// Keeps the flag named by [`cancel_thread_runs_on`] alive for as long as
+    /// the C side may read it: until the thread names another or exits.
+    static THREAD_CANCEL: std::cell::RefCell<Option<Arc<AtomicI32>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Make every oracle run on the calling thread from now on stop once `flag`
+/// is nonzero. XS checks it at its own meter points every million
+/// computrons and aborts the run with `XS_TOO_MUCH_COMPUTATION_EXIT`, so the
+/// run returns promptly with that `exit_status` instead of running on. A
+/// caller that abandons a run at a wall-clock bound sets the flag so the
+/// abandoned thread winds down instead of looping, and allocating, for the
+/// life of the process. The check never changes the computron count.
+pub fn cancel_thread_runs_on(flag: Arc<AtomicI32>) {
+    THREAD_CANCEL.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        // Safety: the pointer is to an `AtomicI32` (layout-compatible with C's
+        // `atomic_int`) owned by the Arc this thread-local now holds, so it
+        // stays valid until the slot is replaced, which first re-points the C
+        // side, or the thread exits, after which no run on it can read it.
+        unsafe { xs_oracle_set_thread_cancel(Arc::as_ptr(&flag)) };
+        *slot = Some(flag);
+    });
 }
 
 /// Whether an explicit XS abort status means memory or stack exhaustion.

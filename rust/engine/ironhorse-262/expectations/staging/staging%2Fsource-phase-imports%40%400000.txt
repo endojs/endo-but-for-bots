@@ -1,0 +1,5 @@
+# engine=ironhorse features=default corpus=staging/source-phase-imports tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/source-phase-imports/import-source-source-text-module.js sloppy skip:shared-positive-test-failure
+staging/source-phase-imports/import-source-source-text-module.js strict skip:shared-positive-test-failure
+staging/source-phase-imports/module-source-prototype-chain.js sloppy skip:shared-positive-test-failure
+staging/source-phase-imports/module-source-prototype-chain.js strict skip:shared-positive-test-failure

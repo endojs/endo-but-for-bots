@@ -1,0 +1,32 @@
+# engine=ironhorse features=default corpus=staging/sm/PrivateName tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/PrivateName/constructor-args.js sloppy pass
+staging/sm/PrivateName/constructor-args.js strict pass
+staging/sm/PrivateName/error-outside-class.js sloppy pass
+staging/sm/PrivateName/error-outside-class.js strict pass
+staging/sm/PrivateName/home-object-when-preceded-by-computed-key.js sloppy skip:oracle-nontermination: oracle failed to terminate within 60s (ironhorse terminates alone)
+staging/sm/PrivateName/illegal-in-class-context.js sloppy pass
+staging/sm/PrivateName/illegal-in-class-context.js strict pass
+staging/sm/PrivateName/illegal-in-identifier-context.js sloppy pass
+staging/sm/PrivateName/illegal-in-identifier-context.js strict pass
+staging/sm/PrivateName/illegal-in-object-context.js sloppy pass
+staging/sm/PrivateName/illegal-in-object-context.js strict pass
+staging/sm/PrivateName/lexical-presence.js sloppy pass
+staging/sm/PrivateName/modify-non-extensible.js sloppy skip:shared-test262-failure
+staging/sm/PrivateName/names.js sloppy pass
+staging/sm/PrivateName/names.js strict pass
+staging/sm/PrivateName/nested-class-in-computed-property-key.js sloppy pass
+staging/sm/PrivateName/nested-class-in-computed-property-key.js strict pass
+staging/sm/PrivateName/nested-class-name-used.js sloppy pass
+staging/sm/PrivateName/nested-class-name-used.js strict pass
+staging/sm/PrivateName/not-iterable.js sloppy pass
+staging/sm/PrivateName/not-iterable.js strict pass
+staging/sm/PrivateName/parse-utf8-non-ascii-identifier.js sloppy pass
+staging/sm/PrivateName/parse-utf8-non-ascii-identifier.js strict pass
+staging/sm/PrivateName/proxy-1.js sloppy pass
+staging/sm/PrivateName/proxy-1.js strict pass
+staging/sm/PrivateName/proxy-init-set.js sloppy pass
+staging/sm/PrivateName/proxy-init-set.js strict pass
+staging/sm/PrivateName/read-private-eval.js sloppy pass
+staging/sm/PrivateName/read-private-eval.js strict pass
+staging/sm/PrivateName/unicode-names.js sloppy pass
+staging/sm/PrivateName/unicode-names.js strict pass

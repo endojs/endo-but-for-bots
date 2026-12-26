@@ -55,3 +55,10 @@ path = "src/bin/corpus_to_262.rs"
 [[bin]]
 name = "ironhorse-262-report"
 path = "src/bin/ironhorse_262_report.rs"
+
+# grade-migrate: the one-time pass from the whole-tree observation lists to
+# the spec grade's draft known-failures.txt and exceptions.tsv, with a
+# rows-in-equals-rows-out report.
+[[bin]]
+name = "grade-migrate"
+path = "src/bin/grade_migrate.rs"
