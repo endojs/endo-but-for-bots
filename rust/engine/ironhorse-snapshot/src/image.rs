@@ -5729,7 +5729,7 @@ mod tests {
             owner: 1,
             data: 4,
             length: 8,
-            flags: 8,
+            flags: 16,
             max_length: 0,
         }];
         assert!(matches!(
@@ -8699,11 +8699,11 @@ mod side_table_field_refusals {
             flags: 0,
             max_length: 0,
         };
-        for flags in 0..=7 {
+        for flags in 0..=8 {
             buffer.flags = flags;
             assert!(decode_buffers(&encode_buffers(&[buffer.clone()])).is_ok());
         }
-        for flags in [8, 128, 255] {
+        for flags in [16, 128, 255] {
             buffer.flags = flags;
             assert_eq!(
                 decode_buffers(&encode_buffers(&[buffer.clone()])),

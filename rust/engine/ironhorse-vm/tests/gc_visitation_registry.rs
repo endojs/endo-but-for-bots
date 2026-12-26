@@ -1572,6 +1572,11 @@ const REGISTRY: &[(&str, &[Req], &str)] = &[
     ("arguments_objects", &[Req::ValueSlotFree, Req::PrunedBothPaths], "arguments-exotic brand set"),
     ("detached_buffers", &[Req::ValueSlotFree, Req::PrunedBothPaths], "detached brand set"),
     ("shared_buffers", &[Req::ValueSlotFree, Req::PrunedBothPaths], "shared brand set"),
+    (
+        "immutable_buffers",
+        &[Req::ValueSlotFree, Req::PrunedBothPaths],
+        "immutable brand set",
+    ),
     // --- transitively rooted boot anchors (via the rooted `intrinsics`
     //     values and the rooted proto_methods/proto_data holders; the
     //     behavioral twins in gc_anchor_truth.rs construct through each
