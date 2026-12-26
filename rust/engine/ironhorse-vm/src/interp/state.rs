@@ -2079,6 +2079,27 @@ pub struct Interp {
     /// plain one; this set only gates the `Atomics.wait`/`notify` shared
     /// requirement and the `SharedArrayBuffer` brand.
     shared_buffers: Tracked<std::collections::HashSet<crate::value::SlotIndex>>,
+    #[boot_new(Tracked::new(
+        std::collections::HashSet::new(),
+        snapshot_dirt.clone(),
+        SnapshotSection::Buffers.mask(),
+    ))]
+    #[gc_root(none)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(late, set)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// The [`Self::array_buffers`] instances that are immutable (the
+    /// immutable ArrayBuffer proposal's `[[ArrayBufferIsImmutable]]`; XS sets
+    /// `XS_DONT_SET_FLAG` on the buffer slot). An immutable buffer is fixed
+    /// length and never detaches, and every view over it reports its
+    /// elements non-writable and non-configurable, so freezing or hardening a
+    /// view reads this bit instead of visiting its elements.
+    immutable_buffers: Tracked<std::collections::HashSet<crate::value::SlotIndex>>,
     #[boot_new(crate::value::SlotIndex::NULL)]
     #[gc_root(index)]
     #[quiescent(retained)]
