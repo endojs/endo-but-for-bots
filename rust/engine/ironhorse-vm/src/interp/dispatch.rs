@@ -205,11 +205,47 @@ impl Interp {
         if let Err(halt) = self.enter_native_frame(HEAVY_FRAME_COST) {
             return halt;
         }
+        // A nested loop never parks: its caller is a native Rust activation
+        // that a park could not keep.
+        let park_eligible = std::mem::replace(&mut self.park_eligible, false);
         let halt = self.dispatch_at_inner(code, start_pc, return_depth);
+        self.park_eligible = park_eligible;
         // Frames this loop ran in place and left on the call stack release
         // their charge now, where the nested loops they replace released it.
         if self.call_stack.len() > return_depth {
             self.release_held_above(return_depth);
+        }
+        self.leave_native_frame(HEAVY_FRAME_COST);
+        halt
+    }
+
+    /// The crank's outermost dispatch loop, the one place a run may park at
+    /// the meter's park line ([`Interp::set_meter_park_line`]). It is
+    /// [`Self::dispatch_at`] at depth 0 with parking allowed, and a park
+    /// keeps everything that loop holds: the frames it runs in place, their
+    /// native-recursion charges and its own, so the resumed loop continues
+    /// with the same budget state as one that never left. `resuming` enters
+    /// a parked loop again at its saved program counter without charging
+    /// the loop's own frame twice.
+    pub(super) fn dispatch_parkable(
+        &mut self,
+        code: &[u8],
+        start_pc: usize,
+        resuming: bool,
+    ) -> Step {
+        if !resuming {
+            if let Err(halt) = self.enter_native_frame(HEAVY_FRAME_COST) {
+                return halt;
+            }
+        }
+        self.park_eligible = true;
+        let halt = self.dispatch_at_inner(code, start_pc, 0);
+        self.park_eligible = false;
+        if halt == Step::Host(Halt::MeterPark) {
+            return halt;
+        }
+        if !self.call_stack.is_empty() {
+            self.release_held_above(0);
         }
         self.leave_native_frame(HEAVY_FRAME_COST);
         halt
@@ -220,6 +256,16 @@ impl Interp {
         let mut pc: usize = start_pc;
 
         loop {
+            // The park line: checked before anything else at the boundary,
+            // so the resumed loop repeats no check and no charge. Parking
+            // charges nothing, and the instruction at `pc` has not begun.
+            if self.park_eligible
+                && self.meter.raw() >= self.meter_park_raw
+                && self.meter.delivery.is_none()
+            {
+                self.parked = Some(super::ParkedRun::at(pc));
+                return Step::Host(Halt::MeterPark);
+            }
             let dispatched = self
                 .meter
                 .delivery
