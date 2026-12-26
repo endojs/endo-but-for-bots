@@ -2596,6 +2596,27 @@ impl Interp {
         self.chunks.set_ceiling(ceiling)
     }
 
+    /// Set the host's heap budget, both ceilings at once, for subsequent
+    /// execution ([`crate::HeapBudget`]). A `consensus` build refuses a
+    /// budget either of whose ceilings is above its cap, and then keeps
+    /// both current ceilings.
+    pub fn set_heap_budget(
+        &mut self,
+        budget: crate::HeapBudget,
+    ) -> Result<(), crate::CeilingRefused> {
+        budget.check()?;
+        self.slots.set_ceiling(budget.slots)?;
+        self.chunks.set_ceiling(budget.chunk_bytes)
+    }
+
+    /// The heap budget this interpreter currently runs under.
+    pub fn heap_budget(&self) -> crate::HeapBudget {
+        crate::HeapBudget {
+            slots: self.slots.ceiling(),
+            chunk_bytes: self.chunks.ceiling(),
+        }
+    }
+
     /// The cost-calibration histogram recorder, present only under the
     /// `cost-calibration` feature. Calibration drivers and histogram tests
     /// read it after a run. Returns a
