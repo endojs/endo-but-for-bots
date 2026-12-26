@@ -1698,6 +1698,12 @@ pub enum Halt {
     Return,
     /// The meter host refused more computation.
     MeterAbort,
+    /// The meter reached the host's park line ([`Interp::set_meter_park_line`])
+    /// at an instruction boundary of the outermost dispatch loop. Not a
+    /// stop: the activation is kept, nothing about the crank's cost or
+    /// output changed, and [`Interp::resume_parked`] continues it as if it
+    /// had never paused. Only an explicit park line produces it.
+    MeterPark,
     /// The configured slot or chunk heap ceiling was exhausted.
     ///
     /// Deterministic: the same program under the same ceilings halts here
@@ -1911,6 +1917,35 @@ impl Halt {
         match self {
             Halt::Throw { rendered, .. } => Some(rendered),
             _ => None,
+        }
+    }
+}
+
+/// A run parked at the meter's park line: what [`Interp::resume_parked`]
+/// needs to enter the outermost dispatch loop again exactly where it left.
+/// Everything else the run had (frames, operands, scopes, handlers, the
+/// meter and the native-recursion charges) stays in the machine untouched.
+#[derive(Debug, Clone)]
+struct ParkedRun {
+    /// The program counter of the instruction the loop had not started.
+    pc: usize,
+    /// The crank's top-level program buffer; set when the run returns.
+    code: Option<std::rc::Rc<[u8]>>,
+    /// The segment the loop was running over (a top-level buffer promoted
+    /// at its first function definition).
+    active_segment: Option<usize>,
+    pump_jobs: bool,
+    guest_thrown_rendering: bool,
+}
+
+impl ParkedRun {
+    fn at(pc: usize) -> ParkedRun {
+        ParkedRun {
+            pc,
+            code: None,
+            active_segment: None,
+            pump_jobs: false,
+            guest_thrown_rendering: false,
         }
     }
 }
@@ -2596,6 +2631,27 @@ impl Interp {
         self.chunks.set_ceiling(ceiling)
     }
 
+    /// Set the host's heap budget, both ceilings at once, for subsequent
+    /// execution ([`crate::HeapBudget`]). A `consensus` build refuses a
+    /// budget either of whose ceilings is above its cap, and then keeps
+    /// both current ceilings.
+    pub fn set_heap_budget(
+        &mut self,
+        budget: crate::HeapBudget,
+    ) -> Result<(), crate::CeilingRefused> {
+        budget.check()?;
+        self.slots.set_ceiling(budget.slots)?;
+        self.chunks.set_ceiling(budget.chunk_bytes)
+    }
+
+    /// The heap budget this interpreter currently runs under.
+    pub fn heap_budget(&self) -> crate::HeapBudget {
+        crate::HeapBudget {
+            slots: self.slots.ceiling(),
+            chunk_bytes: self.chunks.ceiling(),
+        }
+    }
+
     /// The cost-calibration histogram recorder, present only under the
     /// `cost-calibration` feature. Calibration drivers and histogram tests
     /// read it after a run. Returns a
@@ -2940,20 +2996,20 @@ impl Interp {
     /// guest-run `ToString` measures the two harnesses, not the two engines, so
     /// the port's harness has to render the same way to compare at all.
     pub fn run_rendering_throws_in_guest(&mut self, code: &[u8]) -> RunOutcome {
-        self.run_operation(std::rc::Rc::from(code), true, true, true)
+        self.run_operation(std::rc::Rc::from(code), true, true, true, None)
     }
 
     /// Execute caller-owned immutable bytecode without copying its bytes.
     /// Escaping functions retain this same allocation across later cranks.
     pub fn run_shared(&mut self, shared: std::rc::Rc<[u8]>) -> RunOutcome {
-        self.run_operation(shared, true, true, false)
+        self.run_operation(shared, true, true, false, None)
     }
 
     /// Evaluate a script without pumping the machine's job queue.
     /// Hosts evaluating several scripts in one job must finish with `run`,
     /// `run_shared`, or `run_promise_jobs` to perform the microtask checkpoint.
     pub fn run_script_shared(&mut self, code: std::rc::Rc<[u8]>) -> RunOutcome {
-        self.run_operation(code, true, false, false)
+        self.run_operation(code, true, false, false, None)
     }
 
     /// Whether this machine has queued promise jobs. This is distinct from
@@ -2976,7 +3032,56 @@ impl Interp {
             .top_level_code
             .clone()
             .unwrap_or_else(|| std::rc::Rc::from([]));
-        self.run_operation(code, false, true, false)
+        self.run_operation(code, false, true, false, None)
+    }
+
+    /// Set the meter's **park line**, in computrons, or clear it with
+    /// `None` (the default: never park). Once the meter reaches the line,
+    /// the run stops at the next instruction boundary of the crank's
+    /// outermost dispatch loop and returns [`Halt::MeterPark`], keeping its
+    /// activation. The host may then raise the line (or clear it) and call
+    /// [`Self::resume_parked`]: the crank's output and its total computrons
+    /// equal those of a run that never paused, because parking charges
+    /// nothing and changes no meter state, and the resumed loop starts at
+    /// the instruction the park had not begun.
+    ///
+    /// This is a pause, not a refusal. The armed meter host is still
+    /// consulted at its own check points and still aborts the crank with
+    /// [`Halt::MeterAbort`]; a park does not move those checks. A park
+    /// waits for the outermost loop: work inside a nested dispatch (a
+    /// callback, a generator or async step, an eval, a promise job) or a
+    /// built-in runs past the line until control returns there. Under a
+    /// per-delivery meter the line is ignored.
+    ///
+    /// A parked machine is not at a crank boundary: it is not quiescent,
+    /// so it cannot be collected or snapshotted, and starting another run
+    /// abandons the parked activation as it abandons a halted one.
+    pub fn set_meter_park_line(&mut self, computrons: Option<u64>) {
+        self.meter_park_raw = computrons
+            .and_then(|c| c.checked_mul(1 << 16))
+            .unwrap_or(u64::MAX);
+    }
+
+    /// Whether a run is parked at the meter's park line.
+    pub fn is_parked(&self) -> bool {
+        self.parked.is_some()
+    }
+
+    /// Continue a run parked at the meter's park line
+    /// ([`Self::set_meter_park_line`]), or `None` if nothing is parked. The
+    /// outcome is the rest of the crank's: it may park again, and its
+    /// `*_this_run` receipts count the work since the resume, so the
+    /// receipts of a run and its resumptions sum to the unpaused run's.
+    pub fn resume_parked(&mut self) -> Option<RunOutcome> {
+        let parked = self.parked.take()?;
+        let code = parked.code.clone()?;
+        Some(self.run_operation(
+            code,
+            true,
+            parked.pump_jobs,
+            parked.guest_thrown_rendering,
+            Some(parked),
+        ))
     }
 
     /// The operator's notification step. A sweep ([`Self::collect_garbage`])
@@ -3003,11 +3108,17 @@ impl Interp {
         execute_script: bool,
         pump_jobs: bool,
         guest_thrown_rendering: bool,
+        resume: Option<ParkedRun>,
     ) -> RunOutcome {
         let start_raw = self.meter.raw();
         let start_dispatched = self.n_dispatched;
-        let mut outcome =
-            self.run_shared_outcome(shared, execute_script, pump_jobs, guest_thrown_rendering);
+        let mut outcome = self.run_shared_outcome(
+            shared,
+            execute_script,
+            pump_jobs,
+            guest_thrown_rendering,
+            resume,
+        );
         outcome.meter_raw_this_run = outcome.meter_raw.saturating_sub(start_raw);
         outcome.computrons_this_run = outcome.meter_raw_this_run >> 16;
         outcome.dispatched_this_run = outcome.dispatched.saturating_sub(start_dispatched);
@@ -3020,6 +3131,7 @@ impl Interp {
         execute_script: bool,
         pump_jobs: bool,
         guest_thrown_rendering: bool,
+        resume: Option<ParkedRun>,
     ) -> RunOutcome {
         if self.gc_failed {
             return RunOutcome {
@@ -3038,7 +3150,13 @@ impl Interp {
             };
         }
         let payload = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.run_inner(shared, execute_script, pump_jobs, guest_thrown_rendering)
+            self.run_inner(
+                shared,
+                execute_script,
+                pump_jobs,
+                guest_thrown_rendering,
+                resume,
+            )
         })) {
             // `run_inner` re-derives the ledger itself for a stop a nested
             // boundary caught, before it builds the outcome: holding a
@@ -3054,6 +3172,8 @@ impl Interp {
             // longer exist. A later explicit run resets guest activation.
             self.native_depth = 0;
             self.clear_held();
+            self.park_eligible = false;
+            self.parked = None;
             self.last_crank_completed = false;
             std::panic::resume_unwind(payload)
         };
@@ -3061,6 +3181,8 @@ impl Interp {
         // remains non-quiescent and must be rewound by the supervisor.
         self.native_depth = 0;
         self.clear_held();
+        self.park_eligible = false;
+        self.parked = None;
         self.last_crank_completed = false;
         // A lazy Iterator helper's "already running" latch rides
         // `IterState::generation`, cleared by the step's own exit path
@@ -3104,6 +3226,14 @@ impl Interp {
 
     pub(crate) fn reset_activation(&mut self) {
         self.strict = false;
+        // An abandoned park still holds its loop's native-recursion charges
+        // (`dispatch_parkable` kept them for the resume). No native Rust
+        // activation is live, so drop them as a resource unwind does.
+        self.park_eligible = false;
+        if self.parked.take().is_some() {
+            self.clear_held();
+            self.native_depth = 0;
+        }
         self.gen_run_stack.clear();
         self.async_run_stack.clear();
         self.async_gen_run_stack.clear();
@@ -3145,11 +3275,64 @@ impl Interp {
         execute_script: bool,
         pump_jobs: bool,
         guest_thrown_rendering: bool,
+        resume: Option<ParkedRun>,
     ) -> RunOutcome {
         let code: &[u8] = &shared;
         if self.slots.capacity() > self.slots.ceiling() || !self.chunks.within_ceiling() {
             crate::value::heap_exhausted();
         }
+        let step = match resume {
+            Some(parked) => {
+                // The parked loop's activation is intact; only the cursor
+                // the boundary below clears is put back.
+                self.last_crank_completed = false;
+                self.active_segment = parked.active_segment;
+                self.dispatch_parkable(code, parked.pc, true)
+            }
+            None => self.begin_crank(&shared, execute_script),
+        };
+        if step == Step::Host(Halt::MeterPark) {
+            return self.park_outcome(shared, pump_jobs, guest_thrown_rendering);
+        }
+        self.finish_crank(code, step, pump_jobs, guest_thrown_rendering)
+    }
+
+    /// The outcome of a run that parked at the meter's park line. The
+    /// activation stays as the loop left it, for [`Self::resume_parked`].
+    fn park_outcome(
+        &mut self,
+        shared: std::rc::Rc<[u8]>,
+        pump_jobs: bool,
+        guest_thrown_rendering: bool,
+    ) -> RunOutcome {
+        let parked = self
+            .parked
+            .as_mut()
+            .expect("a park records its program counter");
+        parked.code = Some(shared);
+        parked.active_segment = self.active_segment;
+        parked.pump_jobs = pump_jobs;
+        parked.guest_thrown_rendering = guest_thrown_rendering;
+        RunOutcome {
+            unhandled_rejection: self.unhandled_rejection(),
+            meter_raw_this_run: 0,
+            computrons_this_run: 0,
+            dispatched_this_run: 0,
+            completed: false,
+            result: String::new(),
+            coercion_error: None,
+            host_render_halt: None,
+            computrons: self.meter.computrons(),
+            dispatched: self.n_dispatched,
+            meter_raw: self.meter.raw(),
+            halt: Halt::MeterPark,
+        }
+    }
+
+    /// Start a crank: abandon any halted or parked activation and enter the
+    /// script's outermost dispatch loop (or nothing, for a script-less pump).
+    fn begin_crank(&mut self, shared: &std::rc::Rc<[u8]>, execute_script: bool) -> Step {
+        let code: &[u8] = shared;
         // A halted crank retains its activation for inspection until the
         // caller explicitly starts another run. Abandon that activation now:
         // otherwise its frames make BEGIN treat this program as a callee,
@@ -3179,15 +3362,26 @@ impl Interp {
         // `is_quiescent` (a re-entrant host, a panic-recovery path) is
         // told so. It is re-established from the engine's own halt.
         self.last_crank_completed = false;
-        let mut step = if execute_script {
-            self.dispatch(code)
+        if execute_script {
+            self.dispatch_parkable(code, 0, false)
         } else if self.id_space_exhausted {
             Step::Host(Halt::Refused("property-key:id-space-exhausted"))
         } else {
             // A nonempty drain checks the meter before taking its first job.
             // An empty public pump, like an empty post-script drain, is free.
             Step::Returned
-        };
+        }
+    }
+
+    /// Finish a crank whose outermost loop returned `step` without parking:
+    /// drain the job queue, settle the lifecycle verdict and build the outcome.
+    fn finish_crank(
+        &mut self,
+        code: &[u8],
+        mut step: Step,
+        pump_jobs: bool,
+        guest_thrown_rendering: bool,
+    ) -> RunOutcome {
         // Pump-loop latch: after the script settles, drain the promise job
         // queue with metering still accumulating — the host-driven microtask
         // drain the ironhorse embedding performs after a crank (design § promises).

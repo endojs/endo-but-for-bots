@@ -44,6 +44,58 @@ pub const CONSENSUS_MAX_CHUNK_CEILING: usize = 1 << 29;
 const _: () = assert!(DEFAULT_SLOT_CEILING <= CONSENSUS_MAX_SLOT_CEILING);
 const _: () = assert!(DEFAULT_CHUNK_CEILING <= CONSENSUS_MAX_CHUNK_CEILING);
 
+/// The heap budget a host grants one machine: its slot ceiling and its
+/// chunk ceiling, set together.
+///
+/// The budget is the host's choice, per machine, and need not be the same
+/// on every host: a host with more memory may grant more. What stays the
+/// same on every host is the verdict **under a given budget**. A program
+/// that exceeds its budget halts with `Halt::HeapExhausted` at the same
+/// point on every host, because the ceilings count arena records and
+/// bytes, never what the host allocator has left (that is
+/// `Halt::HostAllocationFailed`). So two hosts that must agree on a result
+/// (a test262 grade, a consensus chain) agree on the budget first.
+/// [`HeapBudget::DEFAULT`] is the engine's default profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct HeapBudget {
+    /// The slot ceiling, in slot records.
+    pub slots: u32,
+    /// The chunk ceiling, in bytes of chunk address space.
+    pub chunk_bytes: usize,
+}
+
+impl HeapBudget {
+    /// The default profile ([`DEFAULT_SLOT_CEILING`],
+    /// [`DEFAULT_CHUNK_CEILING`]): what a machine gets when its host sets
+    /// no budget.
+    pub const DEFAULT: HeapBudget = HeapBudget {
+        slots: DEFAULT_SLOT_CEILING,
+        chunk_bytes: DEFAULT_CHUNK_CEILING,
+    };
+
+    /// The largest budget a `consensus` build accepts
+    /// ([`CONSENSUS_MAX_SLOT_CEILING`], [`CONSENSUS_MAX_CHUNK_CEILING`]).
+    pub const CONSENSUS_MAX: HeapBudget = HeapBudget {
+        slots: CONSENSUS_MAX_SLOT_CEILING,
+        chunk_bytes: CONSENSUS_MAX_CHUNK_CEILING,
+    };
+
+    /// Refuse this budget if this build cannot honor it: a `consensus`
+    /// build refuses either ceiling above its cap. Checks both before a
+    /// caller changes anything, so a refused budget leaves neither arena
+    /// changed.
+    pub fn check(&self) -> Result<(), CeilingRefused> {
+        check_consensus_ceiling(u64::from(self.slots), u64::from(CONSENSUS_MAX_SLOT_CEILING))?;
+        check_consensus_ceiling(self.chunk_bytes as u64, CONSENSUS_MAX_CHUNK_CEILING as u64)
+    }
+}
+
+impl Default for HeapBudget {
+    fn default() -> Self {
+        HeapBudget::DEFAULT
+    }
+}
+
 /// An arena ceiling a `consensus` build refuses because some target could
 /// not honor it ([`CONSENSUS_MAX_SLOT_CEILING`],
 /// [`CONSENSUS_MAX_CHUNK_CEILING`]). Other builds accept every ceiling.

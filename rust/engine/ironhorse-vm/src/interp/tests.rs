@@ -2202,6 +2202,7 @@ fn every_opcode_decodes_and_dispatches_without_panic_or_decode_error() {
             | Halt::StackOverflow(_)
             | Halt::ReentryLimit { .. } => {}
             Halt::Decode(_) => unreachable!("handled above"),
+            Halt::MeterPark => unreachable!("no park line is set"),
             Halt::MachineBusy => unreachable!("standalone interpreter has no competing Realm"),
             Halt::Panic(_) => unreachable!("engine-fault panic escaped the FFI/Machine seam"),
         }
