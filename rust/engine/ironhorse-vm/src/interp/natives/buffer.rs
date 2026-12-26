@@ -537,9 +537,10 @@ impl Interp {
         }
         let source_buffer = self.array_buffers[&source];
         let mut bytes = Self::reserved_vec(new_length as usize)?;
-        bytes.extend_from_slice(
-            &self.buffer_bytes(source_buffer.data, first as usize..(first + new_length) as usize),
-        );
+        bytes.extend_from_slice(&self.buffer_bytes(
+            source_buffer.data,
+            first as usize..(first + new_length) as usize,
+        ));
         let result = self.alloc_array_buffer(new_length)?;
         if new_length > 0 {
             let target_buffer = self.array_buffers[&result];

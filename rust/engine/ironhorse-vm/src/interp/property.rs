@@ -648,9 +648,7 @@ impl Interp {
                 // `fxTypedArraySetPropertyValue` does.
                 if self.ta_buffer_is_immutable(ta) {
                     if self.strict || define {
-                        return Err(
-                            self.catchable_type_error_msg("set ?: immutable buffer".into())
-                        );
+                        return Err(self.catchable_type_error_msg("set ?: immutable buffer".into()));
                     }
                     return Ok(());
                 }
