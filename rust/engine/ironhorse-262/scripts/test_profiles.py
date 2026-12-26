@@ -98,6 +98,16 @@ class Generators(unittest.TestCase):
         self.assertFalse(level("\\"))
         self.assertFalse(level("/"))
 
+    def test_rust_strings_and_values(self):
+        self.assertEqual(generated.rust_string('r#"a"b"#'), 'a"b')
+        self.assertEqual(generated.rust_string('"a\\n\\u{41}\\\\"'), "a\nA\\")
+        self.assertEqual(generated.rust_value("JsValue::undefined()"), "undefined")
+        self.assertEqual(generated.rust_value('js_str!("x")'), '"x"')
+        self.assertIsNone(generated.rust_value("JsValue::from(1)"))
+        source = 'TestAction::assert_eq("f(1, 2)", js_str!("a,b"))'
+        args, _ = generated.rust_args(source, source.index("("))
+        self.assertEqual(args, ['"f(1, 2)"', 'js_str!("a,b")'])
+
 
 class Extractors(unittest.TestCase):
     def test_strict_directive(self):

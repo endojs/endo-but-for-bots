@@ -506,6 +506,174 @@ def acorn(files):
     return cases
 
 
+# --- boa: the JavaScript strings in map and regexp tests.rs.
+
+RUST_FN = re.compile(r"#\[test\]\s*fn (\w+)\(\)")
+RUST_ACTION = re.compile(r"TestAction::(\w+)\(")
+RUST_BINDING = re.compile(r'^\s*let (\w+) = ((?:r#*)?"[^"\n]*"#*);$', re.MULTILINE)
+
+
+def rust_string(text):
+    """The value of one Rust string literal, raw or escaped, or None."""
+    match = re.fullmatch(r'r(#*)"(.*)"\1', text, re.DOTALL)
+    if match:
+        return match.group(2)
+    if not (text.startswith('"') and text.endswith('"')):
+        return None
+    body, out, i = text[1:-1], [], 0
+    while i < len(body):
+        char = body[i]
+        if char != "\\":
+            out.append(char)
+            i += 1
+            continue
+        escape = body[i + 1]
+        if escape == "u":
+            close = body.index("}", i)
+            out.append(chr(int(body[i + 3 : close], 16)))
+            i = close + 1
+            continue
+        if escape == "x":
+            out.append(chr(int(body[i + 2 : i + 4], 16)))
+            i += 4
+            continue
+        if escape == "\n":
+            i += 2
+            while i < len(body) and body[i] in " \t\n":
+                i += 1
+            continue
+        out.append({"n": "\n", "t": "\t", "r": "\r", "0": "\0"}.get(escape, escape))
+        i += 2
+    return "".join(out)
+
+
+def rust_args(source, start):
+    """The top-level comma-separated arguments of the call opened at start,
+    and the index past its closing parenthesis."""
+    args, depth, i, begin = [], 0, start, start + 1
+    while True:
+        char = source[i]
+        if char == '"' or (char == "r" and re.match(r'r#*"', source[i:]) and not source[i - 1].isalnum()):
+            hashes = re.match(r'r(#*)"', source[i:])
+            if char == "r":
+                close = '"' + hashes.group(1)
+                i = source.index(close, i + len(hashes.group(0))) + len(close)
+            else:
+                i += 1
+                while source[i] != '"':
+                    i += 2 if source[i] == "\\" else 1
+                i += 1
+            continue
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+            if depth == 0:
+                args.append(source[begin:i].strip())
+                return [a for a in args if a], i + 1
+        elif char == "," and depth == 1:
+            args.append(source[begin:i].strip())
+            begin = i + 1
+        i += 1
+
+
+def rust_source(arg):
+    """The JavaScript source of an action's first argument."""
+    match = re.fullmatch(r"indoc!\s*\{(.*)\}", arg, re.DOTALL)
+    if match:
+        arg = match.group(1).strip()
+    return rust_string(arg)
+
+
+def rust_value(arg):
+    """The JavaScript expression of an assert_eq expected value, or None."""
+    if re.fullmatch(r"-?\d+", arg):
+        return arg
+    if re.fullmatch(r"-?\d+\.\d*(e-?\d+)?", arg):
+        return arg
+    if arg in ("true", "false"):
+        return arg
+    if arg == "JsValue::undefined()":
+        return "undefined"
+    if arg == "JsValue::null()":
+        return "null"
+    match = re.fullmatch(r"js_(?:str|string)!\((.*)\)", arg, re.DOTALL)
+    if match:
+        text = rust_string(match.group(1).strip())
+        return None if text is None else js(text)
+    return None
+
+
+BOA_HARNESS = """
+function equals(a, b) {
+    if (Array.isArray(a) && Array.isArray(b)) {
+        return arrayEquals(a, b);
+    }
+    return a === b;
+}
+function arrayEquals(a, b) {
+    return Array.isArray(a) &&
+        Array.isArray(b) &&
+        a.length === b.length &&
+        a.every((val, index) => equals(val, b[index]));
+}
+"""
+
+BOA_ERRORS = {
+    "JsNativeErrorKind::Type": "TypeError",
+    "JsNativeErrorKind::Syntax": "SyntaxError",
+    "JsNativeErrorKind::Range": "RangeError",
+    "JsNativeErrorKind::Reference": "ReferenceError",
+}
+
+
+def boa(files):
+    cases = []
+    skipped = []
+    for path in ("core/engine/src/builtins/map/tests.rs", "core/engine/src/builtins/regexp/tests.rs"):
+        source = files[path]
+        suite = path.split("/")[-2]
+        functions = list(RUST_FN.finditer(source))
+        for number, function in enumerate(functions):
+            end = functions[number + 1].start() if number + 1 < len(functions) else len(source)
+            name = function.group(1)
+            body = f"// {path}: fn {name}\n"
+            # A Rust binding of a source string, as `let regex = "/abc/";`.
+            bindings = dict(RUST_BINDING.findall(source, function.end(), end))
+            step = 0
+            for action in RUST_ACTION.finditer(source, function.end(), end):
+                kind = action.group(1)
+                args, _ = rust_args(source, action.end() - 1)
+                step += 1
+                check_id = f"{suite}/{name} #{step} {kind}"
+                if kind == "run_harness":
+                    body += BOA_HARNESS
+                    continue
+                code = rust_source(bindings.get(args[0], args[0])) if args else None
+                if code is None:
+                    skipped.append(check_id)
+                    continue
+                # Direct eval, which sees the script's global let and const
+                # bindings as Boa's next script would; Iron Horse's indirect
+                # eval does not yet (profiles/README.md).
+                evaluate = f"function () {{ return eval({js(code)}); }}"
+                if kind == "run":
+                    # Run as a script of its own, so its bindings are global.
+                    body += f"// {kind}\n{code}\n;\n"
+                elif kind == "assert":
+                    body += f"__check__({js(check_id)}, {evaluate}, true);\n"
+                elif kind == "assert_eq" and rust_value(args[1]) is not None:
+                    body += f"__equal__({js(check_id)}, {evaluate}, {rust_value(args[1])});\n"
+                elif kind == "assert_native_error" and args[1] in BOA_ERRORS:
+                    # The message is Boa's own wording; only the kind is checked.
+                    body += f"__throws__({js(check_id)}, {BOA_ERRORS[args[1]]}, {evaluate});\n"
+                else:
+                    skipped.append(check_id)
+            cases.append(Case(f"{suite}/{name}.js", body))
+    boa.skipped = skipped
+    return cases
+
+
 GENERATORS = {
     "ryu": ryu,
     "fast_float": fast_float,
@@ -513,6 +681,7 @@ GENERATORS = {
     "double_conversion": double_conversion,
     "regexpp": regexpp,
     "acorn": acorn,
+    "boa": boa,
 }
 
 # Cases a script or output profile adds beside its scripts, from all its files.

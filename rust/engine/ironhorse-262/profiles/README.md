@@ -123,6 +123,17 @@ spellings are re-derived by the ECMA-262 rules from the upstream digits.
   `conflicts.tsv`: the two `ecmaVersion: 12` rejections (lines 1531 and
   2036) are set aside, since edition 13 and current ECMA-262 accept the
   same class fields. 158 cases.
+- **`boa`**: each `#[test]` function of `builtins/map/tests.rs` and
+  `builtins/regexp/tests.rs` is a case, its actions in order:
+  `run_harness` defines Boa's `equals` and `arrayEquals`, a `run` source
+  runs as the script's own code, and `assert`, `assert_eq` and
+  `assert_native_error` evaluate their source through direct `eval` and
+  check `true`, the expected value (`===`, NaN equal to itself) or the
+  error's kind. Boa's error messages are its own wording and are not
+  compared, and the three `assert_with_op` actions (Rust closures over
+  Boa's display form) are left out. Direct `eval` stands in for Boa's
+  script-per-action because Iron Horse's indirect `eval` and `Function`
+  do not yet see a script's global `let` and `const` bindings. 40 cases.
 
 ## The profiles
 
@@ -143,7 +154,7 @@ sequences, LibJS callbacks, one-line checks), so the two columns differ.
 | `chakra` (ChakraCore Array) | output | 46 | 31 | 15 | 48 |
 | `duktape` (Duktape JSON) | output | 46 | 36 | 10 | 42 |
 | `hermes` (Hermes BigInt, destructuring) | output | 39 | 32 | 7 | 38 |
-| `boa` | pending | | | | 39 |
+| `boa` (Boa Map, RegExp) | generated | 40 | 35 | 5 | 39 |
 | `acorn` (Acorn class features) | generated | 158 | 147 | 11 | 157 |
 | `regexpp` (regexpp literals) | generated | 1,071 | 993 | 78 | 1,094 |
 | `ryu` (Ryū d2s) | generated | 127 | 126 | 1 | 127 |
@@ -165,7 +176,6 @@ coarser than jillclimb's, and what is left:
   wording inside otherwise passing files, which callback-level rows would
   separate.
 - **Not yet adapted.** `quickjs_ng`'s two module tests (`test_bigint.js`,
-  `test_string_exports.js`) and `boa`, whose cases are JavaScript strings
-  inside Rust test files. Their files are pinned and fetched already.
+  `test_string_exports.js`). Their files are pinned and fetched already.
 - **ChakraCore's catalog.** Every script with a baseline runs, without
   reading `rlexe.xml`'s per-test flags.

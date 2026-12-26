@@ -4,7 +4,6 @@
 # baseline (chakra), expected blocks (duktape) or FileCheck lines (hermes).
 # adapter "generated": checks generated from tables or strings in the matching
 # files by scripts/generated.py (profiles/README.md § Generated profiles).
-# adapter "pending": pinned and fetched, but no adapter yet (profiles/README.md).
 jerry	1-engine	script	JerryScript	^tests/jerry/regexp-.*\.js$	-
 mjsunit	1-engine	script	V8 mjsunit	^test/mjsunit/es6/.*\.js$	test/mjsunit/mjsunit.js
 non262	1-engine	script	SpiderMonkey non262	^js/src/tests/non262/.*\.js$	js/src/tests/shell.js
@@ -14,7 +13,7 @@ quickjs_ng	1-engine	script	QuickJS-NG	^tests/test_(closure|loop)\.js$	-
 chakra	1-engine	output	ChakraCore Array	^test/Array/.*\.js$	-
 duktape	1-engine	output	Duktape bi-json	^tests/ecmascript/.*\.js$	-
 hermes	1-engine	output	Hermes	^test/hermes/.*\.js$	-
-boa	1-engine	pending	Boa	^core/engine/src/builtins/.*/tests\.rs$	-
+boa	1-engine	generated	Boa	^core/engine/src/builtins/.*/tests\.rs$	-
 acorn	1-parser	generated	Acorn	^test/tests-.*\.js$	-
 regexpp	1-parser	generated	regexpp	^test/fixtures/parser/literal/.*\.json$	-
 ryu	1-number	generated	Ryū d2s	^ryu/tests/d2s_test\.cc$	-
