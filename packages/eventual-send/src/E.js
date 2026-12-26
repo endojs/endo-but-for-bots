@@ -1,4 +1,5 @@
 import harden from '@endo/harden';
+import { isPassStylePromiseShape } from './pass-style-promise.js';
 import { trackTurns } from './track-turns.js';
 import { makeMessageBreakpointTester } from './message-breakpoints.js';
 
@@ -250,14 +251,10 @@ const makeE = HandledPromise => {
           new Proxy(funcTarget, makeESendOnlyProxyHandler(x, HandledPromise)),
 
         /**
-         * E.when(x, res, rej) layers on `HandledPromise.settle(x)` to walk
-         * through any chain of pass-style promises, native Promises, and
-         * HandledPromises until a non-promise Passable is reached, then
-         * invokes `res`/`rej`. For a native promise this is observably
-         * equivalent to `HandledPromise.resolve(x).then(res, rej)`; for a
-         * pass-style promise carrier it bridges to the carrier's
-         * subscriber notification (no implicit `await` synchronization,
-         * by construction).
+         * E.when(x, res, rej) follows native and HandledPromises through
+         * `HandledPromise.resolve(x)`. If that path reaches a non-thenable
+         * pass-style promise carrier, it bridges through
+         * `HandledPromise.settle` before invoking `res`/`rej`.
          *
          * @template T
          * @template [U = T]
@@ -267,10 +264,16 @@ const makeE = HandledPromise => {
          * @returns {Promise<U>}
          * @readonly
          */
-        when: (x, onfulfilled, onrejected) =>
-          HandledPromise.settle(x).then(
-            ...trackTurns([onfulfilled, onrejected]),
-          ),
+        when: (x, onfulfilled, onrejected) => {
+          const [fulfilled, rejected] = trackTurns([onfulfilled, onrejected]);
+          const continueWhen = value => {
+            if (isPassStylePromiseShape(value)) {
+              return HandledPromise.settle(value).then(fulfilled, rejected);
+            }
+            return fulfilled ? fulfilled(value) : value;
+          };
+          return HandledPromise.resolve(x).then(continueWhen, rejected);
+        },
       },
     ),
   );

@@ -184,6 +184,28 @@ test('E.when on a native Promise', async t => {
   t.is(await E.when(Promise.resolve('hi'), x => `${x}!`), 'hi!');
 });
 
+test('E.when walks from a native Promise to a pass-style carrier', async t => {
+  const { promise, settle } = makeSubscribableKit();
+  settle('from-native');
+  t.is(await E.when(Promise.resolve(promise), value => value), 'from-native');
+});
+
+test('E.when walks from an async result to a pass-style carrier', async t => {
+  const { promise, settle } = makeSubscribableKit();
+  settle('from-async');
+  const result = (async () => promise)();
+  t.is(await E.when(result, value => value), 'from-async');
+});
+
+test('E.when walks from an eventual-send result to a carrier', async t => {
+  const { promise, settle } = makeSubscribableKit();
+  settle('from-eventual-send');
+  const target = harden({
+    get: () => promise,
+  });
+  t.is(await E.when(E(target).get(), value => value), 'from-eventual-send');
+});
+
 test('await passStylePromise resolves to the carrier (no thenable)', async t => {
   const { promise } = makeSubscribableKit();
   const observed = await promise;
