@@ -377,6 +377,7 @@ mod tests {
     /// so the full input is kept); both must now abandon the match at the step budget, and
     /// the check must be an honest skip. The case text is the durable lock:
     /// a generator change re-folds the input bytes, not the pattern.
+    // req: IH-NATIVE-REGEXP-1
     #[test]
     fn finding_f6302579fdfdffa5_catastrophic_backtracking_is_a_bounded_skip() {
         let case: RegExpCase = (
@@ -416,6 +417,7 @@ mod tests {
     /// `split` by `(?:a*a?|.+?\\w?(.*.*.*){2}|0*)…` over `" 1bc0001"`, 174
     /// million computrons on each engine, which agreed). Both now fold to a
     /// literal pattern.
+    // req: IH-NATIVE-REGEXP-1
     #[test]
     fn the_surface_generator_replaces_unbounded_patterns() {
         let timeout = include_bytes!("../tests/fixtures/finding-f6302579fdfdffa5.input.bin");
@@ -435,6 +437,7 @@ mod tests {
 
     /// The budget is invisible below it: an ordinary match through
     /// `regexp_budgeted` reports exactly what the unbudgeted call does.
+    // req: IH-NATIVE-REGEXP-1
     #[test]
     fn the_pin_match_budget_does_not_change_an_ordinary_match() {
         let budget_raw = REGEXP_MATCH_STEP_BUDGET * ironhorse_regexp::XS_REGEXP_METERING;
