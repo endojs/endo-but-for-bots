@@ -102,6 +102,27 @@ spellings are re-derived by the ECMA-262 rules from the upstream digits.
   to even) and would set a row aside where the two differ; none do at this
   pin. A shortest row whose digits differ from Python's `repr` would be
   set aside too; none do.
+- **`regexpp`**: each pattern of `test/fixtures/parser/literal/*.json`,
+  accepted or rejected as its fixture says, both as a literal (evaluated
+  through indirect `eval`) and through `new RegExp(pattern, flags)`; a
+  rejection is a `SyntaxError`. regexpp's trees, messages and offsets are
+  not compared. A literal-level rejection (an empty body, a line
+  terminator, an escaped closing slash) is checked as a literal only.
+  Carried from jillclimb's `conflicts.tsv`: 23 rejections under an older
+  `ecmaVersion` are set aside because a later fixture, and current
+  ECMA-262, accepts the same literal (21 found by that rule, and
+  `modifiers-invalid-2024` #2 and #3, which ES2025's modifiers accept).
+  So 1,071 cases, and the 23 make jillclimb's 1,094. The fixtures marked
+  `strict: true` turn Annex B off; Iron Horse is graded with Annex B, and
+  none of those rejections is accepted under it at this pin.
+- **`acorn`**: each `test` and `testFail` registration in
+  `tests-class-features-2022.js`, accepted or rejected (`SyntaxError`) as a
+  script through indirect `eval`, judged on acceptance and early errors,
+  never the AST. The one `sourceType: "module"` registration is a module
+  case with a parse-phase negative. Carried from jillclimb's
+  `conflicts.tsv`: the two `ecmaVersion: 12` rejections (lines 1531 and
+  2036) are set aside, since edition 13 and current ECMA-262 accept the
+  same class fields. 158 cases.
 
 ## The profiles
 
@@ -123,8 +144,8 @@ sequences, LibJS callbacks, one-line checks), so the two columns differ.
 | `duktape` (Duktape JSON) | output | 46 | 36 | 10 | 42 |
 | `hermes` (Hermes BigInt, destructuring) | output | 39 | 32 | 7 | 38 |
 | `boa` | pending | | | | 39 |
-| `acorn` | pending | | | | 157 |
-| `regexpp` | pending | | | | 1,094 |
+| `acorn` (Acorn class features) | generated | 158 | 147 | 11 | 157 |
+| `regexpp` (regexpp literals) | generated | 1,071 | 993 | 78 | 1,094 |
 | `ryu` (Ryū d2s) | generated | 127 | 126 | 1 | 127 |
 | `fast_float` (fast_float JavaScript format) | generated | 42 | 42 | 0 | 119 |
 | `go_big` (Go math/big) | generated | 182 | 182 | 0 | 182 |
@@ -144,9 +165,7 @@ coarser than jillclimb's, and what is left:
   wording inside otherwise passing files, which callback-level rows would
   separate.
 - **Not yet adapted.** `quickjs_ng`'s two module tests (`test_bigint.js`,
-  `test_string_exports.js`); `boa`, whose cases are JavaScript strings
-  inside Rust test files; and the parsers (`acorn`'s AST tests and
-  `regexpp`'s JSON fixtures, judged on acceptance and early errors). Their
-  files are pinned and fetched already.
+  `test_string_exports.js`) and `boa`, whose cases are JavaScript strings
+  inside Rust test files. Their files are pinned and fetched already.
 - **ChakraCore's catalog.** Every script with a baseline runs, without
   reading `rlexe.xml`'s per-test flags.

@@ -89,6 +89,15 @@ class Generators(unittest.TestCase):
         self.assertEqual([generated.go_int(f) for f in rows[0]], [7, -2])
         self.assertEqual(generated.bigint(-2), "(-2n)")
 
+    def test_regexpp_constructor_checks_skip_literal_level_errors(self):
+        level = generated.regexpp_pattern_level
+        self.assertTrue(level("("))
+        self.assertTrue(level("a\\\\"))
+        self.assertFalse(level(""))
+        self.assertFalse(level("\n"))
+        self.assertFalse(level("\\"))
+        self.assertFalse(level("/"))
+
 
 class Extractors(unittest.TestCase):
     def test_strict_directive(self):

@@ -375,11 +375,144 @@ def double_conversion(files):
     return cases
 
 
+# --- regexpp: each literal fixture's acceptance, as a literal and through
+# the RegExp constructor.
+
+# Rejected under ES2024 and accepted under ES2025's modifiers, which
+# regexpp's valid fixtures spell differently (jillclimb's conflicts.tsv).
+REGEXPP_CONFLICTS = {"modifiers-invalid-2024/002", "modifiers-invalid-2024/003"}
+
+
+def regexpp_pattern_level(pattern):
+    """Whether a rejected literal's body is itself a pattern the RegExp
+    constructor must reject: not a literal-level error, such as an empty
+    body (a comment), a line terminator, or a body that ends the literal
+    early or escapes its closing slash."""
+    if not pattern or any(c in pattern for c in "\n\r\u2028\u2029"):
+        return False
+    trailing = len(pattern) - len(pattern.rstrip("\\"))
+    return trailing % 2 == 0 and "/" not in pattern.replace("\\/", "")
+
+
+def regexpp(files):
+    fixtures = {}
+    for path, text in sorted(files.items()):
+        if path.startswith("test/fixtures/parser/literal/") and path.endswith(".json"):
+            fixtures[path.rsplit("/", 1)[1]] = json.loads(text)
+    accepted = {
+        literal
+        for fixture in fixtures.values()
+        for literal, result in fixture["patterns"].items()
+        if "ast" in result
+    }
+    cases = []
+    conflicts = []
+    for name, fixture in fixtures.items():
+        for index, (literal, result) in enumerate(fixture["patterns"].items(), 1):
+            case_id = f"{name[: -len('.json')]}/{index:03}"
+            valid = "ast" in result
+            if not valid and (literal in accepted or case_id in REGEXPP_CONFLICTS):
+                # Rejected under an older ecmaVersion, accepted under a later
+                # one (jillclimb's conflicts.tsv): current ECMA-262 accepts it.
+                conflicts.append(case_id)
+                continue
+            slash = literal.rfind("/")
+            pattern, flags = literal[1:slash], literal[slash + 1 :]
+            body = f"// {name} #{index}, ecmaVersion {fixture['options'].get('ecmaVersion')}: {'valid' if valid else 'invalid'}\n"
+            literal_source = js("(" + literal + "\n)")
+            if valid:
+                body += f"__accepts__({js(case_id + ' literal')}, function () {{ return (0, eval)({literal_source}); }});\n"
+                body += f"__accepts__({js(case_id + ' RegExp')}, function () {{ return new RegExp({js(pattern)}, {js(flags)}); }});\n"
+            else:
+                body += f"__throws__({js(case_id + ' literal')}, SyntaxError, function () {{ return (0, eval)({literal_source}); }});\n"
+                if regexpp_pattern_level(pattern):
+                    body += f"__throws__({js(case_id + ' RegExp')}, SyntaxError, function () {{ return new RegExp({js(pattern)}, {js(flags)}); }});\n"
+            cases.append(Case(f"{case_id}.js", body))
+    regexpp.conflicts = conflicts
+    return cases
+
+
+# --- acorn: accept or reject each class-features-2022 program.
+
+ACORN_CALL = re.compile(r"^(test|testFail)\(", re.MULTILINE)
+
+
+def js_call_end(source, start):
+    """The index just past the `)` that closes the call opened at start."""
+    depth = 0
+    i = start
+    while i < len(source):
+        char = source[i]
+        if char in "\"'`":
+            i += 1
+            while source[i] != char:
+                i += 2 if source[i] == "\\" else 1
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    raise ValueError("unclosed call")
+
+
+def js_string_end(source, start):
+    quote = source[start]
+    i = start + 1
+    while source[i] != quote:
+        i += 2 if source[i] == "\\" else 1
+    return i + 1
+
+
+def acorn(files):
+    source = files["test/tests-class-features-2022.js"]
+    cases = []
+    conflicts = []
+    for match in ACORN_CALL.finditer(source):
+        kind = match.group(1)
+        line = source.count("\n", 0, match.start()) + 1
+        open_paren = match.end() - 1
+        end = js_call_end(source, open_paren)
+        call = source[open_paren:end]
+        program = source[match.end() : js_string_end(source, match.end())]
+        options = re.search(r"\{([^{}]*)\}\s*\)$", call)
+        options = options.group(1) if options else ""
+        version = re.search(r"ecmaVersion:\s*(\d+)", options)
+        version = int(version.group(1)) if version else None
+        module = 'sourceType: "module"' in options
+        case_id = f"{line:04}"
+        if kind == "testFail" and version is not None and version < 13:
+            # Acorn's edition 12 rejects a class field that edition 13 and
+            # current ECMA-262 accept (jillclimb's conflicts.tsv).
+            conflicts.append(case_id)
+            continue
+        comment = f"// tests-class-features-2022.js:{line}: {kind}, {options.strip() or 'no options'}\n"
+        if module:
+            # The program is the module itself; a rejected one is a parse
+            # negative.
+            negative = None if kind == "test" else {"phase": "parse", "type": "SyntaxError"}
+            text = json.loads(program) if program.startswith('"') else None
+            if text is None:
+                raise ValueError(f"acorn line {line}: unexpected module program")
+            cases.append(Case(f"{case_id}.js", comment + text + "\n", ("module", "raw"), negative))
+            continue
+        if kind == "test":
+            body = f"__accepts__({js(case_id)}, function () {{ (0, eval)({program}); }});\n"
+        else:
+            body = f"__throws__({js(case_id)}, SyntaxError, function () {{ (0, eval)({program}); }});\n"
+        cases.append(Case(f"{case_id}.js", comment + body))
+    acorn.conflicts = conflicts
+    return cases
+
+
 GENERATORS = {
     "ryu": ryu,
     "fast_float": fast_float,
     "go_big": go_big,
     "double_conversion": double_conversion,
+    "regexpp": regexpp,
+    "acorn": acorn,
 }
 
 # Cases a script or output profile adds beside its scripts, from all its files.
