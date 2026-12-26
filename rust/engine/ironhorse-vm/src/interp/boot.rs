@@ -1146,6 +1146,21 @@ impl Interp {
             transfer_to_fixed,
         ));
         for (name, arity, m) in [
+            (
+                "transferToImmutable",
+                0,
+                NativeMethod::ArrayBufferTransferToImmutable,
+            ),
+            (
+                "sliceToImmutable",
+                2,
+                NativeMethod::ArrayBufferSliceToImmutable,
+            ),
+        ] {
+            let mf = self.alloc_named_method(m, name, arity);
+            self.proto_methods.push((self.arraybuffer_proto, name, mf));
+        }
+        for (name, arity, m) in [
             ("resize", 1, NativeMethod::ArrayBufferResize),
             ("concat", 1, NativeMethod::ArrayBufferConcat),
         ] {
@@ -1155,6 +1170,7 @@ impl Interp {
         for (name, method) in [
             ("byteLength", NativeMethod::ArrayBufferByteLengthGetter),
             ("detached", NativeMethod::ArrayBufferDetachedGetter),
+            ("immutable", NativeMethod::ArrayBufferImmutableGetter),
             (
                 "maxByteLength",
                 NativeMethod::ArrayBufferMaxByteLengthGetter,

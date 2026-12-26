@@ -946,7 +946,7 @@ mod tests {
                     "owner has multiple buffer-family brands"
                 }
                 2 => {
-                    buffers[0].3 = 8;
+                    buffers[0].3 = 16;
                     "unknown buffer flags"
                 }
                 3 => {

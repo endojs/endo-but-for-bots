@@ -722,6 +722,7 @@ mod tests {
             "pending_rejections",
             "detached_buffers",
             "shared_buffers",
+            "immutable_buffers",
             "deleted_fn_meta",
             "arguments_objects",
             "side_refs",

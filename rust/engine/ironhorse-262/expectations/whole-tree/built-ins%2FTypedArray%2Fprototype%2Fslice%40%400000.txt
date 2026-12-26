@@ -61,8 +61,8 @@ built-ins/TypedArray/prototype/slice/return-abrupt-from-this-out-of-bounds.js sl
 built-ins/TypedArray/prototype/slice/return-abrupt-from-this-out-of-bounds.js strict pass
 built-ins/TypedArray/prototype/slice/set-values-from-different-ctor-type.js sloppy pass
 built-ins/TypedArray/prototype/slice/set-values-from-different-ctor-type.js strict pass
-built-ins/TypedArray/prototype/slice/speciesctor-destination-backed-by-immutable-buffer.js sloppy skip:shared-positive-test-failure
-built-ins/TypedArray/prototype/slice/speciesctor-destination-backed-by-immutable-buffer.js strict skip:shared-positive-test-failure
+built-ins/TypedArray/prototype/slice/speciesctor-destination-backed-by-immutable-buffer.js sloppy pass
+built-ins/TypedArray/prototype/slice/speciesctor-destination-backed-by-immutable-buffer.js strict pass
 built-ins/TypedArray/prototype/slice/speciesctor-destination-resizable.js sloppy pass
 built-ins/TypedArray/prototype/slice/speciesctor-destination-resizable.js strict pass
 built-ins/TypedArray/prototype/slice/speciesctor-get-ctor-abrupt.js sloppy pass

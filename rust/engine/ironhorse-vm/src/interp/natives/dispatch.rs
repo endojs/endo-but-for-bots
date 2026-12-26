@@ -2304,6 +2304,9 @@ impl Interp {
             | NativeMethod::ArrayBufferSlice
             | NativeMethod::ArrayBufferTransfer
             | NativeMethod::ArrayBufferTransferToFixedLength
+            | NativeMethod::ArrayBufferTransferToImmutable
+            | NativeMethod::ArrayBufferSliceToImmutable
+            | NativeMethod::ArrayBufferImmutableGetter
             | NativeMethod::ArrayBufferByteLengthGetter
             | NativeMethod::ArrayBufferDetachedGetter
             | NativeMethod::ArrayBufferMaxByteLengthGetter
@@ -4000,8 +4003,15 @@ impl Interp {
                     m == NativeMethod::ArrayBufferTransfer,
                 )?
             }
+            NativeMethod::ArrayBufferTransferToImmutable => {
+                self.array_buffer_transfer_to_immutable(code, this, arg0)?
+            }
+            NativeMethod::ArrayBufferSliceToImmutable => {
+                self.array_buffer_slice_to_immutable(code, this, base, argc)?
+            }
             NativeMethod::ArrayBufferByteLengthGetter
             | NativeMethod::ArrayBufferDetachedGetter
+            | NativeMethod::ArrayBufferImmutableGetter
             | NativeMethod::ArrayBufferMaxByteLengthGetter
             | NativeMethod::ArrayBufferResizableGetter => {
                 let buffer = self.array_buffer_ref(this).ok_or_else(|| {
@@ -4016,6 +4026,9 @@ impl Interp {
                 let detached = self.detached_buffers.contains(&buffer);
                 match m {
                     NativeMethod::ArrayBufferDetachedGetter => Slot::boolean(detached),
+                    NativeMethod::ArrayBufferImmutableGetter => {
+                        Slot::boolean(self.immutable_buffers.contains(&buffer))
+                    }
                     // A detached buffer's lengths read 0; the maximum of a
                     // fixed-length buffer is its length.
                     NativeMethod::ArrayBufferByteLengthGetter => {
@@ -4150,6 +4163,11 @@ impl Interp {
                     }
                 };
                 let dv = self.data_views[&inst];
+                // `SetViewValue` refuses an immutable buffer before it reads
+                // either argument.
+                if self.immutable_buffers.contains(&dv.buffer) {
+                    return Err(self.catchable_type_error_msg("immutable buffer".into()));
+                }
                 let delta = TYPED_ARRAY_TYPES[kind as usize].size as u32;
                 let offset = self.to_index_arg(code, arg0)?;
                 let value = self
@@ -7463,6 +7481,10 @@ impl Interp {
                         )
                     }
                 };
+                // `DetachArrayBuffer` refuses an immutable buffer.
+                if self.immutable_buffers.contains(&buffer) {
+                    return Err(self.catchable_type_error_msg("immutable buffer".into()));
+                }
                 self.detach_array_buffer(buffer);
                 Slot::undefined()
             }

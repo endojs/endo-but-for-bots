@@ -33,8 +33,8 @@ built-ins/TypedArray/prototype/fill/fill-values.js sloppy pass
 built-ins/TypedArray/prototype/fill/fill-values.js strict pass
 built-ins/TypedArray/prototype/fill/get-length-ignores-length-prop.js sloppy pass
 built-ins/TypedArray/prototype/fill/get-length-ignores-length-prop.js strict pass
-built-ins/TypedArray/prototype/fill/immutable-buffer.js sloppy skip:shared-test262-failure
-built-ins/TypedArray/prototype/fill/immutable-buffer.js strict skip:shared-test262-failure
+built-ins/TypedArray/prototype/fill/immutable-buffer.js sloppy pass
+built-ins/TypedArray/prototype/fill/immutable-buffer.js strict pass
 built-ins/TypedArray/prototype/fill/invoked-as-func.js sloppy pass
 built-ins/TypedArray/prototype/fill/invoked-as-func.js strict pass
 built-ins/TypedArray/prototype/fill/invoked-as-method.js sloppy pass

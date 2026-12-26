@@ -135,7 +135,6 @@
     "rust/engine/ironhorse-vm/src/symbols.rs": "7d476353da487bc47b3fb6da792e7b498b59da20",
     "rust/engine/rust-toolchain.toml": "46f8923c8ce8cfb18cab5f564e5a4ac0b56ab8d6",
     "rust/engine/xs-oracle/Cargo.toml": "9144fb6bfb35dfdde666897a4c935dd78e1fd6be",
-    "rust/engine/xs-oracle/build.rs": "3cd74514f1e55849218bb1739099589a472bc353",
     "rust/engine/xs-oracle/csrc/xsoracle-platform.h": "b00d2e6f59c7e2e42cd8a5d2bc05027f7e7e2ebc"
   },
   "owned_paths": {
@@ -811,6 +810,13 @@
         "IH-U8H-WORK-1",
         "IH-NATIVE-OUTPUT-1",
         "IH-NATIVE-CHECKPOINT-1"
+      ]
+    },
+    "rust/engine/xs-oracle/build.rs": {
+      "baseline_blob": "3cd74514f1e55849218bb1739099589a472bc353",
+      "owner": "xs-oracle",
+      "requirements": [
+        "IH-U8H-WORK-1"
       ]
     },
     "rust/engine/xs-oracle/csrc/xs_shim.c": {

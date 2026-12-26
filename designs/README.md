@@ -6,6 +6,11 @@ below; record each grooming pass by appending its note to `ARCHIVE.md` — do no
 layer new groom notes at the top of this file.*
 
 *Recently added or revised:
+[ironhorse-immutable-arraybuffer-cost](ironhorse-immutable-arraybuffer-cost.md)
+(added 2026-12-26; release measurements on a 3 MiB immutable ArrayBuffer and
+view — all IronHorse cells are below 1 ms, while pinned XS takes median 59,
+49, and 37 ms for the view's harden, freeze, and frozen check because it
+enumerates 3,145,728 indexed keys),
 [ironhorse-guest-compartment](ironhorse-guest-compartment.md) (added
 2026-09-18; the implementation specification for a guest-callable
 `Compartment` in `ironhorse-vm` — the remainder
@@ -485,6 +490,7 @@ LLM-agent stack).*
 | [ironhorse-daemon-acceptance-sequencing](ironhorse-daemon-acceptance-sequencing.md) | 2026-09-14 | 2026-09-24 | Proposed |
 | [ironhorse-ses-compartment-equivalence](ironhorse-ses-compartment-equivalence.md) | 2026-09-15 | 2026-09-18 | Superseded by [ironhorse-native-lockdown](ironhorse-native-lockdown.md) and [ironhorse-guest-compartment](ironhorse-guest-compartment.md) |
 | [ironhorse-native-lockdown](ironhorse-native-lockdown.md) | 2026-09-16 | 2026-09-18 | **Complete** |
+| [ironhorse-immutable-arraybuffer-cost](ironhorse-immutable-arraybuffer-cost.md) | 2026-12-26 | — | Reference |
 | [ironhorse-guest-compartment](ironhorse-guest-compartment.md) | 2026-09-18 | 2026-09-19 | In Progress |
 | [ironhorse-intrinsic-fault-in](ironhorse-intrinsic-fault-in.md) | 2026-10-16 | 2026-10-16 | Proposed |
 | [ironhorse-quiescent-gc](ironhorse-quiescent-gc.md) | 2026-09-10 | 2026-09-10 | **Complete** |

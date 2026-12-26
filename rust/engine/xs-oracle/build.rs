@@ -22,6 +22,7 @@ use std::path::PathBuf;
 // regression reads this constant to probe the actual generated source path.
 const LEXICAL_OVERLAY_PATH: &str = "c/moddable/xs/sources/xsLexical.c";
 const JSON_OVERLAY_PATH: &str = "c/moddable/xs/sources/xsJSON.c";
+const SNAPSHOT_OVERLAY_PATH: &str = "c/moddable/xs/sources/xsSnapshot.c";
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -124,6 +125,7 @@ fn main() {
         .define("mxModuleStuff", Some("1"))
         .define("mxCanonicalNaN", Some("1"))
         .define("mxCESU8", Some("1"))
+        .define("mxImmutableArrayBuffers", Some("1"))
         .define("mxStringInfoCacheLength", Some("4"))
         .flag("-fno-common")
         // XS reads Number storage through integer pointers (for example,
@@ -192,18 +194,37 @@ fn main() {
     std::fs::write(&json_overlay, json.replacen(old, new, 1))
         .expect("write checked xsJSON.c overlay");
 
+    // The pin's immutable-buffer callback table misspells the slice callback,
+    // which xst.h enables but this snapshot-enabled oracle is the first build
+    // here to compile. Correct the checked copy and fail closed on a pin bump.
+    let snapshot_path = xs_sources.join("xsSnapshot.c");
+    let snapshot = std::fs::read_to_string(&snapshot_path).expect("read pinned xsSnapshot.c");
+    let old = "fx_ArrayBuffer_prototype_sliceToImmutabls,";
+    let new = "fx_ArrayBuffer_prototype_sliceToImmutable,";
+    assert_eq!(
+        snapshot.matches(old).count(),
+        1,
+        "pinned XS immutable callback typo changed; review the snapshot overlay"
+    );
+    let snapshot_overlay =
+        PathBuf::from(env::var_os("OUT_DIR").expect("Cargo OUT_DIR")).join(SNAPSHOT_OVERLAY_PATH);
+    std::fs::create_dir_all(snapshot_overlay.parent().expect("snapshot overlay parent"))
+        .expect("create checked upstream overlay directory");
+    std::fs::write(&snapshot_overlay, snapshot.replacen(old, new, 1))
+        .expect("write checked xsSnapshot.c overlay");
+
     // These sources include only headers resolved through xs_sources above.
     for source in &sources {
-        if *source == "xsLexical.c" {
-            build.file(&lexical_overlay);
-        } else if *source == "xsJSON.c" {
-            build.file(&json_overlay);
-        } else {
-            build.file(xs_sources.join(source));
-        }
+        match *source {
+            "xsLexical.c" => build.file(&lexical_overlay),
+            "xsJSON.c" => build.file(&json_overlay),
+            "xsSnapshot.c" => build.file(&snapshot_overlay),
+            _ => build.file(xs_sources.join(source)),
+        };
     }
     println!("cargo:rerun-if-changed={}", lexical_path.display());
     println!("cargo:rerun-if-changed={}", json_path.display());
+    println!("cargo:rerun-if-changed={}", snapshot_path.display());
     build.file(&platform_source);
     build.file(manifest_dir.join("csrc/xs_shim.c"));
     build.compile("xsoracle");

@@ -155,6 +155,7 @@ const FRESH_ORDER: &[&str] = &[
     "array_buffers",
     "detached_buffers",
     "shared_buffers",
+    "immutable_buffers",
     "arraybuffer_proto",
     "byte_length_id",
     "typed_arrays",
