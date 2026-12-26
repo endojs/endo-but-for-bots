@@ -7,8 +7,8 @@ built-ins/Atomics/and/expected-return-value.js sloppy pass
 built-ins/Atomics/and/expected-return-value.js strict pass
 built-ins/Atomics/and/good-views.js sloppy pass
 built-ins/Atomics/and/good-views.js strict pass
-built-ins/Atomics/and/immutable-buffer.js sloppy skip:shared-test262-failure
-built-ins/Atomics/and/immutable-buffer.js strict skip:shared-test262-failure
+built-ins/Atomics/and/immutable-buffer.js sloppy pass
+built-ins/Atomics/and/immutable-buffer.js strict pass
 built-ins/Atomics/and/length.js sloppy pass
 built-ins/Atomics/and/length.js strict pass
 built-ins/Atomics/and/name.js sloppy pass

@@ -33,8 +33,8 @@ built-ins/ArrayBuffer/prototype/resize/resize-shrink.js sloppy pass
 built-ins/ArrayBuffer/prototype/resize/resize-shrink.js strict pass
 built-ins/ArrayBuffer/prototype/resize/this-is-detached.js sloppy pass
 built-ins/ArrayBuffer/prototype/resize/this-is-detached.js strict pass
-built-ins/ArrayBuffer/prototype/resize/this-is-immutable-arraybuffer-object.js sloppy skip:shared-positive-test-failure
-built-ins/ArrayBuffer/prototype/resize/this-is-immutable-arraybuffer-object.js strict skip:shared-positive-test-failure
+built-ins/ArrayBuffer/prototype/resize/this-is-immutable-arraybuffer-object.js sloppy pass
+built-ins/ArrayBuffer/prototype/resize/this-is-immutable-arraybuffer-object.js strict pass
 built-ins/ArrayBuffer/prototype/resize/this-is-not-arraybuffer-object.js sloppy pass
 built-ins/ArrayBuffer/prototype/resize/this-is-not-arraybuffer-object.js strict pass
 built-ins/ArrayBuffer/prototype/resize/this-is-not-object.js sloppy pass

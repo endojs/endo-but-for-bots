@@ -39,8 +39,8 @@ built-ins/ArrayBuffer/prototype/transferToFixedLength/nonconstructor.js sloppy p
 built-ins/ArrayBuffer/prototype/transferToFixedLength/nonconstructor.js strict pass
 built-ins/ArrayBuffer/prototype/transferToFixedLength/this-is-detached.js sloppy pass
 built-ins/ArrayBuffer/prototype/transferToFixedLength/this-is-detached.js strict pass
-built-ins/ArrayBuffer/prototype/transferToFixedLength/this-is-immutable-arraybuffer.js sloppy skip:shared-positive-test-failure
-built-ins/ArrayBuffer/prototype/transferToFixedLength/this-is-immutable-arraybuffer.js strict skip:shared-positive-test-failure
+built-ins/ArrayBuffer/prototype/transferToFixedLength/this-is-immutable-arraybuffer.js sloppy pass
+built-ins/ArrayBuffer/prototype/transferToFixedLength/this-is-immutable-arraybuffer.js strict pass
 built-ins/ArrayBuffer/prototype/transferToFixedLength/this-is-not-arraybuffer-object.js sloppy pass
 built-ins/ArrayBuffer/prototype/transferToFixedLength/this-is-not-arraybuffer-object.js strict pass
 built-ins/ArrayBuffer/prototype/transferToFixedLength/this-is-not-object.js sloppy pass

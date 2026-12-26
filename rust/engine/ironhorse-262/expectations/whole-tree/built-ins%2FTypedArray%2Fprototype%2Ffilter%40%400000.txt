@@ -55,8 +55,8 @@ built-ins/TypedArray/prototype/filter/result-full-callbackfn-returns-true.js slo
 built-ins/TypedArray/prototype/filter/result-full-callbackfn-returns-true.js strict pass
 built-ins/TypedArray/prototype/filter/return-abrupt-from-this-out-of-bounds.js sloppy pass
 built-ins/TypedArray/prototype/filter/return-abrupt-from-this-out-of-bounds.js strict pass
-built-ins/TypedArray/prototype/filter/speciesctor-destination-backed-by-immutable-buffer.js sloppy skip:shared-positive-test-failure
-built-ins/TypedArray/prototype/filter/speciesctor-destination-backed-by-immutable-buffer.js strict skip:shared-positive-test-failure
+built-ins/TypedArray/prototype/filter/speciesctor-destination-backed-by-immutable-buffer.js sloppy pass
+built-ins/TypedArray/prototype/filter/speciesctor-destination-backed-by-immutable-buffer.js strict pass
 built-ins/TypedArray/prototype/filter/speciesctor-destination-resizable.js sloppy pass
 built-ins/TypedArray/prototype/filter/speciesctor-destination-resizable.js strict pass
 built-ins/TypedArray/prototype/filter/speciesctor-get-ctor-abrupt.js sloppy pass
