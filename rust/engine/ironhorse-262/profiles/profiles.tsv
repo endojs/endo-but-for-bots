@@ -1,0 +1,21 @@
+# name	tier	adapter	title	cases (regular expression over pinned paths)	helpers (comma-separated pinned paths, prepended in order)
+# adapter "script": one raw case per matching script, run on Iron Horse alone.
+# adapter "output": a script whose printed output is compared with its suite's
+# baseline (chakra), expected blocks (duktape) or FileCheck lines (hermes).
+# adapter "pending": pinned and fetched, but no adapter yet (profiles/README.md).
+jerry	1-engine	script	JerryScript	^tests/jerry/regexp-.*\.js$	-
+mjsunit	1-engine	script	V8 mjsunit	^test/mjsunit/es6/.*\.js$	test/mjsunit/mjsunit.js
+non262	1-engine	script	SpiderMonkey non262	^js/src/tests/non262/.*\.js$	js/src/tests/shell.js
+jsc	1-engine	script	JavaScriptCore stress	^JSTests/stress/.*\.js$	-
+libjs	1-engine	script	LibJS	^Tests/LibJS/Runtime/.*\.js$	Tests/LibJS/Runtime/test-common.js
+quickjs_ng	1-engine	script	QuickJS-NG	^tests/test_(closure|loop)\.js$	-
+chakra	1-engine	output	ChakraCore Array	^test/Array/.*\.js$	-
+duktape	1-engine	output	Duktape bi-json	^tests/ecmascript/.*\.js$	-
+hermes	1-engine	output	Hermes	^test/hermes/.*\.js$	-
+boa	1-engine	pending	Boa	^core/engine/src/builtins/.*/tests\.rs$	-
+acorn	1-parser	pending	Acorn	^test/tests-.*\.js$	-
+regexpp	1-parser	pending	regexpp	^test/fixtures/parser/literal/.*\.json$	-
+ryu	1-number	pending	Ryū d2s	^ryu/tests/d2s_test\.cc$	-
+fast_float	1-number	pending	fast_float	^tests/javascript_fmt\.cpp$	-
+go_big	1-number	pending	Go math/big	^src/math/big/int_test\.go$	-
+double_conversion	1-number	pending	double-conversion	^test/cctest/gay-.*\.cc$	-
