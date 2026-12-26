@@ -1370,7 +1370,7 @@ impl Parser<'_> {
                 };
                 let value = std::mem::replace(&mut node.children[1], Item::Null);
                 node.token = Token::Binding;
-                node.children = vec![binding, value];
+                node.children = vec![binding, value].into();
                 Ok(Some(Item::Node(node)))
             }
             Token::Array => self.array_binding_from_expression_node(item, token),
