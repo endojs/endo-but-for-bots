@@ -24,8 +24,12 @@ runs them. Parity with XS stays the bar.
 - `<profile>/shim.js`: the few host functions the suite's own shell
   provided (`print`, JerryScript's one-argument `assert`, jsc's
   `testLoopCount`), and `<profile>/epilogue.js` where the suite's runner
-  reads a result after the script (LibJS's `__TestResults__`, SpiderMonkey's
-  printed `FAILED!`).
+  reads a result after the script (SpiderMonkey's printed `FAILED!`).
+- `libjs/callback-prelude.js` and `callback-epilogue.js`: LibJS is graded
+  per `test()` callback, as its runner reports. Each callback is a case:
+  the whole script runs, every callback with it, and the case reads the
+  outcome of its own callback alone, failing when that callback threw or
+  never ran.
 - `output-epilogue.js`: the check for the `output` adapter, which compares
   what the script printed with a ChakraCore baseline, Duktape's
   `/*=== ... ===*/` blocks, or Hermes' FileCheck `CHECK`, `CHECK-NEXT` and
@@ -155,7 +159,7 @@ sequences, LibJS callbacks, one-line checks), so the two columns differ.
 | `mjsunit` (V8 ES6 iteration) | script | 22 | 14 | 8 | 22 |
 | `non262` (SpiderMonkey RegExp) | script | 4 | 4 | 0 | 4 |
 | `jsc` (JavaScriptCore stress) | script | 54 | 43 | 11 | 53 |
-| `libjs` (LibJS Iterator, Proxy) | script | 49 | 10 | 39 | 362 |
+| `libjs` (LibJS Iterator, Proxy) | script, per callback | 362 | 206 | 156 | 362 |
 | `quickjs_ng` (QuickJS-NG) | script | 3 | 2 | 1 | 4 |
 | `chakra` (ChakraCore Array) | output | 46 | 31 | 15 | 48 |
 | `duktape` (Duktape JSON) | output | 46 | 36 | 10 | 42 |
@@ -178,10 +182,12 @@ coarser than jillclimb's, and what is left:
 - **Engine-specific error text is graded.** jillclimb sets aside cases
   whose assertions need another engine's error messages
   (`implementation_details`); here they fail and sit in the known-failures
-  list. Most of `libjs`'s 39 are `toThrowWithMessage` checks of LibJS's
-  wording inside otherwise passing files, which callback-level rows would
-  separate.
-- **Not yet adapted.** `quickjs_ng`'s `test_string_exports.js`, which needs module
-  linking (§ Generated profiles), and LibJS at callback level.
+  list. 91 of `libjs`'s 156 are `toThrowWithMessage` checks of LibJS's
+  wording; a callback-level row keeps them from hiding the callbacks that
+  pass in the same file. 14 more are every callback of a file that
+  exhausts Iron Horse's heap, and 8 need LibJS's host (`InternalError`,
+  `runQueuedPromiseJobs`).
+- **Not yet adapted.** `quickjs_ng`'s `test_string_exports.js`, which
+  needs module linking (§ Generated profiles).
 - **ChakraCore's catalog.** Every script with a baseline runs, without
   reading `rlexe.xml`'s per-test flags.

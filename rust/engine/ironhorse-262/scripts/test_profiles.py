@@ -136,6 +136,10 @@ class Extractors(unittest.TestCase):
         self.assertFalse(profiles.hermes_expected(None, "t.js", partial, {})["fullLines"])
         self.assertIsNone(profiles.hermes_expected(None, "t.js", "print(1)", {}))
 
+    def test_libjs_callbacks(self):
+        text = 'describe("d", () => {\n    test("a \\"b\\"", () => {});\n});\ntest("c", () => { test("x") });\n'
+        self.assertEqual(profiles.libjs_callbacks(text), ['a "b"', "c"])
+
     def test_chakra_baseline(self):
         with tempfile.TemporaryDirectory() as cache:
             Path(cache, "a.baseline").write_text("x\r\ny\r\n")

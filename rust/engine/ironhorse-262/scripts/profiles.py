@@ -213,6 +213,20 @@ EXPECTED = {
     "hermes": hermes_expected,
 }
 
+LIBJS_TEST = re.compile(r"""^\s*test\(\s*"((?:[^"\\]|\\.)*)"\s*,""", re.MULTILINE)
+
+
+def libjs_callbacks(text):
+    """LibJS: the message of each test() call, in source order, which is the
+    order the script calls them in."""
+    return [json.loads(f'"{message}"') for message in LIBJS_TEST.findall(text)]
+
+
+# Script profiles graded per callback rather than per script.
+CALLBACKS = {
+    "libjs": libjs_callbacks,
+}
+
 
 def write_generated(name, profile, pins, cache, root, extra=False):
     """Write the cases a generator in generated.py makes from the profile's
@@ -300,15 +314,39 @@ def build(args):
                 if expectation is None:
                     continue
                 expected = f"var __profileExpected__ = {json.dumps(expectation)};\n"
-            case = root / "test" / name / path
-            case.parent.mkdir(parents=True, exist_ok=True)
-            case.write_text(
+            prologue = (
                 FRONTMATTER.format(profile=name, **pin)
                 + ('"use strict";\n' if STRICT.match(text) else "")
                 + shim
                 + "\n;\n"
                 + expected
                 + helpers
+            )
+            if name in CALLBACKS:
+                # One case per callback: the whole script, then a check of
+                # that callback's outcome alone.
+                prelude = (PROFILES / name / "callback-prelude.js").read_text()
+                check = (PROFILES / name / "callback-epilogue.js").read_text()
+                for index, message in enumerate(CALLBACKS[name](text)):
+                    slug = re.sub(r"[^a-z0-9]+", "-", message.lower()).strip("-")[:48]
+                    case = root / "test" / name / path[: -len(".js")] / f"{index + 1:03}-{slug}.js"
+                    case.parent.mkdir(parents=True, exist_ok=True)
+                    case.write_text(
+                        prologue
+                        + f"// --- callback {index}: {json.dumps(message)}\n"
+                        + f"var __callbackTarget__ = {index};\n"
+                        + prelude
+                        + f"\n;\n// --- {path}\n"
+                        + text
+                        + "\n;\n// --- epilogue\n"
+                        + check
+                    )
+                    cases += 1
+                continue
+            case = root / "test" / name / path
+            case.parent.mkdir(parents=True, exist_ok=True)
+            case.write_text(
+                prologue
                 + f"// --- {path}\n"
                 + text
                 + ("\n;\n// --- epilogue\n" + epilogue if epilogue else "")
