@@ -1028,3 +1028,32 @@ fn cover_initialized_name_as_destructuring_target_is_ok() {
     assert!(crate::coder::compile("({ a = 1 } = {});").is_ok());
     assert!(crate::coder::compile("var { a = 1 } = {};").is_ok());
 }
+
+#[test]
+fn object_rest_followed_by_a_comma_is_no_pattern() {
+    // `{...rest,}` is a valid object literal, but ObjectAssignmentPattern
+    // admits no comma after its AssignmentRestProperty: as an assignment or
+    // for-in/of target it is an early SyntaxError.
+    for invalid in [
+        "0, {...rest,} = {}",
+        "for ({...rest,} in {}) ;",
+        "for ({...rest,} of []) ;",
+        "({a, ...rest,} = {})",
+    ] {
+        let mut parser = Parser::new(invalid, false, false).expect("lexes");
+        let error = parser
+            .parse_program(false)
+            .expect_err("a comma after an object rest target must be rejected");
+        assert_eq!(error.kind, ParseErrorKind::Syntax, "{invalid}: {error}");
+    }
+    for valid in [
+        "({...rest} = {})",
+        "({a, ...rest} = {})",
+        "x = {...rest,}",
+        "for ({...rest} of []) ;",
+        "({a,} = {})",
+    ] {
+        let mut parser = Parser::new(valid, false, false).expect("lexes");
+        parser.parse_program(false).expect(valid);
+    }
+}
