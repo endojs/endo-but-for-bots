@@ -904,6 +904,10 @@ pub enum NativeMethod {
     DataViewSet(u8),
     /// Reflective DataView prototype accessors: buffer, byteLength, byteOffset.
     DataViewAccessor(u8),
+    /// The `%RegExp.prototype%` accessor getters (`fx_RegExp_prototype_get_*`):
+    /// `source`, `flags` and the per-flag booleans, indexed by the payload into
+    /// `REGEXP_ACCESSOR_NAMES`.
+    RegExpAccessor(u8),
     /// `Promise.prototype.then(onFulfilled, onRejected)`
     /// (`fx_Promise_prototype_then`): register the reaction pair on the
     /// receiver promise and return a fresh derived promise the reaction's

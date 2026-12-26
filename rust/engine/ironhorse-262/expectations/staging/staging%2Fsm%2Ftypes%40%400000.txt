@@ -1,0 +1,2 @@
+# engine=ironhorse features=default corpus=staging/sm/types tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/types/8.12.5-01.js sloppy pass

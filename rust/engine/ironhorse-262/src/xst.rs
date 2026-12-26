@@ -316,6 +316,14 @@ pub struct CaseResult {
     /// file-level verdict. Empty for legacy/single-mode callers, for which the
     /// report keeps its historical inference.
     pub mode_outcomes: Vec<(Mode, Outcome)>,
+    /// The modes in which ironhorse, judged alone against the test's own
+    /// assertions, passed: a positive case whose run returned normally (and,
+    /// for an async case, signaled `$DONE` success with no unhandled
+    /// rejection). The oracle has no vote here. This is the spec grade's
+    /// observation; [`Self::mode_outcomes`] stays the oracle-relative record
+    /// the observation lists keep. Empty where a path makes no such claim,
+    /// which credits nothing beyond a covered pass.
+    pub spec_pass_modes: Vec<Mode>,
 }
 
 fn expectation_outcome(verdict: &Verdict) -> Outcome {
@@ -332,6 +340,7 @@ fn preskip(reason: &str) -> CaseResult {
         strict_skipped: false,
         computron_gap: false,
         mode_outcomes: Vec::new(),
+        spec_pass_modes: Vec::new(),
     }
 }
 
@@ -581,6 +590,45 @@ fn setup_failure(runs: &[AsyncDualRun]) -> Option<Verdict> {
 struct Eval {
     outcome: Verdict,
     computron_gap: bool,
+    /// Ironhorse alone met the test's own expectation ([`ironhorse_alone_passes`]).
+    spec_pass: bool,
+}
+
+/// The spec grade's verdict on one run, judged on ironhorse alone (see
+/// `expectations/README.md`, "The spec grade"):
+/// a covered pass, or what the runner would call covered with the oracle's
+/// vote removed. A positive case passes when ironhorse ran it to a normal
+/// return; an async case must also have called `$DONE` without error and left
+/// no rejection unobserved. A parse- or resolution-phase negative passes when
+/// ironhorse's own front end rejected the source, and a runtime negative when
+/// ironhorse threw the expected type ([`ironhorse_negative_ok`]). A
+/// nondeterministic run never passes.
+fn ironhorse_alone_passes(
+    outcome: &Verdict,
+    run: &DualRun,
+    fm: &Frontmatter,
+    async_run: Option<&AsyncDualRun>,
+) -> bool {
+    if let Some(async_run) = async_run {
+        if async_run.ironhorse_unhandled_rejection
+            || async_run.ironhorse_signal.as_deref() != Some("Test262:AsyncTestComplete")
+        {
+            return false;
+        }
+    }
+    if matches!(outcome, Verdict::Covered) {
+        return true;
+    }
+    if matches!(outcome, Verdict::Fail(reason) if reason.starts_with("nondeterministic")) {
+        return false;
+    }
+    match &fm.negative {
+        None => matches!(run.ironhorse_halt, Halt::Return),
+        Some(neg) if neg.phase == "parse" || neg.phase == "resolution" => {
+            matches!(run.ironhorse_compile, IronhorseCompile::Rejected(_))
+        }
+        Some(neg) => !ironhorse_completed(run.agreement) && ironhorse_negative_ok(&neg.ty, run),
+    }
 }
 
 /// Compute one case's verdict from a dual-run record already in hand and its
@@ -651,12 +699,14 @@ fn evaluate(cfg: &Config, assembly: &Assembly, fm: &Frontmatter, meter_exact_gat
         return Eval {
             outcome: Verdict::RunSkip("oracle-machine-error".into()),
             computron_gap: false,
+            spec_pass: false,
         };
     };
     if let Some(outcome) = setup_failure(&runs) {
         return Eval {
             outcome,
             computron_gap: false,
+            spec_pass: false,
         };
     }
     let run = &runs.last().unwrap().run;
@@ -669,9 +719,11 @@ fn evaluate(cfg: &Config, assembly: &Assembly, fm: &Frontmatter, meter_exact_gat
     };
     let computron_gap =
         matches!(outcome, Verdict::Covered) && run.oracle_computrons != run.ironhorse_computrons;
+    let spec_pass = ironhorse_alone_passes(&outcome, run, fm, None);
     Eval {
         outcome,
         computron_gap,
+        spec_pass,
     }
 }
 
@@ -1648,6 +1700,7 @@ pub fn run_case(cfg: &Config, harness_dir: &Path, src: &str) -> CaseResult {
             strict_skipped: run_strict,
             computron_gap: false,
             mode_outcomes: Vec::new(),
+            spec_pass_modes: Vec::new(),
         };
     }
 
@@ -1687,11 +1740,18 @@ pub fn run_case(cfg: &Config, harness_dir: &Path, src: &str) -> CaseResult {
     };
 
     let mut mode_outcomes = Vec::new();
+    let mut spec_pass_modes = Vec::new();
     if let Some(eval) = &sloppy {
         mode_outcomes.push((Mode::Sloppy, expectation_outcome(&eval.outcome)));
+        if eval.spec_pass {
+            spec_pass_modes.push(Mode::Sloppy);
+        }
     }
     if let Some(eval) = &strict {
         mode_outcomes.push((Mode::Strict, expectation_outcome(&eval.outcome)));
+        if eval.spec_pass {
+            spec_pass_modes.push(Mode::Strict);
+        }
     }
 
     let (verdict, computron_gap) = match (sloppy, strict) {
@@ -1719,6 +1779,7 @@ pub fn run_case(cfg: &Config, harness_dir: &Path, src: &str) -> CaseResult {
         strict_skipped,
         computron_gap,
         mode_outcomes,
+        spec_pass_modes,
     }
 }
 
@@ -1743,6 +1804,7 @@ fn run_module_case(cfg: &Config, harness_dir: &Path, src: &str, fm: &Frontmatter
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             };
         }
     };
@@ -1763,6 +1825,7 @@ fn evaluate_module_compile(
             strict_skipped: false,
             computron_gap: false,
             mode_outcomes: Vec::new(),
+            spec_pass_modes: Vec::new(),
         };
     }
 
@@ -1784,6 +1847,7 @@ fn evaluate_module_compile(
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             };
         }
     }
@@ -1827,6 +1891,7 @@ fn evaluate_module_compile(
                         strict_skipped: false,
                         computron_gap: false,
                         mode_outcomes: Vec::new(),
+                        spec_pass_modes: Vec::new(),
                     };
                 }
             }
@@ -1841,6 +1906,7 @@ fn evaluate_module_compile(
                             strict_skipped: false,
                             computron_gap: false,
                             mode_outcomes: Vec::new(),
+                            spec_pass_modes: Vec::new(),
                         };
                     }
                     true
@@ -1851,6 +1917,7 @@ fn evaluate_module_compile(
                         strict_skipped: false,
                         computron_gap: false,
                         mode_outcomes: Vec::new(),
+                        spec_pass_modes: Vec::new(),
                     };
                 }
                 Ok(Ok(_)) => false,
@@ -1872,6 +1939,7 @@ fn evaluate_module_compile(
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             };
         }
 
@@ -1881,6 +1949,7 @@ fn evaluate_module_compile(
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             };
         }
     }
@@ -1923,6 +1992,7 @@ fn evaluate_module_compile(
         strict_skipped: false,
         computron_gap: false,
         mode_outcomes: Vec::new(),
+        spec_pass_modes: Vec::new(),
     }
 }
 
@@ -2202,6 +2272,7 @@ fn run_async_case(
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             }
         }
     };
@@ -2215,6 +2286,7 @@ fn run_async_case(
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             }
         }
     };
@@ -2225,6 +2297,7 @@ fn run_async_case(
             strict_skipped: false,
             computron_gap: false,
             mode_outcomes: Vec::new(),
+            spec_pass_modes: Vec::new(),
         };
     }
     let async_run = runs.last().unwrap();
@@ -2248,12 +2321,23 @@ fn run_async_case(
     } else {
         outcome
     };
+    let mode = if strict_mode {
+        Mode::Strict
+    } else {
+        Mode::Sloppy
+    };
+    let spec_pass_modes = if ironhorse_alone_passes(&verdict, &async_run.run, fm, Some(async_run)) {
+        vec![mode]
+    } else {
+        Vec::new()
+    };
 
     CaseResult {
         verdict,
         strict_skipped: false,
         computron_gap,
         mode_outcomes: Vec::new(),
+        spec_pass_modes,
     }
 }
 
@@ -2263,11 +2347,14 @@ fn run_async_case(
 /// mode instead of silently treating the sloppy pass as file coverage.
 fn combine_mode_results(sloppy: Option<CaseResult>, strict: Option<CaseResult>) -> CaseResult {
     let mut mode_outcomes = Vec::new();
+    let mut spec_pass_modes = Vec::new();
     if let Some(result) = &sloppy {
         mode_outcomes.push((Mode::Sloppy, expectation_outcome(&result.verdict)));
+        spec_pass_modes.extend(result.spec_pass_modes.iter().copied());
     }
     if let Some(result) = &strict {
         mode_outcomes.push((Mode::Strict, expectation_outcome(&result.verdict)));
+        spec_pass_modes.extend(result.spec_pass_modes.iter().copied());
     }
     match (sloppy, strict) {
         (Some(sloppy), Some(strict)) => {
@@ -2288,10 +2375,12 @@ fn combine_mode_results(sloppy: Option<CaseResult>, strict: Option<CaseResult>) 
                 strict_skipped: false,
                 computron_gap: sloppy.computron_gap || strict.computron_gap,
                 mode_outcomes,
+                spec_pass_modes,
             }
         }
         (Some(mut result), None) | (None, Some(mut result)) => {
             result.mode_outcomes = mode_outcomes;
+            result.spec_pass_modes = spec_pass_modes;
             result
         }
         (None, None) => unreachable!("strict_mode_status always selects a mode"),
@@ -2368,6 +2457,11 @@ pub struct XstReport {
     /// compared against a committed one (`--expectations`); the aggregate
     /// `met_bar()` path is unchanged when neither flag is set.
     pub observed: BTreeMap<(String, crate::expectations::Mode), crate::expectations::Outcome>,
+    /// The spec grade's observation: [`Self::observed`], except that a mode in
+    /// which ironhorse passed alone ([`CaseResult::spec_pass_modes`]) is a
+    /// `pass` whatever the oracle could certify. The grade reads this, never
+    /// the observation lists, which keep the oracle-relative outcome.
+    pub spec_observed: BTreeMap<(String, crate::expectations::Mode), crate::expectations::Outcome>,
 }
 
 impl XstReport {
@@ -2463,6 +2557,17 @@ impl XstReport {
                     );
                 }
             }
+        }
+        for ((case, mode), outcome) in self
+            .observed
+            .range((path.to_string(), Mode::Sloppy)..=(path.to_string(), Mode::Strict))
+        {
+            let spec = if result.spec_pass_modes.contains(mode) {
+                Outcome::Pass
+            } else {
+                outcome.clone()
+            };
+            self.spec_observed.insert((case.clone(), *mode), spec);
         }
         match result.verdict {
             Verdict::Covered => {
@@ -2617,10 +2722,15 @@ fn run_case_bounded_with(
     let owned_config = cfg.clone();
     let owned_harness_directory = harness_dir.to_path_buf();
     let owned_source = src.to_string();
+    // Set at the bound: the worker's oracle runs stop at XS's next meter
+    // check rather than run on in the abandoned thread.
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
+    let worker_cancel = cancel.clone();
     let spawn = std::thread::Builder::new()
         .name("ironhorse-xst-case".into())
         .stack_size(CASE_THREAD_STACK_BYTES)
         .spawn(move || {
+            xs_oracle::cancel_thread_runs_on(worker_cancel);
             // The receiver may already be gone (we timed out): a failed send is
             // expected, never a panic.
             let _ = tx.send(runner(
@@ -2641,8 +2751,12 @@ fn run_case_bounded_with(
             r
         }
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-            // Leak the worker (stuck in an uncancellable native dispatch cycle);
-            // it dies with the batch process. But `run_case` timed out inside
+            // Stop the worker's oracle: an XS run that never finishes (the
+            // oracle's own non-termination) aborts at its next meter check, so
+            // it no longer spins and allocates beside the attribution run and
+            // every later case in the batch. Ironhorse has no such hook: a
+            // worker stuck in an Ironhorse dispatch cycle is leaked and dies
+            // with the batch process. But `run_case` timed out inside
             // `dual_run`, which runs the ORACLE and ironhorse on one thread — so
             // this bound alone cannot say *which* engine failed to terminate.
             // Attribute it: re-run ironhorse ALONE under the same bound. If
@@ -2652,14 +2766,22 @@ fn run_case_bounded_with(
             // the differential cannot cover, not the bar-forbidden ironhorse
             // dispatch loop. Only when ironhorse *also* fails to terminate is it
             // the `ironhorse-hang` failure the bar forbids.
+            cancel.store(1, std::sync::atomic::Ordering::Relaxed);
             drop(handle);
-            let verdict = if ironhorse_terminates_alone(
+            let alone = ironhorse_terminates_alone(
                 harness_dir,
                 src,
                 bound,
                 cfg.prelude.as_deref(),
                 cfg.ses_mode,
-            ) {
+            );
+            if let Some(result) = alone
+                .as_deref()
+                .and_then(|modes| oracle_independent_limit_result(cfg, src, modes))
+            {
+                return result;
+            }
+            let verdict = if alone.is_some() {
                 Verdict::RunSkip(format!(
                     "oracle-nontermination: oracle failed to terminate within {}s (ironhorse terminates alone)",
                     timeout.as_secs()
@@ -2675,6 +2797,7 @@ fn run_case_bounded_with(
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             }
         }
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
@@ -2697,30 +2820,44 @@ fn run_case_bounded_with(
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             }
         }
     }
 }
 
+/// One mode of a case run on Ironhorse alone, for timeout attribution.
+struct AloneMode {
+    mode: Mode,
+    /// Ironhorse's subject halt (`Ok`), or its setup halt when setup did not
+    /// complete (`Err`).
+    ironhorse: Result<Halt, Halt>,
+    /// Whether XS completes the mode's setup script alone. Asked only when
+    /// the subject halted at a deterministic limit
+    /// ([`oracle_independent_limit_result`] needs it), otherwise `None`.
+    oracle_setup_completed: Option<bool>,
+}
+
 /// Attribute a per-case wall-clock hang: does ironhorse terminate on this
 /// source *alone* (no oracle) within `timeout`? Reassembles every mode selected
-/// for the case and runs [`crate::ironhorse_only_run`] on its own
-/// wall-clock-bounded thread. `true`
+/// for the case and runs [`crate::ironhorse_only_scripts`] on its own
+/// wall-clock-bounded thread. `Some` (each run mode's halts)
 /// means ironhorse terminates independently, so the timeout was the oracle's
 /// non-termination, not ironhorse's. A missing-harness assembly error is itself
-/// a prompt terminal (ironhorse never even ran a dispatch loop → `true`); a
+/// a prompt terminal (ironhorse never even ran a dispatch loop; the mode is
+/// left out of the list); a
 /// worker panic (`Disconnected`, the sender dropped before sending) is *also* a
 /// prompt terminal — ironhorse stopped, it did not hang — so it counts as
-/// terminated (`true`), never a `false` that would mislabel an oracle hang as
+/// terminated (the mode is left out), never a `None` that would mislabel an oracle hang as
 /// the bar-forbidden `ironhorse-hang`. A thread-spawn failure forfeits
-/// attribution conservatively toward `ironhorse-hang` (`false`).
+/// attribution conservatively toward `ironhorse-hang` (`None`).
 fn ironhorse_terminates_alone(
     harness_dir: &Path,
     src: &str,
     timeout: std::time::Duration,
     prelude: Option<&str>,
     ses_mode: SesMode,
-) -> bool {
+) -> Option<Vec<AloneMode>> {
     let fm = frontmatter::parse(src);
     let (mut run_sloppy, mut run_strict, only_strict) = strict_mode_status(&fm.flags);
     if fm
@@ -2729,7 +2866,7 @@ fn ironhorse_terminates_alone(
         .any(|feature| is_exact_meter_feature(feature))
     {
         if only_strict {
-            return true;
+            return Some(Vec::new());
         }
         run_sloppy = true;
         run_strict = false;
@@ -2737,16 +2874,17 @@ fn ironhorse_terminates_alone(
     let mut sources = Vec::new();
     if run_sloppy {
         if let Ok(source) = assemble(harness_dir, src, &fm, prelude, ses_mode) {
-            sources.push(source);
+            sources.push((Mode::Sloppy, source));
         }
     }
     if run_strict {
         if let Ok(source) = assemble_strict(harness_dir, src, &fm, prelude, ses_mode) {
-            sources.push(source);
+            sources.push((Mode::Strict, source));
         }
     }
     let attribution_started = std::time::Instant::now();
-    for mut source in sources {
+    let mut modes = Vec::new();
+    for (mode, mut source) in sources {
         if fm.flags.iter().any(|flag| flag == "async") {
             source.setup = format!("{ASYNC_PRELUDE}{}", source.setup);
         }
@@ -2755,20 +2893,113 @@ fn ironhorse_terminates_alone(
             .name("ironhorse-xst-attribute".into())
             .stack_size(CASE_THREAD_STACK_BYTES)
             .spawn(move || {
-                let _ = tx.send(crate::ironhorse_only_scripts(&source.setup, &source.body));
+                let ironhorse = crate::ironhorse_only_scripts(&source.setup, &source.body);
+                // The dual run stops after setup when either engine does
+                // not complete it, so a limit verdict also needs XS through
+                // setup: the harness alone, no job checkpoint, as the dual
+                // run's first phase runs it.
+                let oracle_setup_completed =
+                    matches!(&ironhorse, Ok(halt) if is_deterministic_limit(halt)).then(|| {
+                        xs_oracle::run_scripts_with_checkpoint(&[&source.setup], false)
+                            .is_some_and(|outcomes| outcomes.first().is_some_and(|o| o.completed))
+                    });
+                let _ = tx.send(AloneMode {
+                    mode,
+                    ironhorse,
+                    oracle_setup_completed,
+                });
             });
         if spawn.is_err() {
-            return false;
+            return None;
         }
-        let Some(remaining) = timeout.checked_sub(attribution_started.elapsed()) else {
-            return false;
-        };
+        let remaining = timeout.checked_sub(attribution_started.elapsed())?;
         match rx.recv_timeout(remaining) {
-            Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return false,
+            Ok(alone) => modes.push(alone),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return None,
         }
     }
-    true
+    Some(modes)
+}
+
+/// The halts at which Ironhorse stops for one of its own limits, the same
+/// on every host: the stack geometry, the meter, the heap ceilings, the step
+/// and reentry ceilings. [`evaluate_positive`] names each of them
+/// `ironhorse-aborted-limit` whatever the oracle did.
+/// [`Halt::HostAllocationFailed`] is a limit too but belongs to the host,
+/// so it stays out.
+fn is_deterministic_limit(halt: &Halt) -> bool {
+    matches!(
+        halt,
+        Halt::MeterAbort
+            | Halt::HeapExhausted
+            | Halt::StackOverflow(_)
+            | Halt::StepLimit(_)
+            | Halt::ReentryLimit { .. }
+    )
+}
+
+/// The result a completed run would give a case whose dual run timed out,
+/// when that result does not depend on what XS does with the subject.
+///
+/// For a positive, synchronous Script case run once, each mode's verdict
+/// comes from [`evaluate_positive`] once both engines complete setup. When
+/// Ironhorse's subject halts at a deterministic limit
+/// ([`is_deterministic_limit`]), none of the early arms applies and both
+/// arms an aborted Ironhorse can reach (`BothAbort`, `OracleOnlyComplete`)
+/// give `ironhorse-aborted-limit`, so the oracle's subject run cannot move
+/// it. A case XS takes about as long as the bound to finish (test262's
+/// `staging/sm/generators/iterator-next-non-object.js`, about 58 s a mode
+/// against 60 s) then records the same row on a quick machine and a slow
+/// one, rather than `oracle-nontermination` on slow runs only.
+///
+/// `None` (keep the timeout verdict) unless every selected mode ran alone
+/// to such a halt with XS completing its setup: a negative, async, module,
+/// exact-meter or repeated case keeps an oracle-dependent verdict.
+fn oracle_independent_limit_result(
+    cfg: &Config,
+    src: &str,
+    modes: &[AloneMode],
+) -> Option<CaseResult> {
+    let fm = frontmatter::parse(src);
+    if fm.negative.is_some()
+        || cfg.repeat > 1
+        || fm
+            .flags
+            .iter()
+            .any(|flag| flag == "async" || flag == "module")
+        || fm
+            .features
+            .iter()
+            .any(|feature| is_exact_meter_feature(feature))
+    {
+        return None;
+    }
+    let (run_sloppy, run_strict, _) = strict_mode_status(&fm.flags);
+    let selected: Vec<Mode> = [(run_sloppy, Mode::Sloppy), (run_strict, Mode::Strict)]
+        .into_iter()
+        .filter_map(|(run, mode)| run.then_some(mode))
+        .collect();
+    let limited = modes.len() == selected.len()
+        && modes.iter().zip(&selected).all(|(alone, mode)| {
+            alone.mode == *mode
+                && matches!(&alone.ironhorse, Ok(halt) if is_deterministic_limit(halt))
+                && alone.oracle_setup_completed == Some(true)
+        });
+    if !limited {
+        return None;
+    }
+    let reason = "ironhorse-aborted-limit";
+    Some(CaseResult {
+        verdict: Verdict::RunSkip(reason.into()),
+        strict_skipped: false,
+        computron_gap: false,
+        mode_outcomes: selected
+            .into_iter()
+            .map(|mode| (mode, Outcome::Skip(reason.into())))
+            .collect(),
+        spec_pass_modes: Vec::new(),
+    })
 }
 
 /// Run a set of test262 files (absolute paths) against the harness in
@@ -4018,6 +4249,7 @@ mod tests {
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             }
         };
         let bound = std::time::Duration::from_secs(1);
@@ -4039,6 +4271,110 @@ mod tests {
         }
         assert_eq!(bounded_mode_count("1;"), 2);
         assert_eq!(bounded_mode_count("/*---\nflags: [module]\n---*/\n1;"), 1);
+    }
+
+    #[test]
+    fn a_timed_out_case_ironhorse_ends_at_a_limit_records_the_limit() {
+        // XS took about as long as the bound on test262's
+        // `staging/sm/generators/iterator-next-non-object.js` (about 58 s a
+        // mode against 60 s), where Ironhorse alone stops at its heap ceiling.
+        // The verdict must not turn on which engine finished first: a
+        // completed run records `ironhorse-aborted-limit` whatever XS does,
+        // so a timed-out one records it too. The sleeping runner stands in
+        // for the slow oracle.
+        let Some((_root, harness)) = crate::test262::locate_test262() else {
+            return;
+        };
+        let slow = |_: &Config, _: &Path, _: &str| {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            CaseResult {
+                verdict: Verdict::Covered,
+                strict_skipped: false,
+                computron_gap: false,
+                mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
+            }
+        };
+        let bound = std::time::Duration::from_millis(500);
+        let cfg = Config::default();
+        let overflow = "function f() { f(); }\nf();\n";
+        let limit = || Outcome::Skip("ironhorse-aborted-limit".into());
+        let timed_out = run_case_bounded_with(&cfg, &harness, overflow, bound, slow);
+        assert_eq!(
+            timed_out.verdict,
+            Verdict::RunSkip("ironhorse-aborted-limit".into())
+        );
+        assert_eq!(
+            timed_out.mode_outcomes,
+            vec![(Mode::Sloppy, limit()), (Mode::Strict, limit())]
+        );
+        let completed = run_case(&cfg, &harness, overflow);
+        assert_eq!(completed.verdict, timed_out.verdict);
+        assert_eq!(completed.mode_outcomes, timed_out.mode_outcomes);
+        assert_eq!(completed.spec_pass_modes, timed_out.spec_pass_modes);
+        assert_eq!(completed.strict_skipped, timed_out.strict_skipped);
+
+        // Where the oracle's run could still move the verdict, the timeout
+        // stays an oracle non-result: a negative case (XS's error is the
+        // other half of its verdict), a repeated run (its determinism check
+        // reruns the oracle), and a case Ironhorse completes.
+        let nontermination = Verdict::RunSkip(
+            "oracle-nontermination: oracle failed to terminate within 0s (ironhorse terminates alone)"
+                .into(),
+        );
+        let negative =
+            format!("/*---\nnegative:\n  phase: runtime\n  type: RangeError\n---*/\n{overflow}");
+        let repeated = Config {
+            repeat: 2,
+            ..Config::default()
+        };
+        for (cfg, source) in [
+            (&cfg, negative.as_str()),
+            (&repeated, overflow),
+            (&cfg, "1;"),
+        ] {
+            let result = run_case_bounded_with(cfg, &harness, source, bound, slow);
+            assert_eq!(result.verdict, nontermination, "{source}");
+            assert!(result.mode_outcomes.is_empty(), "{source}");
+        }
+    }
+
+    #[test]
+    fn a_timed_out_case_stops_its_oracle_run() {
+        // The abandoned worker's XS run must stop at the bound, not loop on
+        // (and, for test262's `staging/sm/generators/iterator-next-non-object.js`,
+        // allocate) for the rest of the batch. The runner reports when its
+        // oracle run returns; without the cancel hook it never does.
+        let (returned_tx, returned_rx) = std::sync::mpsc::channel();
+        let looping = move |_: &Config, _: &Path, _: &str| {
+            let outcome = xs_oracle::run("for (;;) {}").expect("oracle starts");
+            let _ = returned_tx.send(outcome.exit_status);
+            CaseResult {
+                verdict: Verdict::Covered,
+                strict_skipped: false,
+                computron_gap: false,
+                mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
+            }
+        };
+        let source = "/*---\nflags: [noStrict]\n---*/\n1;";
+        let result = run_case_bounded_with(
+            &Config::default(),
+            Path::new("."),
+            source,
+            std::time::Duration::from_millis(200),
+            looping,
+        );
+        assert!(
+            matches!(result.verdict, Verdict::RunSkip(ref reason) if reason.starts_with("oracle-nontermination")),
+            "{:?}",
+            result.verdict
+        );
+        let status = returned_rx
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the timed-out oracle run is still going 20 s after the bound");
+        // XS_TOO_MUCH_COMPUTATION_EXIT (xsCommon.h).
+        assert_eq!(status, 7);
     }
 
     #[test]
@@ -4111,7 +4447,8 @@ mod tests {
                 std::time::Duration::from_secs(10),
                 None,
                 SesMode::None,
-            ),
+            )
+            .is_some(),
             "an onlyStrict case must be probed via its strict assembly (a strict early error terminates), not the sloppy infinite loop"
         );
 
@@ -4119,13 +4456,14 @@ mod tests {
         // (ironhorse does not terminate), never laundered onto the oracle.
         let strict_hang = "/*---\nflags: [onlyStrict]\n---*/\nwhile (true) {}\n";
         assert!(
-            !ironhorse_terminates_alone(
+            ironhorse_terminates_alone(
                 &harness,
                 strict_hang,
                 std::time::Duration::from_secs(2),
                 None,
                 SesMode::None,
-            ),
+            )
+            .is_none(),
             "a strict-only infinite loop is an ironhorse hang, not oracle non-termination"
         );
     }
@@ -4140,6 +4478,7 @@ mod tests {
                 strict_skipped: true,
                 computron_gap: true,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             },
         );
         rep.record(
@@ -4149,6 +4488,7 @@ mod tests {
                 strict_skipped: true,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             },
         );
         rep.record(
@@ -4158,6 +4498,7 @@ mod tests {
                 strict_skipped: false,
                 computron_gap: false,
                 mode_outcomes: Vec::new(),
+                spec_pass_modes: Vec::new(),
             },
         );
         let y = rep.to_yaml();
@@ -5263,6 +5604,149 @@ mod tests {
             run("$DONE('first'); Promise.resolve().then(function () { $DONE(); });"),
             (failed.clone(), failed)
         );
+    }
+
+    #[test]
+    fn the_spec_grade_credits_ironhorse_alone_on_positive_cases_only() {
+        let positive = frontmatter::parse("/*---\n---*/\n");
+        let negative =
+            frontmatter::parse("/*---\nnegative:\n  phase: runtime\n  type: TypeError\n---*/\n");
+        let oracle_missing = Verdict::RunSkip("oracle-host-missing-temporal".into());
+        // Ironhorse returned normally where XS could not certify: a pass.
+        let returned = synthetic_ironhorse_only_complete(false, "ReferenceError: Temporal");
+        assert!(ironhorse_alone_passes(
+            &oracle_missing,
+            &returned,
+            &positive,
+            None
+        ));
+        // Both completed with different completion values: test262 ignores
+        // the completion value, so a positive case still passed.
+        let mut both = synthetic_abort(Halt::Return, "");
+        both.agreement = Agreement::BothComplete;
+        let divergence = Verdict::RunSkip("non-primitive-completion".into());
+        assert!(ironhorse_alone_passes(&divergence, &both, &positive, None));
+        // A throw, a limit or a declined opcode is never a pass, whatever
+        // the oracle did.
+        for halt in [
+            Halt::Throw {
+                value: ironhorse_vm::Slot::undefined(),
+                rendered: "Test262Error: x".into(),
+            },
+            Halt::MeterAbort,
+            Halt::StackOverflow(1),
+            Halt::NotImplemented("x"),
+        ] {
+            let run = synthetic_abort(halt, "");
+            let shared = Verdict::RunSkip("shared-test262-failure".into());
+            assert!(!ironhorse_alone_passes(&shared, &run, &positive, None));
+        }
+        // A runtime negative passes on ironhorse's own throw of the
+        // expected type, never on a normal return or another type.
+        let unexpected = Verdict::RunSkip("negative-oracle-unexpected".into());
+        assert!(!ironhorse_alone_passes(
+            &unexpected,
+            &returned,
+            &negative,
+            None
+        ));
+        let typed = |rendered: &str| {
+            synthetic_abort(
+                Halt::Throw {
+                    value: ironhorse_vm::Slot::undefined(),
+                    rendered: rendered.into(),
+                },
+                "",
+            )
+        };
+        assert!(ironhorse_alone_passes(
+            &unexpected,
+            &typed("TypeError: x"),
+            &negative,
+            None
+        ));
+        assert!(!ironhorse_alone_passes(
+            &unexpected,
+            &typed("RangeError: x"),
+            &negative,
+            None
+        ));
+        // An early negative passes when ironhorse's front end rejected it.
+        let early =
+            frontmatter::parse("/*---\nnegative:\n  phase: parse\n  type: SyntaxError\n---*/\n");
+        let mut rejected = typed("SyntaxError: x");
+        assert!(!ironhorse_alone_passes(
+            &unexpected,
+            &rejected,
+            &early,
+            None
+        ));
+        rejected.ironhorse_compile = IronhorseCompile::Rejected(Default::default());
+        assert!(ironhorse_alone_passes(&unexpected, &rejected, &early, None));
+        let mut accepted = returned.clone();
+        accepted.ironhorse_compile = IronhorseCompile::Accepted;
+        assert!(!ironhorse_alone_passes(
+            &unexpected,
+            &accepted,
+            &early,
+            None
+        ));
+        // A nondeterministic run is never credited.
+        assert!(!ironhorse_alone_passes(
+            &nondeterministic(2),
+            &returned,
+            &positive,
+            None
+        ));
+        // An async case also needs `$DONE` success and no unhandled rejection.
+        for (signal, unhandled, passes) in [
+            (Some("Test262:AsyncTestComplete"), false, true),
+            (Some("Test262:AsyncTestComplete"), true, false),
+            (
+                Some("Test262:AsyncTestFailure:Test262Error: x"),
+                false,
+                false,
+            ),
+            (None, false, false),
+        ] {
+            let async_run = synthetic_async(signal, unhandled);
+            assert_eq!(
+                ironhorse_alone_passes(&oracle_missing, &returned, &positive, Some(&async_run)),
+                passes,
+                "{signal:?} {unhandled}"
+            );
+            // Even a covered differential needs the async success signal.
+            assert_eq!(
+                ironhorse_alone_passes(&Verdict::Covered, &returned, &positive, Some(&async_run)),
+                passes,
+                "covered {signal:?} {unhandled}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_spec_observation_overrides_only_the_modes_ironhorse_passed_alone() {
+        let skip = Outcome::Skip("oracle-host-missing-temporal".into());
+        let result = CaseResult {
+            verdict: Verdict::RunSkip("oracle-host-missing-temporal".into()),
+            strict_skipped: false,
+            computron_gap: false,
+            mode_outcomes: vec![(Mode::Sloppy, skip.clone()), (Mode::Strict, skip.clone())],
+            spec_pass_modes: vec![Mode::Strict],
+        };
+        let mut report = XstReport::default();
+        report.record("built-ins/Temporal/a.js", result);
+        let key = |mode| ("built-ins/Temporal/a.js".to_string(), mode);
+        // The observation lists keep the oracle-relative outcome.
+        assert_eq!(report.observed.get(&key(Mode::Sloppy)), Some(&skip));
+        assert_eq!(report.observed.get(&key(Mode::Strict)), Some(&skip));
+        // The spec grade sees ironhorse's own pass, mode by mode.
+        assert_eq!(report.spec_observed.get(&key(Mode::Sloppy)), Some(&skip));
+        assert_eq!(
+            report.spec_observed.get(&key(Mode::Strict)),
+            Some(&Outcome::Pass)
+        );
+        assert_eq!(report.spec_observed.len(), report.observed.len());
     }
 
     #[test]

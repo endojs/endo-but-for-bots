@@ -697,7 +697,7 @@ fn child_sym(n: &Node, i: usize) -> Option<SymbolName> {
 fn child_str_units(n: &Node, i: usize) -> Option<Vec<u16>> {
     match n.children.get(i) {
         Some(Item::Node(b)) if b.token == Token::String => match &b.value {
-            crate::ast::Value::Str(u) => Some(u.clone()),
+            crate::ast::Value::Str(u) => Some(u.to_vec()),
             _ => None,
         },
         _ => None,

@@ -1,0 +1,57 @@
+# engine=ironhorse features=default corpus=staging/sm/Date tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Date/UTC-convert-all-arguments.js sloppy pass
+staging/sm/Date/UTC-convert-all-arguments.js strict pass
+staging/sm/Date/constructor-convert-all-arguments.js sloppy pass
+staging/sm/Date/constructor-convert-all-arguments.js strict pass
+staging/sm/Date/constructor-one-Date-argument.js sloppy skip:shared-positive-test-failure
+staging/sm/Date/constructor-one-Date-argument.js strict skip:shared-positive-test-failure
+staging/sm/Date/constructor-one-argument.js sloppy pass
+staging/sm/Date/constructor-one-argument.js strict pass
+staging/sm/Date/defaultvalue.js sloppy skip:shared-positive-test-failure
+staging/sm/Date/defaultvalue.js strict skip:shared-positive-test-failure
+staging/sm/Date/dst-offset-caching-1-of-8.js sloppy skip:ironhorse-aborted-limit
+staging/sm/Date/dst-offset-caching-1-of-8.js strict skip:ironhorse-aborted-limit
+staging/sm/Date/dst-offset-caching-2-of-8.js sloppy skip:ironhorse-aborted-limit
+staging/sm/Date/dst-offset-caching-2-of-8.js strict skip:ironhorse-aborted-limit
+staging/sm/Date/dst-offset-caching-3-of-8.js sloppy skip:ironhorse-aborted-limit
+staging/sm/Date/dst-offset-caching-3-of-8.js strict skip:ironhorse-aborted-limit
+staging/sm/Date/dst-offset-caching-4-of-8.js sloppy skip:ironhorse-aborted-limit
+staging/sm/Date/dst-offset-caching-4-of-8.js strict skip:ironhorse-aborted-limit
+staging/sm/Date/dst-offset-caching-5-of-8.js sloppy skip:ironhorse-aborted-limit
+staging/sm/Date/dst-offset-caching-5-of-8.js strict skip:ironhorse-aborted-limit
+staging/sm/Date/dst-offset-caching-6-of-8.js sloppy skip:ironhorse-aborted-limit
+staging/sm/Date/dst-offset-caching-6-of-8.js strict skip:ironhorse-aborted-limit
+staging/sm/Date/dst-offset-caching-7-of-8.js sloppy skip:ironhorse-aborted-limit
+staging/sm/Date/dst-offset-caching-7-of-8.js strict skip:ironhorse-aborted-limit
+staging/sm/Date/dst-offset-caching-8-of-8.js sloppy skip:ironhorse-aborted-limit
+staging/sm/Date/dst-offset-caching-8-of-8.js strict skip:ironhorse-aborted-limit
+staging/sm/Date/equality-to-boolean.js sloppy pass
+staging/sm/Date/equality-to-boolean.js strict pass
+staging/sm/Date/fractions.js sloppy pass
+staging/sm/Date/fractions.js strict pass
+staging/sm/Date/makeday-year-month-is-infinity.js sloppy pass
+staging/sm/Date/makeday-year-month-is-infinity.js strict pass
+staging/sm/Date/non-iso.js sloppy fail:"abort-value-differs: oracle=\"Test262Error: Expected SameValue(«857845150000», «NaN») to be true\" ironhorse=\"Test262Error: Expected SameValue(«NaN», «857782861010») to be true\""
+staging/sm/Date/non-iso.js strict fail:"abort-value-differs: oracle=\"Test262Error: Expected SameValue(«857845150000», «NaN») to be true\" ironhorse=\"Test262Error: Expected SameValue(«NaN», «857782861010») to be true\""
+staging/sm/Date/prototype-is-not-a-date.js sloppy pass
+staging/sm/Date/prototype-is-not-a-date.js strict pass
+staging/sm/Date/setTime-argument-shortcircuiting.js sloppy pass
+staging/sm/Date/setTime-argument-shortcircuiting.js strict pass
+staging/sm/Date/time-components-negative-zero.js sloppy pass
+staging/sm/Date/time-components-negative-zero.js strict pass
+staging/sm/Date/timeclip.js sloppy pass
+staging/sm/Date/timeclip.js strict pass
+staging/sm/Date/to-temporal-instant.js sloppy skip:shared-positive-test-failure
+staging/sm/Date/to-temporal-instant.js strict skip:shared-positive-test-failure
+staging/sm/Date/toISOString-01.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«\"+10000-01-01T00:00:00.000Z\"», «\"+010000-01-01T00:00:00.000Z\"») to be true"
+staging/sm/Date/toISOString-01.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«\"+10000-01-01T00:00:00.000Z\"», «\"+010000-01-01T00:00:00.000Z\"») to be true"
+staging/sm/Date/toISOString.js sloppy pass
+staging/sm/Date/toISOString.js strict pass
+staging/sm/Date/toJSON-01.js sloppy pass
+staging/sm/Date/toJSON-01.js strict pass
+staging/sm/Date/toPrimitive.js sloppy pass
+staging/sm/Date/toPrimitive.js strict pass
+staging/sm/Date/toString-generic.js sloppy pass
+staging/sm/Date/toString-generic.js strict pass
+staging/sm/Date/two-digit-years.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«-62135683200000», «-61962883200000») to be true"
+staging/sm/Date/two-digit-years.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«-62135683200000», «-61962883200000») to be true"

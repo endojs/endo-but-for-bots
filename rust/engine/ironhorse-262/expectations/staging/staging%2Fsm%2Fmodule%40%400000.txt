@@ -1,0 +1,6 @@
+# engine=ironhorse features=default corpus=staging/sm/module tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/module/await-restricted-nested.js sloppy skip:negative-oracle-unexpected
+staging/sm/module/bug1488117.js sloppy skip:unsupported-opcode:module:static-linking
+staging/sm/module/duplicate-exported-names-in-single-export-declaration.js sloppy pass
+staging/sm/module/duplicate-exported-names-in-single-export-var-declaration.js sloppy pass
+staging/sm/module/module-export-name-star.js sloppy skip:module:compiler-rejected

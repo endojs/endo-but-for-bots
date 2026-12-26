@@ -84,21 +84,22 @@ impl Interp {
                     self.push(v);
                     return Ok(());
                 }
-                // XS's `GET_VARIABLE` reads through `mxBehaviorGetProperty`,
-                // whose ordinary walk answers no slot when the binding has
-                // vanished since `EVAL_REFERENCE` resolved it (a getter or
-                // `@@unscopables` getter deleted it), and a missing slot is a
-                // `ReferenceError` in both modes unless `typeof` follows. A
-                // Proxy anywhere on the chain always answers a slot, so only
-                // a proxy-free miss throws. The presence probe is the
-                // unmetered ordinary walk; the `[[Get]]` still runs so its
-                // metering matches XS's walk before the throw.
+                // A binding can vanish between `EVAL_REFERENCE` and this read
+                // (a getter or `@@unscopables` getter deleted it). Object
+                // Environment Record `GetBindingValue` steps 2-3: when
+                // HasProperty answers false, sloppy code reads `undefined`
+                // and strict code throws a `ReferenceError`. (XS throws in
+                // both modes unless `typeof` follows; the sloppy read is
+                // where the two engines part.) A Proxy anywhere on the chain
+                // always answers a slot, so only a proxy-free miss throws.
+                // The presence probe is the unmetered ordinary walk; the
+                // `[[Get]]` still runs so its metering matches XS's walk.
                 let absent = matches!(
                     self.mop_has_ordinary_levels(code, inst, name)?,
                     HasLevels::Answered(false, _)
                 );
                 let v = (self.mop_get(code, inst, name, envref))?;
-                if absent && next_opcode != Some(Opcode::XS_CODE_TYPEOF as u8) {
+                if absent && self.strict && next_opcode != Some(Opcode::XS_CODE_TYPEOF as u8) {
                     let error = self.internal_error(
                         "ReferenceError",
                         format!("get {}: undefined variable", self.id_name(name)),

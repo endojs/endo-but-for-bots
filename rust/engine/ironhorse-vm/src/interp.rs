@@ -1280,6 +1280,21 @@ struct RegExpData {
     last_index: f64,
 }
 
+/// The keys of `%RegExp.prototype%`'s accessors, in XS's key order. The
+/// payload of [`NativeMethod::RegExpAccessor`] indexes this table.
+const REGEXP_ACCESSOR_NAMES: [&str; 10] = [
+    "dotAll",
+    "flags",
+    "global",
+    "hasIndices",
+    "ignoreCase",
+    "multiline",
+    "source",
+    "sticky",
+    "unicode",
+    "unicodeSets",
+];
+
 /// The program-local symbol ids of the RegExp accessor getters, resolved at
 /// [`Interp::link_intrinsics`]. Each is `None` when the program never names
 /// that getter.

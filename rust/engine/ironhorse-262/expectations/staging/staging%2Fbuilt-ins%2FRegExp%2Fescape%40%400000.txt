@@ -1,0 +1,3 @@
+# engine=ironhorse features=default corpus=staging/built-ins/RegExp/escape tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/built-ins/RegExp/escape/surrogate-pair.js sloppy pass
+staging/built-ins/RegExp/escape/surrogate-pair.js strict pass

@@ -2470,6 +2470,9 @@ impl Interp {
             | NativeMethod::RegExpToString => {
                 self.native_method_regexp(m, base, argc, code, this, arg0)?
             }
+            NativeMethod::RegExpAccessor(index) => {
+                NativeResult::Value(self.regexp_accessor_getter(code, index, this)?)
+            }
             NativeMethod::StringCharCodeAt
             | NativeMethod::StringCodePointAt
             | NativeMethod::StringCharAt
@@ -6034,7 +6037,8 @@ impl Interp {
                 let default_source = self.regexps.contains_key(&inst)
                     && self.regexp_getter_uses_default(inst, source_id);
                 let default_flags = self.regexps.contains_key(&inst)
-                    && self.regexp_getter_uses_default(inst, flags_id);
+                    && self.regexp_getter_uses_default(inst, flags_id)
+                    && self.regexp_flag_accessors_default(inst);
                 if default_source && default_flags {
                     self.regexp_to_string(inst)?
                 } else {

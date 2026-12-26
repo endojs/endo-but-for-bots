@@ -1742,15 +1742,68 @@ impl Interp {
     ) -> bool {
         let mut current = inst;
         while !current.is_null() {
-            if self.proxies.contains_key(&current) || self.find_property(current, id).is_some() {
+            if self.proxies.contains_key(&current) {
                 return false;
             }
             if current == self.regexp_proto {
-                return true;
+                return self.regexp_intrinsic_accessor_intact(id);
+            }
+            if self.find_property(current, id).is_some() {
+                return false;
             }
             current = self.instance_prototype(current);
         }
         false
+    }
+
+    /// Whether every per-flag accessor `get flags` reads still answers the
+    /// RegExp instance `inst`'s compiled flags.
+    pub(super) fn regexp_flag_accessors_default(&self, inst: crate::value::SlotIndex) -> bool {
+        REGEXP_ACCESSOR_NAMES
+            .iter()
+            .filter(|name| !matches!(**name, "flags" | "source"))
+            .all(|name| match self.symbol_ids.get(*name) {
+                Some(&id) => self.regexp_getter_uses_default(inst, id),
+                None => true,
+            })
+    }
+
+    /// Whether `%RegExp.prototype%`'s own `id` is still the intrinsic accessor
+    /// (or was never installed, a program that names neither `RegExp` nor the
+    /// key): a guest that redefined it, or replaced it with a data property,
+    /// takes the observable path.
+    pub(super) fn regexp_intrinsic_accessor_intact(&self, id: u16) -> bool {
+        if self.regexp_proto.is_null() {
+            return true;
+        }
+        let Some(property) = self.find_property(self.regexp_proto, id) else {
+            // Absent: never installed (the program named neither `RegExp` nor
+            // the key, so the implicit default stands, as before the accessors
+            // were real properties), or deleted by the guest. The two are not
+            // told apart yet, so a deleted accessor still answers through an
+            // instance's fast path.
+            return true;
+        };
+        if self.slots.get(property).flag & XS_GETTER_FLAG == 0 {
+            return false;
+        }
+        let Some(getter) = self
+            .accessors
+            .get(&(self.regexp_proto, id))
+            .and_then(|accessor| accessor.get)
+        else {
+            return false;
+        };
+        let Payload::Reference(function) = getter.value else {
+            return false;
+        };
+        match self.method_of(function) {
+            Some(NativeMethod::RegExpAccessor(index)) => REGEXP_ACCESSOR_NAMES
+                .get(usize::from(index))
+                .and_then(|name| self.symbol_ids.get(*name))
+                .is_some_and(|&named| named == id),
+            _ => false,
+        }
     }
 
     /// The exotic own descriptor for an array (`length` / index) or function

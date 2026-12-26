@@ -1480,6 +1480,25 @@ impl Interp {
             self.alloc_named_method(NativeMethod::RegExpSplit, "[Symbol.split]", 2);
         let _ =
             self.alloc_named_method(NativeMethod::RegExpSpeciesGetter, "get [Symbol.species]", 0);
+        // The accessors are real properties of `%RegExp.prototype%`, so
+        // `getOwnPropertyDescriptor`, `getOwnPropertyNames`, deletion and
+        // redefinition observe them. A read through an instance whose chain
+        // still reaches the intact intrinsic accessor keeps its fast path
+        // (`regexp_getter_uses_default`).
+        for (index, name) in REGEXP_ACCESSOR_NAMES.iter().enumerate() {
+            let getter = self.alloc_named_method(
+                NativeMethod::RegExpAccessor(index as u8),
+                &format!("get {name}"),
+                0,
+            );
+            self.proto_accessors.push((
+                self.regexp_proto,
+                ProtoAccessorKey::String(name),
+                getter,
+                None,
+                "RegExp",
+            ));
+        }
         if let Some(&regexp_ctor) = self.intrinsics.get("RegExp") {
             let escape = self.alloc_named_method(NativeMethod::RegExpEscape, "escape", 1);
             self.proto_methods.push((regexp_ctor, "escape", escape));

@@ -324,6 +324,12 @@ impl Provenance {
     /// whole-corpus claim), and `completion == "complete"` (a run with a
     /// quarantined/missing batch is not the complete corpus, so it renders the
     /// subtree wording instead of the strongest claim).
+    /// True when the typed scope field marks a sweep of the staging tree
+    /// (`staging`, or `staging subtree=<prefix>`), scored apart.
+    pub fn is_staging(&self) -> bool {
+        self.scope == "staging" || self.scope.starts_with("staging subtree=")
+    }
+
     pub fn is_whole_corpus(&self) -> bool {
         self.scope == "whole-corpus"
             && self.completion == "complete"
@@ -932,12 +938,30 @@ pub fn aggregate_plan(
 /// Discover bounded batches under a test262 `test/` root. Direct cases in each
 /// directory are split into chunks of at most [`BATCH_CASE_LIMIT`], named
 /// `directory@@NNNN`. `staging/` and `harness/` are excluded: staging is not
-/// authoritative, and harness files are support code rather than cases.
+/// authoritative and is scored apart ([`discover_staging_batches`]), and
+/// harness files are support code rather than cases.
 ///
 /// The result is sorted, so the plan is reproducible.
 pub fn discover_batches(test_root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     discover_into(test_root, test_root, &mut out);
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Discover the bounded batches of the `staging/` tree alone, the scope that
+/// is scored apart from the whole tree and never fails the grade (see
+/// `expectations/README.md`, "The committed records"). The
+/// batches are named as [`discover_batches`] names them (`staging/…@@NNNN`),
+/// and the two plans are disjoint: together they partition `test/**` less
+/// `harness/`, so a case is graded once, under staging when it is staging's.
+pub fn discover_staging_batches(test_root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let staging = test_root.join("staging");
+    if staging.is_dir() {
+        discover_into(test_root, &staging, &mut out);
+    }
     out.sort();
     out.dedup();
     out
@@ -1088,7 +1112,10 @@ pub fn to_html(report: &RunReport) -> String {
     // substring of the operator-controlled `config` prose.
     let whole_corpus = provenance.is_whole_corpus();
     let oracle_locked = provenance.is_oracle_locked();
-    let scope = if whole_corpus {
+    let staging = provenance.is_staging();
+    let scope = if staging {
+        "The TC39 test262 staging tree, scored apart from the authoritative corpus,"
+    } else if whole_corpus {
         "The complete authoritative TC39 test262 corpus"
     } else {
         "The selected TC39 test262 subtree"
@@ -1109,9 +1136,16 @@ pub fn to_html(report: &RunReport) -> String {
     } else {
         " Hardened JavaScript (SES) is not exercised: no lockdown() or Compartment cases are run."
     };
+    // Whole-tree and subtree sweeps exclude staging, which its own sweep
+    // scores apart and which never fails the grade.
+    let exclusion = if staging {
+        "informational (it never fails the grade), excluding harness support files"
+    } else {
+        "excluding staging (scored apart) and harness support files"
+    };
     s.push_str(&format!(
-        "<p class=\"lede\">{} run against the Ironhorse engine{}, excluding staging and harness support files. Supported Script-goal and synchronous single-file Module-goal cases run; loader-dependent module shapes remain named per-case gaps.{} {} cases, {} required strict-mode executions skipped, {} covered cases with advisory computron drift.</p>\n",
-        scope, oracle_description, ses_description, total, strict_skipped, computron_gaps
+        "<p class=\"lede\">{} run against the Ironhorse engine{}, {}. Supported Script-goal and synchronous single-file Module-goal cases run; loader-dependent module shapes remain named per-case gaps.{} {} cases, {} required strict-mode executions skipped, {} covered cases with advisory computron drift.</p>\n",
+        scope, oracle_description, exclusion, ses_description, total, strict_skipped, computron_gaps
     ));
 
     // Provenance.
@@ -1723,6 +1757,19 @@ mod tests {
         assert!(scoped_html.contains("The selected TC39 test262 subtree"));
         assert!(scoped_html.contains("without the XS oracle gate"));
         assert!(!scoped_html.contains("The complete authoritative TC39 test262 corpus"));
+        assert!(scoped_html.contains("excluding staging (scored apart) and harness support files"));
+
+        let staging = RunReport {
+            provenance: Provenance {
+                scope: "staging".into(),
+                ..Default::default()
+            },
+            cases: Vec::new(),
+        };
+        let staging_html = to_html(&staging);
+        assert!(staging_html.contains("The TC39 test262 staging tree, scored apart"));
+        assert!(staging_html.contains("informational (it never fails the grade)"));
+        assert!(!staging_html.contains("excluding staging"));
     }
 
     #[test]
@@ -1940,6 +1987,51 @@ mod tests {
         std::fs::write(test_root.join("root.js"), "/*---\n---*/\n").unwrap();
         assert_eq!(discover_batches(&test_root), vec![".@@0000"]);
         assert_eq!(batch_case_count(&test_root, ".@@0000").unwrap(), 1);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn discovery_scores_staging_apart_and_disjoint() {
+        // The whole-tree plan leaves `staging/` out; the staging plan holds it
+        // alone (nested directories included, `_FIXTURE.js` and `harness/`
+        // not), and the two plans share no batch, so no case is graded twice.
+        let directory =
+            std::env::temp_dir().join(format!("ih262-staging-scope-{}", std::process::id()));
+        let test_root = directory.join("test");
+        let _ = std::fs::remove_dir_all(&directory);
+        for sub in [
+            "language/a",
+            "staging/sm/Array",
+            "staging/decorators",
+            "harness",
+        ] {
+            std::fs::create_dir_all(test_root.join(sub)).unwrap();
+        }
+        std::fs::write(test_root.join("language/a/x.js"), "1;").unwrap();
+        std::fs::write(test_root.join("staging/top.js"), "1;").unwrap();
+        std::fs::write(test_root.join("staging/sm/Array/y.js"), "1;").unwrap();
+        std::fs::write(test_root.join("staging/sm/Array/h_FIXTURE.js"), "0;").unwrap();
+        std::fs::write(test_root.join("staging/decorators/d.js"), "1;").unwrap();
+        std::fs::write(test_root.join("harness/h.js"), "1;").unwrap();
+        let whole = discover_batches(&test_root);
+        let staging = discover_staging_batches(&test_root);
+        assert_eq!(whole, vec!["language/a@@0000"]);
+        assert_eq!(
+            staging,
+            vec![
+                "staging/decorators@@0000",
+                "staging/sm/Array@@0000",
+                "staging@@0000"
+            ]
+        );
+        assert!(whole.iter().all(|batch| !staging.contains(batch)));
+        assert_eq!(
+            batch_case_count(&test_root, "staging/sm/Array@@0000").unwrap(),
+            1
+        );
+        // A corpus without staging has an empty staging plan.
+        std::fs::remove_dir_all(test_root.join("staging")).unwrap();
+        assert!(discover_staging_batches(&test_root).is_empty());
         let _ = std::fs::remove_dir_all(&directory);
     }
 

@@ -1,0 +1,94 @@
+# engine=ironhorse features=default corpus=staging/sm/String tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/String/15.5.4.11-01.js sloppy pass
+staging/sm/String/15.5.4.11-01.js strict pass
+staging/sm/String/15.5.4.2.js sloppy pass
+staging/sm/String/15.5.4.2.js strict pass
+staging/sm/String/15.5.4.7.js sloppy pass
+staging/sm/String/15.5.4.7.js strict pass
+staging/sm/String/AdvanceStringIndex.js sloppy pass
+staging/sm/String/AdvanceStringIndex.js strict pass
+staging/sm/String/IsRegExp.js sloppy pass
+staging/sm/String/IsRegExp.js strict pass
+staging/sm/String/at.js sloppy pass
+staging/sm/String/at.js strict pass
+staging/sm/String/codePointAt.js sloppy pass
+staging/sm/String/codePointAt.js strict pass
+staging/sm/String/defaultvalue.js sloppy pass
+staging/sm/String/defaultvalue.js strict pass
+staging/sm/String/fromCodePoint.js sloppy pass
+staging/sm/String/fromCodePoint.js strict pass
+staging/sm/String/internalUsage.js sloppy fail:"ironhorse threw where the oracle completed: TypeError: Intl.DateTimeFormat: constructor requires new"
+staging/sm/String/internalUsage.js strict fail:"ironhorse threw where the oracle completed: TypeError: Intl.DateTimeFormat: constructor requires new"
+staging/sm/String/iterator_edge_cases.js sloppy skip:shared-positive-test-failure
+staging/sm/String/iterator_edge_cases.js strict skip:shared-positive-test-failure
+staging/sm/String/match-GetMethod.js sloppy pass
+staging/sm/String/match-GetMethod.js strict pass
+staging/sm/String/match-defines-match-elements.js sloppy pass
+staging/sm/String/match-defines-match-elements.js strict pass
+staging/sm/String/match-forward-lookahead.js sloppy pass
+staging/sm/String/match-forward-lookahead.js strict pass
+staging/sm/String/match-throws-nonwritable-lastIndex-global.js sloppy pass
+staging/sm/String/match-throws-nonwritable-lastIndex-global.js strict pass
+staging/sm/String/match-updates-global-lastIndex.js sloppy pass
+staging/sm/String/match-updates-global-lastIndex.js strict pass
+staging/sm/String/match.js sloppy skip:non-primitive-completion
+staging/sm/String/match.js strict skip:non-primitive-completion
+staging/sm/String/matchAll.js sloppy skip:shared-positive-test-failure
+staging/sm/String/matchAll.js strict skip:shared-positive-test-failure
+staging/sm/String/normalize-form-non-atom.js sloppy pass
+staging/sm/String/normalize-form-non-atom.js strict pass
+staging/sm/String/normalize-generic.js sloppy pass
+staging/sm/String/normalize-generic.js strict pass
+staging/sm/String/normalize-parameter.js sloppy pass
+staging/sm/String/normalize-parameter.js strict pass
+staging/sm/String/normalize-rope.js sloppy pass
+staging/sm/String/normalize-rope.js strict pass
+staging/sm/String/raw.js sloppy pass
+staging/sm/String/raw.js strict pass
+staging/sm/String/regress-369778.js sloppy pass
+staging/sm/String/regress-369778.js strict pass
+staging/sm/String/replace-GetMethod.js sloppy pass
+staging/sm/String/replace-GetMethod.js strict pass
+staging/sm/String/replace-bad-dollar-single-quote.js sloppy skip:oracle-host-stack-limit
+staging/sm/String/replace-bad-dollar-single-quote.js strict skip:oracle-host-stack-limit
+staging/sm/String/replace-flags.js sloppy pass
+staging/sm/String/replace-flags.js strict pass
+staging/sm/String/replace-math.js sloppy skip:ironhorse-aborted-limit
+staging/sm/String/replace-math.js strict skip:ironhorse-aborted-limit
+staging/sm/String/replace-throws-nonwritable-lastIndex-global.js sloppy pass
+staging/sm/String/replace-throws-nonwritable-lastIndex-global.js strict pass
+staging/sm/String/replace-updates-global-lastIndex.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«2», «0») to be true"
+staging/sm/String/replace-updates-global-lastIndex.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«2», «0») to be true"
+staging/sm/String/replace.js sloppy pass
+staging/sm/String/replace.js strict pass
+staging/sm/String/replaceAll.js sloppy skip:shared-positive-test-failure
+staging/sm/String/replaceAll.js strict skip:shared-positive-test-failure
+staging/sm/String/search-GetMethod.js sloppy pass
+staging/sm/String/search-GetMethod.js strict pass
+staging/sm/String/search.js sloppy pass
+staging/sm/String/search.js strict pass
+staging/sm/String/split-01.js sloppy pass
+staging/sm/String/split-01.js strict pass
+staging/sm/String/split-GetMethod.js sloppy pass
+staging/sm/String/split-GetMethod.js strict pass
+staging/sm/String/split-order.js sloppy pass
+staging/sm/String/split-order.js strict pass
+staging/sm/String/split-undefined-separator.js sloppy pass
+staging/sm/String/split-undefined-separator.js strict pass
+staging/sm/String/split-xregexp.js sloppy pass
+staging/sm/String/split-xregexp.js strict pass
+staging/sm/String/split.js sloppy pass
+staging/sm/String/split.js strict pass
+staging/sm/String/string-code-point-upper-lower-mapping.js sloppy pass
+staging/sm/String/string-code-point-upper-lower-mapping.js strict pass
+staging/sm/String/string-pad-start-end.js sloppy pass
+staging/sm/String/string-pad-start-end.js strict pass
+staging/sm/String/string-space-trim.js sloppy pass
+staging/sm/String/string-space-trim.js strict pass
+staging/sm/String/string-upper-lower-mapping.js sloppy skip:oracle-nontermination: oracle failed to terminate within 60s (ironhorse terminates alone)
+staging/sm/String/thisv-error.js sloppy pass
+staging/sm/String/thisv-error.js strict pass
+staging/sm/String/two-length-nonlatin-indexOf.js sloppy pass
+staging/sm/String/two-length-nonlatin-indexOf.js strict pass
+staging/sm/String/unicode-braced.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: RangeError: buffer overflow"
+staging/sm/String/unicode-braced.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: RangeError: buffer overflow"
