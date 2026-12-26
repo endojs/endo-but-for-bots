@@ -2375,6 +2375,19 @@ impl Interp {
             | NativeMethod::AsyncGeneratorThrow => {
                 self.native_async_generator_method(m, code, this, arg0)?
             }
+            NativeMethod::AsyncFromSyncIteratorNext
+            | NativeMethod::AsyncFromSyncIteratorReturn
+            | NativeMethod::AsyncFromSyncIteratorThrow => {
+                let status = match m {
+                    NativeMethod::AsyncFromSyncIteratorNext => GenStatus::Next,
+                    NativeMethod::AsyncFromSyncIteratorReturn => GenStatus::Return,
+                    _ => GenStatus::Throw,
+                };
+                let value = (argc > 0).then_some(arg0);
+                NativeResult::Value(
+                    self.async_from_sync_iterator_method(code, status, this, value)?,
+                )
+            }
             NativeMethod::ArrayIteratorNext
             | NativeMethod::EnumeratorNext
             | NativeMethod::MapIteratorNext

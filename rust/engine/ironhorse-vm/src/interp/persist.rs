@@ -2911,6 +2911,9 @@ impl Interp {
                                 ReactionKind::FromAsyncMap(fa) => (9, fa_map[&fa], 0),
                                 ReactionKind::FromAsyncClose(fa) => (10, fa_map[&fa], 0),
                                 ReactionKind::FinallyAwait(rejected) => (11, rejected as u32, 0),
+                                // Refused by the persist gate above; never written.
+                                ReactionKind::AsyncFromSyncDone(p) => (13, p.0, 0),
+                                ReactionKind::AsyncFromSyncStep(p, it) => (14, p.0, it.0),
                             };
                             PromiseReactionRow {
                                 on_fulfilled: r.on_fulfilled,
@@ -4053,9 +4056,10 @@ impl Interp {
             if row.iterable != u32::MAX {
                 self.validate_restore_owner(row.iterable, ROW)?;
             }
-            if row.kind == 8 {
-                // Iterator.from caches the next value in an ordinary value
-                // holder; unlike the other kinds, this is no result object.
+            if row.kind == 8 || row.kind == 16 {
+                // Iterator.from and the async-from-sync wrapper cache the
+                // `next` value in an ordinary value holder; unlike the other
+                // kinds, this is no result object.
                 let holder = crate::value::SlotIndex(row.result);
                 if holder.is_null()
                     || holder.0 >= self.slots.capacity()
@@ -4073,7 +4077,7 @@ impl Interp {
         }
 
         for r in &rows {
-            if r.kind > 15 {
+            if r.kind > 16 {
                 return Err(RestoreError {
                     row: ROW,
                     reason: "malformed iterator state",
@@ -4161,6 +4165,21 @@ impl Interp {
                 8 => {
                     if r.iterable == crate::value::SlotIndex::NULL.0
                         || r.result == crate::value::SlotIndex::NULL.0
+                        || r.index != 0
+                        || r.done
+                        || !r.enum_keys.is_empty()
+                        || !r.str_bytes.is_empty()
+                    {
+                        return Err(RestoreError {
+                            row: ROW,
+                            reason: "malformed iterator state",
+                        });
+                    }
+                }
+                // The async-from-sync wrapper: `iterable` is the sync
+                // iterator it drives and never released.
+                16 => {
+                    if r.iterable == crate::value::SlotIndex::NULL.0
                         || r.index != 0
                         || r.done
                         || !r.enum_keys.is_empty()
