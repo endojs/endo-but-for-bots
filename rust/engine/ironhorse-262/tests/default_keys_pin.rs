@@ -14,26 +14,18 @@
 //! `xs-oracle/build.rs`. It then compares that table to `DEFAULT_KEYS`
 //! entry by entry, so a failure names the index and both strings.
 //!
-//! At the pin, the oracle builds with `mxImmutableArrayBuffers` 0 (the
-//! `xsCommon.h` default), so its XS interns none of the three Immutable
-//! ArrayBuffer names. `DEFAULT_KEYS` carries two of them. Neither feature
-//! setting reproduces the copy: with the flag on, XS also interns
-//! `sliceToImmutable`, which `DEFAULT_KEYS` lacks. Both departures are
-//! listed below and asserted to be exactly the differences, so the test
-//! fails if any other key drifts, and fails if the table is corrected
-//! without updating them: a meter release that settles on one build
-//! empties that build's list and lists the other build's differences.
+//! The oracle builds with `mxImmutableArrayBuffers` 1, matching `xst.h`.
+//! `DEFAULT_KEYS` carries two of the proposal's three names but lacks
+//! `sliceToImmutable`. With the flag off, those two become extra instead.
+//! Both profiles are checked so a meter release that settles the difference
+//! must update these exact lists.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use ironhorse_vm::default_keys::DEFAULT_KEYS;
 
-/// Keys in `DEFAULT_KEYS` that the oracle's XS does not intern at boot: the
-/// `#if mxImmutableArrayBuffers` names, a feature the oracle build leaves
-/// off and the engine does not implement. A runtime key with one of these
-/// names meters one `fxNewSlot` on XS and nothing on Ironhorse. Removing
-/// them changes `ironhorse_meter::digest`, so it waits for a meter release
-/// with its own `releases.rs` pin and `COST_TABLE_VERSION` bump.
+/// Keys in `DEFAULT_KEYS` that XS does not intern when the immutable
+/// ArrayBuffer feature is disabled.
 const KNOWN_EXTRA: &[&str] = &["immutable", "transferToImmutable"];
 
 /// Keys an XS built with `mxImmutableArrayBuffers` on interns that
@@ -250,29 +242,29 @@ fn default_keys_match_the_oracle_build_of_xs() {
     let pin = xs_default_keys(&flags);
     println!(
         "XS as the oracle builds it interns {} default keys; DEFAULT_KEYS has {}; \
-         known extra in DEFAULT_KEYS: {KNOWN_EXTRA:?}",
-        pin.len(),
-        DEFAULT_KEYS.len()
-    );
-    assert_matches_except(&pin, DEFAULT_KEYS, KNOWN_EXTRA, &[]);
-}
-
-#[test]
-fn default_keys_match_xs_with_immutable_array_buffers() {
-    let mut flags = oracle_flags();
-    assert_eq!(
-        flags.insert("mxImmutableArrayBuffers".into(), true),
-        Some(false),
-        "the oracle no longer builds with mxImmutableArrayBuffers off; revisit KNOWN_EXTRA"
-    );
-    let pin = xs_default_keys(&flags);
-    println!(
-        "XS with mxImmutableArrayBuffers interns {} default keys; DEFAULT_KEYS has {}; \
          missing from DEFAULT_KEYS: {MISSING_IF_IMMUTABLE:?}",
         pin.len(),
         DEFAULT_KEYS.len()
     );
     assert_matches_except(&pin, DEFAULT_KEYS, &[], MISSING_IF_IMMUTABLE);
+}
+
+#[test]
+fn default_keys_match_xs_without_immutable_array_buffers() {
+    let mut flags = oracle_flags();
+    assert_eq!(
+        flags.insert("mxImmutableArrayBuffers".into(), false),
+        Some(true),
+        "the oracle no longer builds with mxImmutableArrayBuffers on; revisit MISSING_IF_IMMUTABLE"
+    );
+    let pin = xs_default_keys(&flags);
+    println!(
+        "XS without mxImmutableArrayBuffers interns {} default keys; DEFAULT_KEYS has {}; \
+         known extra in DEFAULT_KEYS: {KNOWN_EXTRA:?}",
+        pin.len(),
+        DEFAULT_KEYS.len()
+    );
+    assert_matches_except(&pin, DEFAULT_KEYS, KNOWN_EXTRA, &[]);
 }
 
 #[test]

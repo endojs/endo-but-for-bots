@@ -132,14 +132,6 @@ const KEY_SET_DIFFERENCES: &[(&str, &[&str], &[&str])] = &[
         ],
     ),
     ("globalThis.ArrayBuffer", &[], &["fromBigInt"]),
-    // The immutable ArrayBuffer members: XS builds them under
-    // `mxImmutableArrayBuffers`, which `xst.h` sets and the oracle's
-    // `build.rs` does not yet.
-    (
-        "globalThis.ArrayBuffer.prototype",
-        &["immutable", "sliceToImmutable", "transferToImmutable"],
-        &[],
-    ),
     (
         "globalThis.AsyncDisposableStack.prototype",
         &[],
