@@ -906,6 +906,7 @@ pub(super) const INTRINSIC_KEY_ORDER: &[(&str, &[&str])] = &[
         "%RegExpStringIteratorPrototype%",
         &["next", "@@toStringTag"],
     ),
+    ("%StringIteratorPrototype%", &["next", "@@toStringTag"]),
     (
         "%IteratorHelperPrototype%",
         &["next", "return", "@@toStringTag"],
@@ -1254,6 +1255,7 @@ impl Interp {
             "%MapIteratorPrototype%" => self.map_iterator_proto,
             "%SetIteratorPrototype%" => self.set_iterator_proto,
             "%RegExpStringIteratorPrototype%" => self.regexp_string_iterator_proto,
+            "%StringIteratorPrototype%" => self.string_iterator_proto,
             "%IteratorHelperPrototype%" => self.iterator_helper_proto,
             "%WrapForValidIteratorPrototype%" => self.iterator_wrapper_proto,
             "%AsyncIteratorPrototype%" => self.instance_prototype(self.async_generator_proto),

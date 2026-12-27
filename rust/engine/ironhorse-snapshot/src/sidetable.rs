@@ -902,6 +902,7 @@ mod tests {
             "map_iterator_proto",
             "set_iterator_proto",
             "regexp_string_iterator_proto",
+            "string_iterator_proto",
             "date_proto",
             "locale_proto",
             "collator_proto",

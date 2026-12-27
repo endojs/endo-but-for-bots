@@ -1,4 +1,4 @@
-# The 100 rows grade-migrate could not place, sorted by hand (step 2 of
+# The 98 rows grade-migrate could not place, sorted by hand (step 2 of
 # ../README.md, "The spec grade") against the spec-grade
 # sweep of endot-ih at test262 be13516fb6441b950ba8a3df97eb34062c186972,
 # on the whole-tree lists as llm holds them.
@@ -31,8 +31,6 @@ built-ins/Function/S15.3_A3_T3.js:strict	skip:oracle-xs-script-decl-eval-framing
 built-ins/Function/S15.3_A3_T4.js:strict	skip:oracle-xs-script-decl-eval-framing	PASS	harness	the oracle shim compiles a strict Script as eval code, so its top-level declarations are not global properties there; Iron Horse alone returns normally
 built-ins/Function/S15.3_A3_T5.js:strict	skip:oracle-xs-script-decl-eval-framing	PASS	harness	the oracle shim compiles a strict Script as eval code, so its top-level declarations are not global properties there; Iron Horse alone returns normally
 built-ins/Function/S15.3_A3_T6.js:strict	skip:oracle-xs-script-decl-eval-framing	PASS	harness	the oracle shim compiles a strict Script as eval code, so its top-level declarations are not global properties there; Iron Horse alone returns normally
-built-ins/Iterator/from/primitives.js:sloppy	skip:non-primitive-completion	PASS	harness	the oracle renders the script's object completion value differently from Iron Horse; test262 ignores completion values, and Iron Horse alone returns normally
-built-ins/Iterator/from/primitives.js:strict	skip:non-primitive-completion	PASS	harness	the oracle renders the script's object completion value differently from Iron Horse; test262 ignores completion values, and Iron Horse alone returns normally
 built-ins/Object/defineProperty/15.2.3.6-4-625gs.js:strict	skip:oracle-xs-script-decl-eval-framing	PASS	harness	the oracle shim compiles a strict Script as eval code, so its top-level declarations are not global properties there; Iron Horse alone returns normally
 built-ins/Object/seal/seal-date.js:sloppy	skip:non-primitive-completion	PASS	harness	the oracle renders the script's object completion value differently from Iron Horse; test262 ignores completion values, and Iron Horse alone returns normally
 built-ins/Object/seal/seal-date.js:strict	skip:non-primitive-completion	PASS	harness	the oracle renders the script's object completion value differently from Iron Horse; test262 ignores completion values, and Iron Horse alone returns normally

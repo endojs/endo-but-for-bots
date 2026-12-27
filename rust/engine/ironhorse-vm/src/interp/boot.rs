@@ -311,6 +311,7 @@ impl Interp {
             )
             .as_bytes(),
         );
+        term(format!("string_iterator_proto={:?}", self.string_iterator_proto).as_bytes());
         term(format!("date_proto={:?}", self.date_proto).as_bytes());
         term(format!("locale_proto={:?}", self.locale_proto).as_bytes());
         term(format!("collator_proto={:?}", self.collator_proto).as_bytes());
@@ -890,6 +891,13 @@ impl Interp {
             "next",
             regexp_string_next,
         ));
+        // `%StringIteratorPrototype%`: the String iterators' own prototype
+        // (XS's `mxStringIteratorPrototype`), with a `next` that refuses an
+        // Array iterator as `%ArrayIteratorPrototype%.next` refuses it.
+        self.string_iterator_proto = self.slots.alloc(Slot::instance(self.iterator_proto));
+        let string_next = self.alloc_named_method(NativeMethod::StringIteratorNext, "next", 0);
+        self.proto_methods
+            .push((self.string_iterator_proto, "next", string_next));
         // `Array.isArray` — a static bound as an own property of the `Array`
         // constructor instance (not the prototype).
         if let Some(&array_ctor) = self.intrinsics.get("Array") {

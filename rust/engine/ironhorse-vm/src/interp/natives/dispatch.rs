@@ -2392,6 +2392,7 @@ impl Interp {
             | NativeMethod::EnumeratorNext
             | NativeMethod::MapIteratorNext
             | NativeMethod::SetIteratorNext
+            | NativeMethod::StringIteratorNext
             | NativeMethod::RegExpStringIteratorNext
             | NativeMethod::IteratorFrom
             | NativeMethod::IteratorConcat
@@ -5517,20 +5518,31 @@ impl Interp {
     ) -> Result<NativeResult, Step> {
         let _ = (base, argc, code, this, arg0);
         let result: Slot = match m {
-            // `%ArrayIteratorPrototype%.next()`.
+            // `%ArrayIteratorPrototype%.next()`: an Array iterator (kinds 0
+            // to 2) alone, not a String iterator (kind 4), which has no
+            // [[IteratedArrayLike]] slot.
             NativeMethod::ArrayIteratorNext => {
                 let iter = match this.value {
                     Payload::Reference(i)
-                        if self
-                            .iterators
-                            .get(&i)
-                            .is_some_and(|state| state.kind <= 4 && state.kind != 3) =>
+                        if self.iterators.get(&i).is_some_and(|state| state.kind <= 2) =>
                     {
                         i
                     }
                     _ => return Err(self.catchable_type_error_msg("this: not an iterator".into())),
                 };
                 self.array_iterator_next(code, iter)?
+            }
+            // `%StringIteratorPrototype%.next()`: a String iterator alone.
+            NativeMethod::StringIteratorNext => {
+                let iter = match this.value {
+                    Payload::Reference(i)
+                        if self.iterators.get(&i).is_some_and(|state| state.kind == 4) =>
+                    {
+                        i
+                    }
+                    _ => return Err(self.catchable_type_error_msg("this: not an iterator".into())),
+                };
+                self.string_iterator_next(iter)?
             }
             // The for-in enumerator's own `next`, which only an enumerator a
             // program captured (through `%IteratorPrototype%.return`) can

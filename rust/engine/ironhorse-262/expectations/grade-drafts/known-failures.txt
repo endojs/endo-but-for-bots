@@ -1149,12 +1149,6 @@ built-ins/Array/prototype/values/resizable-buffer.js:sloppy
 built-ins/Array/prototype/values/resizable-buffer.js:strict
 built-ins/ArrayBuffer/proto-from-ctor-realm.js:sloppy
 built-ins/ArrayBuffer/proto-from-ctor-realm.js:strict
-built-ins/ArrayIteratorPrototype/Symbol.toStringTag/property-descriptor.js:sloppy
-built-ins/ArrayIteratorPrototype/Symbol.toStringTag/property-descriptor.js:strict
-built-ins/ArrayIteratorPrototype/Symbol.toStringTag/value-direct.js:sloppy
-built-ins/ArrayIteratorPrototype/Symbol.toStringTag/value-direct.js:strict
-built-ins/ArrayIteratorPrototype/Symbol.toStringTag/value-from-to-string.js:sloppy
-built-ins/ArrayIteratorPrototype/Symbol.toStringTag/value-from-to-string.js:strict
 built-ins/AsyncDisposableStack/is-a-constructor.js:sloppy
 built-ins/AsyncDisposableStack/is-a-constructor.js:strict
 built-ins/AsyncDisposableStack/proto-from-ctor-realm.js:sloppy
@@ -1889,10 +1883,6 @@ built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-109.js:sloppy
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-109.js:strict
 built-ins/Object/proto-from-ctor-realm.js:sloppy
 built-ins/Object/proto-from-ctor-realm.js:strict
-built-ins/Object/prototype/toString/symbol-tag-array-builtin.js:sloppy
-built-ins/Object/prototype/toString/symbol-tag-array-builtin.js:strict
-built-ins/Object/prototype/toString/symbol-tag-string-builtin.js:sloppy
-built-ins/Object/prototype/toString/symbol-tag-string-builtin.js:strict
 built-ins/Promise/allKeyed/arg-is-function.js:sloppy
 built-ins/Promise/allKeyed/arg-is-function.js:strict
 built-ins/Promise/allKeyed/arg-not-object-reject-bigint.js:sloppy
@@ -3309,8 +3299,6 @@ built-ins/String/prototype/toString/non-generic-realm.js:sloppy
 built-ins/String/prototype/toString/non-generic-realm.js:strict
 built-ins/String/prototype/valueOf/non-generic-realm.js:sloppy
 built-ins/String/prototype/valueOf/non-generic-realm.js:strict
-built-ins/StringIteratorPrototype/Symbol.toStringTag.js:sloppy
-built-ins/StringIteratorPrototype/Symbol.toStringTag.js:strict
 built-ins/SuppressedError/proto-from-ctor-realm.js:sloppy
 built-ins/SuppressedError/proto-from-ctor-realm.js:strict
 built-ins/Symbol/asyncDispose/cross-realm.js:sloppy
