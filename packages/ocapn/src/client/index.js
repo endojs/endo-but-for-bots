@@ -45,7 +45,11 @@ const handleActiveSessionMessageData = (
       `Unexpected error while processing active session message:`,
       err,
     );
+    // Tell the peer why the session ends, then abort the session the same
+    // way a received op:abort or a closed socket does, so that every
+    // outstanding promise rejects and later sends fail at once.
     sendAbortAndClose(connection, 'internal error');
+    session.ocapn.abort(/** @type {Error} */ (err));
     sessionManager.endSession(session);
   }
 };
