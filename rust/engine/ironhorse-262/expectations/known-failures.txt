@@ -15925,10 +15925,6 @@ language/module-code/top-level-await/unobservable-global-async-evaluation-count-
 language/module-code/top-level-await/void-await-expr.js:sloppy
 language/module-code/top-level-await/while-dynamic-evaluation.js:sloppy
 language/module-code/verify-dfs.js:sloppy
-language/statements/async-generator/yield-star-promise-not-unwrapped.js:sloppy
-language/statements/async-generator/yield-star-promise-not-unwrapped.js:strict
-language/statements/async-generator/yield-star-return-then-getter-ticks.js:sloppy
-language/statements/async-generator/yield-star-return-then-getter-ticks.js:strict
 language/statements/await-using/initializer-Symbol.asyncDispose-disposed-at-end-of-imported-module.js:sloppy
 language/statements/await-using/initializer-Symbol.asyncDispose-disposed-at-end-of-module.js:sloppy
 language/statements/await-using/initializer-Symbol.dispose-disposed-at-end-of-imported-module.js:sloppy
