@@ -1,9 +1,49 @@
 import { ZERO_N } from '@endo/nat';
 import { makeCodec, makeListCodecFromEntryCodec } from '../syrup/codec.js';
+import { compareUint8Arrays } from '../bytewise-compare.js';
 
 /** @import { SyrupCodec } from '../syrup/codec.js' */
 
 const quote = JSON.stringify;
+
+const textEncoder = new TextEncoder();
+
+/**
+ * The bytes of a string key as Syrup encodes it: its UTF-8 length in
+ * decimal, `"`, then its UTF-8 bytes.
+ *
+ * @param {string} key
+ * @returns {Uint8Array}
+ */
+const encodeSyrupStringKey = key => {
+  const bytes = textEncoder.encode(key);
+  const prefix = textEncoder.encode(`${bytes.length}"`);
+  const encoded = new Uint8Array(prefix.length + bytes.length);
+  encoded.set(prefix, 0);
+  encoded.set(bytes, prefix.length);
+  return encoded;
+};
+
+/**
+ * Sorts struct keys in Syrup's canonical dictionary order: bytewise over
+ * each key's Syrup encoding, as the generic Syrup dictionary codec does
+ * (`DictionaryCodec` in `../syrup/js-representation.js`). This compares
+ * UTF-8 bytes, not JavaScript's UTF-16 code units, and because the encoding
+ * starts with the key's byte length in decimal, `2"op` sorts before
+ * `3"key`.
+ *
+ * @param {string[]} keys
+ * @returns {string[]}
+ */
+export const sortStructKeys = keys => {
+  const encoded = new Map(keys.map(key => [key, encodeSyrupStringKey(key)]));
+  return [...keys].sort((a, b) =>
+    compareUint8Arrays(
+      /** @type {Uint8Array} */ (encoded.get(a)),
+      /** @type {Uint8Array} */ (encoded.get(b)),
+    ),
+  );
+};
 
 // Allows positive integers only. Zero is not allowed.
 export const PositiveIntegerCodec = makeCodec('PositiveInteger', {
@@ -115,8 +155,12 @@ export const makeStructCodecForValues = (codecName, getValuesCodec) => {
   return makeCodec(codecName, {
     read(syrupReader) {
       const ValuesCodec = getValuesCodec();
+      /** @type {Set<string>} */
+      const seenKeys = new Set();
       /** @type {string | undefined} */
       let lastKey;
+      /** @type {Uint8Array | undefined} */
+      let lastEncodedKey;
       syrupReader.enterDictionary();
       const result = {};
       while (!syrupReader.peekDictionaryEnd()) {
@@ -124,19 +168,23 @@ export const makeStructCodecForValues = (codecName, getValuesCodec) => {
         const start = syrupReader.index;
         /** @type {string} */
         const key = syrupReader.readString();
-        if (lastKey !== undefined) {
-          if (key === lastKey) {
-            throw new Error(
-              `OcapnStruct must have unique keys, got repeated ${quote(key)} at index ${start} of ${syrupReader.name}`,
-            );
-          }
-          if (key < lastKey) {
-            throw new Error(
-              `OcapnStruct keys must be in bytewise sorted order, got ${quote(key)} immediately after ${quote(lastKey)} at index ${start} of ${syrupReader.name}`,
-            );
-          }
+        if (seenKeys.has(key)) {
+          throw new Error(
+            `OcapnStruct must have unique keys, got repeated ${quote(key)} at index ${start} of ${syrupReader.name}`,
+          );
+        }
+        seenKeys.add(key);
+        const encodedKey = encodeSyrupStringKey(key);
+        if (
+          lastEncodedKey !== undefined &&
+          compareUint8Arrays(encodedKey, lastEncodedKey) < 0
+        ) {
+          throw new Error(
+            `OcapnStruct keys must be in canonical Syrup order, got ${quote(key)} immediately after ${quote(lastKey)} at index ${start} of ${syrupReader.name}`,
+          );
         }
         lastKey = key;
+        lastEncodedKey = encodedKey;
         // Value can be any Passable.
         const value = ValuesCodec.read(syrupReader);
         result[key] = value;
@@ -146,8 +194,7 @@ export const makeStructCodecForValues = (codecName, getValuesCodec) => {
     },
     write(value, syrupWriter) {
       const ValuesCodec = getValuesCodec();
-      const keys = Object.keys(value);
-      keys.sort();
+      const keys = sortStructKeys(Object.keys(value));
       syrupWriter.enterDictionary(keys.length);
       for (const key of keys) {
         syrupWriter.writeString(key);
