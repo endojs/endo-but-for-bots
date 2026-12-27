@@ -93,6 +93,16 @@ walk).
   is covered by `ingest_walks_bare_import_into_separate_compartment`
   in the test suite plus a hand smoke-test of the CLI binary.
 
+- **Phase 6** (standalone half): `endor run --cas <CASK path>
+  --powers <name path> --registry <url | @.registry>` takes the inputs
+  of the daemon's `make`. `rust/endo/src/run_target.rs` parses a CASK
+  path (`@HASH`, colon segments, a bare name, a trailing `:` for a
+  cell) and resolves `@HASH:seg:seg` in place against the local store,
+  a blob as a ZIP; `--powers` admits only `@.none` standalone and
+  `--registry` only `@.registry` or a URL. `--cas-dir` now names the
+  store for every standalone run. See § Phase 6 for the rest and its
+  open questions.
+
 ### Reconciliation with the registry-cache resolver
 
 While this PR was in review, `llm` shipped a *second*, independently
@@ -477,8 +487,13 @@ endor run [options] <path-or-hash>
 
 Options:
   -e, --engine <engine>   Engine to use (default: xs)
-  --cas <hash>            Run from CAS root hash directly
-  --cas-dir <path>        CAS directory (default: state/store-sha256)
+  --cas <CASK path>       Run from a CASK path (Phase 6); a bare
+                          root hash still works
+  --cas-dir <path>        CAS directory (default: endor-cas under the
+                          temporary directory)
+  --powers <name path>    The guest's powers (Phase 6)
+  --registry <url | name path>
+                          The package registry (Phase 6)
   --no-cas                Don't use CAS (current behavior, for compat)
 ```
 
@@ -596,6 +611,145 @@ deferred; see the Status section's deviation and fixture-parity notes.
    dependency-kind behavior, and deterministic CAS trees. The fixture-parity
    integration suite independently checks 32 compartment-mapper fixtures and
    accounts for every fixture through its drift guard.
+
+### Phase 6: Run from a CASK path, with powers and a registry
+
+**Status**: the standalone half is implemented
+(`rust/endo/src/run_target.rs`, wired into `endor run`). Fetching from a
+CASK relay, root-tree names, cells and powers other than none wait on
+the open questions below.
+
+Phases 2 to 5 close half a circle: a ZIP, a directory or an entry module
+goes into the content store, and `endor run --cas <hash>` reruns from the
+root hash a run prints. Phase 6 closes the other half. `endor run` takes
+the same inputs as the daemon's
+`make(rootDirectory, entryPetnamePath, registry, powers)`, with the root
+directory named as a path in CASK, the Content Address Store of Kilobyte
+blocks.
+
+#### Grammar
+
+```
+endor run [-e xs] [--cas <CASK path>] [--cas-dir <dir>]
+          [--powers <name path>] [--registry <url | name path>]
+          [--offline] [--node-modules] [<archive.zip | dir/ | entry.js>]
+
+CASK path  := root (":" segment)* [":"]
+root       := "@" HASH | HASH | name
+name path  := first ("/" name)*
+first      := "@." special | "@" special | name
+special    := [a-z][a-z0-9-]{0,127}
+```
+
+The flags belong to `endor run`, not to a top-level `endor --powers`:
+they are the inputs of one run, and `endor daemon`, `start`, `worker`
+and the rest have no guest to grant them to.
+
+A CASK path uses CASK's own vocabulary (CASK's `README.md`, "The root
+tree and named entries"): `@HASH` names a hash directly, a bare name and
+colon-separated segments name entries from the store's root tree, and a
+trailing `:` marks a cell. A bare 64-digit hash, the form `--cas` took
+before, still reads as `@HASH`. A name path is the `endo` command line's:
+`/`-separated pet names, the first optionally a special name after the
+`@` subject introducer, spelled with the `.` special-name prefix
+(`@.registry`, `@.none`).
+
+#### Mapping onto `make`
+
+| `make` argument | `endor run` |
+|---|---|
+| `rootDirectory` | `--cas <CASK path>`, or the positional input once ingested: the tree with `compartment-map.json` at its root |
+| `entryPetnamePath` | the compartment map's `entry`; for an entry module (Phases 4 and 5, PR #279's entry form) the synthesized map names that module |
+| `registry` | `--registry`; absent or `@.registry` is endor's own registry cache, configured from `.npmrc` as before; a value that does not begin with `@` is an npm registry URL, as before |
+| `powers` | `--powers`; absent or `@.none` grants nothing, as every standalone run has so far |
+
+#### Resolving a CASK path
+
+Standalone `endor` resolves a CASK path **in place** against its local
+content store (`--cas-dir`, default `endor-cas` under the temporary
+directory): from an `@HASH` root, each segment walks one tree manifest.
+A path that ends at a tree is the program's root directory. A path that
+ends at a blob is read as a ZIP archive and ingested first, so a ZIP
+stored as one blob runs, and converges on the same root as its
+directory. Nothing is copied: the local store is already content
+addressed and every read is by hash.
+
+A path whose root is a bare name, or that ends in `:` (a cell), needs a
+CASK store's root tree and cell bank, which standalone `endor` lacks;
+both are refused (exit 2) with a message that says so. When `endor`
+reaches a CASK relay (a locator with `via`), the path will be **fetched
+and verified into the local store**, with the copy semantics the content
+locators design chose for `loadContent`
+([endo-content-locators-magnet-urn](endo-content-locators-magnet-urn.md),
+decision 10), then run as above.
+
+#### CASK block hashes and the content store's roots
+
+They differ, so a directory ingested by Phase 3 has **no CASK address
+without re-encoding**; a mapping is needed.
+
+- The content store hashes a blob as the SHA-256 of its whole content,
+  and a tree as the SHA-256 of its JSON manifest.
+- CASK hashes a plain block (height 0, no links, at most 1,024 bytes of
+  data) as the SHA-256 of its data, and every other block as the SHA-256
+  of its occupied bytes, zero-padded to 1,024, followed by its footer
+  (CASK `doc/design/block-hash.md`, option B). A blob over one block is a
+  chunked tree of blocks, and a directory is a `caskdir` stream whose
+  child hashes sit in the block links.
+
+The two agree only on a blob of at most 1,024 bytes; no tree ever
+agrees. The same split shows in IPLD: a CID names a codec and a
+multihash, so the same bytes under the raw codec and under a structured
+codec (`dag-pb`, `dag-cbor`) get different CIDs, and only a raw leaf's
+digest is the SHA-256 of the file. The choice between re-encoding at
+ingest (two roots per program, CASK's and the store's) and a lasting
+table from store root to CASK root is open question 2. The content
+locators design reserves the readable-tree hash for this change
+(decision 11).
+
+Until then, `@HASH` in `endor run --cas` names a root of the local
+content store, the hash every run prints.
+
+#### Powers, standalone and under the daemon
+
+Standalone `endor` has no pet store, so it cannot look up a name: only
+the no-powers special name resolves (`@.none`, also the older `@none`
+that `endo run` takes by default). Any other well-formed name is a
+missing power, refused with exit 2 before any input is read. Under the
+daemon, `--powers` would name a pet-name path in the caller's directory,
+as `endo run … --powers @agent` does today, and `make` receives what it
+names; that path needs `endor run` to reach a running daemon, which is
+not in this phase.
+
+#### Tests
+
+`run_target::tests` covers each flag's forms and refusals (a bad CASK
+path, an unresolvable one, a missing power, a malformed special name)
+and two round trips: a directory ingested, then addressed as
+`@<root>` and as `@<top>:apps:hello` inside a larger tree, loads the
+same archive as the directory; a ZIP stored as one blob loads the same
+archive and root as its directory. `endor`'s own tests check that a
+`--powers` value is never taken for the positional input and that the
+flags admit only what standalone `endor` can grant.
+
+#### Open questions
+
+1. `--registry` already takes an npm registry URL. This phase keeps the
+   URL and reads a value beginning with `@` as a name path. Keep both,
+   or move the URL to its own flag?
+2. A directory's CASK address: re-encode into CASK blocks at ingest, or
+   keep a table from store root to CASK root? And should `@HASH` be
+   reserved for CASK block hashes, with the store's roots spelled
+   another way?
+3. The special-name spelling for powers: `@.none` under the `.` rule,
+   while `endo run` still defaults to `@none`. This phase takes both.
+4. Should standalone `endor` ever grant powers (a host endowment by a
+   special name), or is `@.none` the only standalone answer?
+5. Should `endor run` take an entry pet-name path (`--entry`, or a
+   `.main` entry inside a CASK directory) that overrides the compartment
+   map's `entry`?
+6. Fetching from a CASK relay means depending on CASK's Rust crates from
+   this repository. May it, and through which locator form?
 
 ## Design decisions
 
