@@ -1514,6 +1514,12 @@ test('decode error in an active session aborts it: outstanding questions reject 
 
     const errorA = await t.throwsAsync(questionFromA, { instanceOf: Error });
     t.regex(errorA.message, /Session disconnected/);
+    // The session ends for the decode error itself, not for a failure to
+    // render the undecodable bytes for the log.
+    t.regex(
+      /** @type {Error} */ (errorA.cause).message,
+      /^OcapnMessageUnion: read failed/,
+    );
 
     // A later call on a reference from that session rejects at once.
     const laterError = await t.throwsAsync(

@@ -1429,7 +1429,11 @@ export const makeOcapn = (
         // before it ends the connection.
         const problematicBytes = data.slice(start);
         logger.error(`Message decode error:`);
-        logger.error(codec.diagnose(problematicBytes));
+        try {
+          logger.error(codec.diagnose(problematicBytes));
+        } catch (diagnoseError) {
+          logger.error(`Unable to diagnose message bytes:`, diagnoseError);
+        }
         throw err;
       }
       dispatch(message);
