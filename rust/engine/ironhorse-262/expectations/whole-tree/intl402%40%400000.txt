@@ -13,8 +13,8 @@ intl402/fallback-locales-are-supported.js sloppy skip:oracle-host-missing-intl
 intl402/fallback-locales-are-supported.js strict skip:oracle-host-missing-intl
 intl402/language-tags-canonicalized.js sloppy skip:oracle-host-missing-global:Intl
 intl402/language-tags-canonicalized.js strict skip:oracle-host-missing-global:Intl
-intl402/language-tags-invalid.js sloppy skip:oracle-host-missing-global:Intl
-intl402/language-tags-invalid.js strict skip:oracle-host-missing-global:Intl
+intl402/language-tags-invalid.js sloppy skip:oracle-host-missing-intl
+intl402/language-tags-invalid.js strict skip:oracle-host-missing-intl
 intl402/language-tags-valid.js sloppy skip:oracle-host-missing-intl
 intl402/language-tags-valid.js strict skip:oracle-host-missing-intl
 intl402/language-tags-with-underscore.js sloppy skip:oracle-host-missing-intl
@@ -27,8 +27,8 @@ intl402/supportedLocalesOf-duplicate-elements-removed.js sloppy skip:oracle-host
 intl402/supportedLocalesOf-duplicate-elements-removed.js strict skip:oracle-host-missing-intl
 intl402/supportedLocalesOf-empty-and-undefined.js sloppy skip:oracle-host-missing-intl
 intl402/supportedLocalesOf-empty-and-undefined.js strict skip:oracle-host-missing-intl
-intl402/supportedLocalesOf-locales-arg-coered-to-object.js sloppy skip:oracle-host-missing-global:Intl
-intl402/supportedLocalesOf-locales-arg-coered-to-object.js strict skip:oracle-host-missing-global:Intl
+intl402/supportedLocalesOf-locales-arg-coered-to-object.js sloppy skip:oracle-host-missing-intl
+intl402/supportedLocalesOf-locales-arg-coered-to-object.js strict skip:oracle-host-missing-intl
 intl402/supportedLocalesOf-locales-arg-empty-array.js sloppy skip:oracle-host-missing-intl
 intl402/supportedLocalesOf-locales-arg-empty-array.js strict skip:oracle-host-missing-intl
 intl402/supportedLocalesOf-returned-array-elements-are-not-frozen.js sloppy skip:oracle-host-missing-intl

@@ -221,6 +221,169 @@ impl Interp {
         Ok(())
     }
 
+    /// GlobalDeclarationInstantiation steps 5.c-d (ECMA-262 16.1.7) for a
+    /// top-level Script: the first of its top-level lexical names that
+    /// names a non-configurable own property of the global object
+    /// (HasRestrictedGlobalProperty), which must be a `SyntaxError` before
+    /// any declaration is instantiated.
+    ///
+    /// The compiler codes a Script with XS's eval shape, so its top-level
+    /// lexical names are not in the frame when the `var` hoist runs. They
+    /// are read from the prologue instead, which `fxScopeCodingEval` lays
+    /// out after `BEGIN` as either `RESERVE`, one `NEW_LOCAL`/`NULL` or
+    /// `UNDEFINED`/`VAR_LOCAL`/`POP` group per `var` or function,
+    /// `EVAL_ENVIRONMENT`, `RESERVE` and the lexical `NEW_LOCAL`/
+    /// `NEW_CLOSURE` run (the hoist branch), or `RESERVE` and that run alone
+    /// (a strict Script with nothing to hoist). XS reaches the same check in
+    /// `fxRunProgramEnvironment` only for a program parsed with its program
+    /// shape, so it completes `let undefined;`. Read-only and unmetered.
+    ///
+    /// When the Script's first statement is a block or a loop head with
+    /// lexical declarations of its own, their run follows the Script's with
+    /// nothing between them; [`Self::script_lexical_count`] tells the two
+    /// apart, and runs only when the run names a restricted global.
+    pub(super) fn script_restricted_lexical(&self, code: &[u8], start: usize) -> Option<u16> {
+        use crate::opcode::{encoded_instruction_len, Opcode::*};
+        let op_at = |pc: usize| code.get(pc).and_then(|&byte| Opcode::from_u8(byte));
+        let next = |pc: usize| {
+            encoded_instruction_len(code, pc)
+                .filter(|&len| len > 0)
+                .map(|len| pc + len)
+        };
+        let skip_reserve = |pc: usize| match op_at(pc) {
+            Some(XS_CODE_RESERVE_1 | XS_CODE_RESERVE_2) => next(pc).unwrap_or(pc),
+            _ => pc,
+        };
+        // The hoist branch: skip the `var`/function groups to the
+        // `EVAL_ENVIRONMENT` that ends them, if there is one.
+        let mut pc = skip_reserve(start);
+        let mut hoist = None;
+        loop {
+            match op_at(pc) {
+                Some(XS_CODE_EVAL_ENVIRONMENT) => {
+                    hoist = next(pc).map(skip_reserve);
+                    break;
+                }
+                Some(XS_CODE_NEW_LOCAL) => {
+                    let group = next(pc)
+                        .filter(|&pc| matches!(op_at(pc), Some(XS_CODE_NULL | XS_CODE_UNDEFINED)))
+                        .and_then(next)
+                        .filter(|&pc| {
+                            matches!(op_at(pc), Some(XS_CODE_VAR_LOCAL_1 | XS_CODE_VAR_LOCAL_2))
+                        })
+                        .and_then(next)
+                        .filter(|&pc| op_at(pc) == Some(XS_CODE_POP))
+                        .and_then(next);
+                    match group {
+                        Some(after) => pc = after,
+                        None => break,
+                    }
+                }
+                _ => break,
+            }
+        }
+        let mut pc = hoist.unwrap_or_else(|| skip_reserve(start));
+        let mut names = Vec::new();
+        let mut restricted = None;
+        while let Some(XS_CODE_NEW_LOCAL | XS_CODE_NEW_CLOSURE) = op_at(pc) {
+            let name = u16::from_le_bytes([*code.get(pc + 1)?, *code.get(pc + 2)?]);
+            if restricted.is_none() && name != 0 {
+                if let Some(&property) = self.environment.global_props.get(&name) {
+                    if self.slots.get(property).flag & XS_DONT_DELETE_FLAG != 0 {
+                        restricted = Some(names.len());
+                    }
+                }
+            }
+            names.push(name);
+            pc = next(pc)?;
+        }
+        let first = restricted?;
+        let count = Self::script_lexical_count(code, pc, names.len());
+        names[..count]
+            .iter()
+            .enumerate()
+            .find_map(|(index, &name)| {
+                let property = *self.environment.global_props.get(&name)?;
+                (index >= first
+                    && name != 0
+                    && self.slots.get(property).flag & XS_DONT_DELETE_FLAG != 0)
+                    .then_some(name)
+            })
+    }
+
+    /// How many of the `run` scope slots a Script's prologue declares (see
+    /// [`Self::script_restricted_lexical`]) are the Script's own, the rest
+    /// being those of a first statement that opens a scope. A scope's slots
+    /// are unwound when it ends, and the Script's never are, so this walks
+    /// the Script's own code from `pc`, the end of the run, keeping the live
+    /// slot count: `NEW_LOCAL`, `NEW_CLOSURE` and `NEW_TEMPORARY` add one,
+    /// an `UNWIND` takes its count off, and the least count reached is the
+    /// answer. A nested function's body (a `CODE` operand is its length) is
+    /// skipped. An `UNWIND` followed by a `BRANCH` is passed over, since a
+    /// `break` or `continue` unwinds that way on its exit path; a loop body
+    /// that ends that way only makes the answer larger, so a doubtful walk
+    /// errs toward refusing, as does a walk that cannot decode.
+    /// Read-only and unmetered.
+    fn script_lexical_count(code: &[u8], mut pc: usize, run: usize) -> usize {
+        use crate::opcode::{encoded_instruction_len, Opcode::*};
+        let op_at = |pc: usize| code.get(pc).and_then(|&byte| Opcode::from_u8(byte));
+        let mut live = run;
+        let mut least = run;
+        while pc < code.len() {
+            let (Some(op), Some(len)) = (op_at(pc), encoded_instruction_len(code, pc)) else {
+                return run;
+            };
+            if len == 0 {
+                return run;
+            }
+            let operand = |width: usize| {
+                (0..width).try_fold(0usize, |value, byte| {
+                    Some(value | usize::from(*code.get(pc + 1 + byte)?) << (8 * byte))
+                })
+            };
+            match op {
+                XS_CODE_NEW_LOCAL | XS_CODE_NEW_CLOSURE | XS_CODE_NEW_TEMPORARY => live += 1,
+                XS_CODE_UNWIND_1 | XS_CODE_UNWIND_2 => {
+                    let exits = matches!(
+                        op_at(pc + len),
+                        Some(XS_CODE_BRANCH_1 | XS_CODE_BRANCH_2 | XS_CODE_BRANCH_4)
+                    );
+                    if !exits {
+                        let width = if op == XS_CODE_UNWIND_1 { 1 } else { 2 };
+                        let Some(count) = operand(width) else {
+                            return run;
+                        };
+                        let Some(rest) = live.checked_sub(count) else {
+                            return run;
+                        };
+                        live = rest;
+                        least = least.min(live);
+                    }
+                }
+                XS_CODE_CODE_1
+                | XS_CODE_CODE_2
+                | XS_CODE_CODE_4
+                | XS_CODE_CODE_ARCHIVE_1
+                | XS_CODE_CODE_ARCHIVE_2
+                | XS_CODE_CODE_ARCHIVE_4 => {
+                    let width = match op {
+                        XS_CODE_CODE_1 | XS_CODE_CODE_ARCHIVE_1 => 1,
+                        XS_CODE_CODE_2 | XS_CODE_CODE_ARCHIVE_2 => 2,
+                        _ => 4,
+                    };
+                    let Some(body) = operand(width) else {
+                        return run;
+                    };
+                    pc += len + body;
+                    continue;
+                }
+                _ => {}
+            }
+            pc += len;
+        }
+        least
+    }
+
     /// The global object's [[Prototype]] when `name` is an inherited (not
     /// own) global binding: `HasProperty` on the global walks its chain, so
     /// the question goes to the global's actual prototype rather than a fixed

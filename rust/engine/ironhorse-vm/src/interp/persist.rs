@@ -2592,7 +2592,12 @@ impl Interp {
                     self.validate_restore_owner(value.next.0, ROW)?;
                 }
                 (Kind::EnvReference, Payload::Reference(receiver)) => {
-                    if value.id != 0 || value.flag != 0 {
+                    // The strict unresolvable mark rides only the global
+                    // sentinel (`SlotIndex(0)`, no base).
+                    let unresolvable = value.flag == crate::value::UNRESOLVABLE_REFERENCE
+                        && receiver.0 == 0
+                        && value.next.is_null();
+                    if value.id != 0 || (value.flag != 0 && !unresolvable) {
                         return Err(refuse("invalid suspended environment reference"));
                     }
                     if receiver.is_null() {

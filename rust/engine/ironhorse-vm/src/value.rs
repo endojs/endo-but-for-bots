@@ -705,6 +705,13 @@ pub fn canonicalize_nan(n: f64) -> f64 {
 /// the receiver's own.
 pub const SUPER_PRIMITIVE_RECEIVER: u8 = 0x80;
 
+/// The `flag` bit of the global [`Kind::EnvReference`] sentinel that
+/// `EVAL_REFERENCE` pushes in strict code for a name no binding resolved:
+/// an unresolvable reference, which `SET_VARIABLE` refuses with a
+/// `ReferenceError` even if the right-hand side has since created the global
+/// (ECMA-262 6.2.5.6 step 3.a).
+pub const UNRESOLVABLE_REFERENCE: u8 = 0x40;
+
 impl Slot {
     /// The computed super reference `SUPER_AT` leaves for
     /// `GET_SUPER_AT`/`SET_SUPER_AT`: an [`Kind::EnvReference`] carrying the
