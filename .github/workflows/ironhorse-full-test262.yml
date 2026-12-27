@@ -1,8 +1,11 @@
 # A bounded, resumable whole-tree sweep runs nightly with a committed
 # per-mode expectation ratchet and the spec grade (Iron Horse alone, normal
 # grading against expectations/known-failures.txt, whose list may only
-# shrink). Manual bounded subtrees remain useful for investigation; ordinary
-# PR CI gates the complete checked-in Ironhorse corpus.
+# shrink). test262's staging/ tree and the supplemental profiles (other
+# engines' own suites, rust/engine/ironhorse-262/profiles/) are scored apart
+# and are informational: neither fails the night. Manual bounded subtrees
+# remain useful for investigation; ordinary PR CI gates the complete
+# checked-in Ironhorse corpus.
 name: Ironhorse full test262 sweep
 
 on:
@@ -222,6 +225,42 @@ jobs:
           echo "$status" > "$GITHUB_WORKSPACE/test262-report-staging.status"
           exit "$status"
 
+      - name: Cache supplemental profile fixtures
+        # Each fixture is pinned by SHA-256 in the manifest, which keys the
+        # cache; `profiles.py fetch` re-checks every digest either way.
+        if: always()
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/profile-fixtures
+          key: ih262-profile-fixtures-${{ hashFiles('rust/engine/ironhorse-262/profiles/manifest.tsv') }}
+
+      - name: Supplemental profiles, scored apart (informational)
+        # Other engines' and libraries' own suites, graded on Iron Horse alone
+        # against each profile's own known-failures list
+        # (rust/engine/ironhorse-262/profiles/README.md). They sit outside the
+        # bar: this step never fails the night, and the summary reports each
+        # profile's grade and the step's exit status.
+        if: always()
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          status=0
+          profiles=rust/engine/ironhorse-262/scripts/profiles.py
+          target="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/rust/engine/target}"
+          # One && chain: `set -e` does not apply inside an `||` list.
+          python3 -m unittest discover -s rust/engine/ironhorse-262/scripts -p 'test_*.py' &&
+            cargo build --locked --release --manifest-path rust/engine/Cargo.toml \
+              -p ironhorse-262 --bin endot-ih &&
+            python3 "$profiles" fetch --cache "$RUNNER_TEMP/profile-fixtures" &&
+            python3 "$profiles" build --cache "$RUNNER_TEMP/profile-fixtures" \
+              --out "$RUNNER_TEMP/profiles" &&
+            python3 "$profiles" run --out "$RUNNER_TEMP/profiles" \
+              --endot-ih "$target/release/endot-ih" \
+              --report "$GITHUB_WORKSPACE/profiles-report" ||
+            status=$?
+          echo "$status" > "$GITHUB_WORKSPACE/profiles-report.status"
+          exit "$status"
+
       - name: Summarize
         if: always()
         run: |
@@ -241,6 +280,14 @@ jobs:
             echo '```yaml' >> "$GITHUB_STEP_SUMMARY"
             head -n 200 "$grade" >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          profiles="$GITHUB_WORKSPACE/profiles-report/summary.md"
+          if [ -f "$profiles" ] || [ -f "$GITHUB_WORKSPACE/profiles-report.status" ]; then
+            echo '## Supplemental profiles, scored apart (informational)' >> "$GITHUB_STEP_SUMMARY"
+            echo "Profiles step exit status: $(cat "$GITHUB_WORKSPACE/profiles-report.status" 2>/dev/null || echo unknown); it never fails the night. A profile's status is fail when it has a FAIL (a new failure) or an XPASS (a fixed row still listed)." >> "$GITHUB_STEP_SUMMARY"
+            if [ -f "$profiles" ]; then
+              cat "$profiles" >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
           staging="$GITHUB_WORKSPACE/test262-report-staging/grade-summary.txt"
           if [ -f "$staging" ]; then
@@ -265,6 +312,7 @@ jobs:
             test262-report-staging/report.html
             test262-report-staging/provenance.json
             test262-report-staging/grade-summary.txt
+            profiles-report/**
           if-no-files-found: warn
 
       # Preserve the validated resume state (the completed per-batch results) and
