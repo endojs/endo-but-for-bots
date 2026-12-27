@@ -15453,7 +15453,6 @@ language/global-code/script-decl-var-collision.js:sloppy
 language/global-code/script-decl-var-collision.js:strict
 language/global-code/script-decl-var.js:sloppy
 language/global-code/script-decl-var.js:strict
-language/identifier-resolution/assign-to-global-undefined.js:strict
 language/import/import-attributes/json-extensibility-array.js:sloppy
 language/import/import-attributes/json-extensibility-object.js:sloppy
 language/import/import-attributes/json-idempotency.js:sloppy
