@@ -8,6 +8,8 @@ test/Compartment/descriptors/source/parent.js
 test/Compartment/descriptors/source/specifier.js
 test/Compartment/import-hook/module-source-evaluate.js
 test/Compartment/prototype/evaluate/environments.js
+test/Compartment/prototype/globalThis/intl-absent-reference-error.js
+test/Compartment/prototype/globalThis/intl-locale-methods-bigint.js
 test/Compartment/prototype/import/importHook-separate-namespaces.js
 test/Compartment/prototype/import/importHook-shared-errors.js
 test/Compartment/prototype/import/importHook-shared-namespaces.js
