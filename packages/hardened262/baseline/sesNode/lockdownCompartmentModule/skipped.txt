@@ -19,6 +19,13 @@ test/Compartment/import-now-hook/source-specifier-descriptor.js
 test/Compartment/import-now-optional-resolve-hook.js
 test/Compartment/legacy-module-method.js
 test/Compartment/prototype/evaluate/environments.js
+test/Compartment/prototype/globalThis/intl-absent-child-compartment.js
+test/Compartment/prototype/globalThis/intl-absent-reference-error.js
+test/Compartment/prototype/globalThis/intl-absent.js
+test/Compartment/prototype/globalThis/intl-endowed.js
+test/Compartment/prototype/globalThis/intl-locale-methods-bigint.js
+test/Compartment/prototype/globalThis/intl-locale-methods.js
+test/Compartment/prototype/globalThis/intl-start-compartment.js
 test/Compartment/prototype/import/importHook-separate-namespaces.js
 test/Compartment/prototype/import/importHook-shared-errors.js
 test/Compartment/prototype/import/importHook-shared-namespaces.js

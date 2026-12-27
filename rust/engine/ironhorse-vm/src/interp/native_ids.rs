@@ -882,6 +882,17 @@ pub enum NativeMethod {
     /// `ArrayBuffer.prototype.transfer` / `transferToFixedLength`.
     ArrayBufferTransfer,
     ArrayBufferTransferToFixedLength,
+    /// `ArrayBuffer.prototype.transferToImmutable([newLength])`
+    /// (`fx_ArrayBuffer_prototype_transferToImmutable`): copy and detach into
+    /// a fresh immutable buffer.
+    ArrayBufferTransferToImmutable,
+    /// `ArrayBuffer.prototype.sliceToImmutable(start, end)`
+    /// (`fx_ArrayBuffer_prototype_sliceToImmutable`): a fresh immutable
+    /// buffer holding the byte range, with no species lookup.
+    ArrayBufferSliceToImmutable,
+    /// `get ArrayBuffer.prototype.immutable`
+    /// (`fx_ArrayBuffer_prototype_get_immutable`).
+    ArrayBufferImmutableGetter,
     /// `ArrayBuffer.prototype.concat` (XS extension) —
     /// recognized-but-unimplemented.
     ArrayBufferConcat,
@@ -945,6 +956,11 @@ pub enum NativeMethod {
     AsyncGeneratorNext,
     AsyncGeneratorReturn,
     AsyncGeneratorThrow,
+    /// `%AsyncFromSyncIteratorPrototype%.next`, `.return` and `.throw`: the
+    /// wrapper a `for await` or an async `yield*` puts around a sync iterator.
+    AsyncFromSyncIteratorNext,
+    AsyncFromSyncIteratorReturn,
+    AsyncFromSyncIteratorThrow,
     AsyncIteratorIdentity,
     /// `%IteratorPrototype%[@@dispose]()`: call the receiver's `return`
     /// method, when it has one, and answer `undefined`.
@@ -1071,6 +1087,8 @@ pub enum NativeMethod {
     /// brand check even though both advance the shared `IterState` layout.
     MapIteratorNext,
     SetIteratorNext,
+    /// `%StringIteratorPrototype%.next()`: advances a String iterator alone.
+    StringIteratorNext,
     IteratorFrom,
     /// `Iterator.concat(...items)` (`fx_Iterator_concat`): an Iterator
     /// Helper yielding each item's iteration in turn.

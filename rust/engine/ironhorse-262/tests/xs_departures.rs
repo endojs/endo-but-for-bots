@@ -738,13 +738,6 @@ const GAPS: &[Row] = &[
         why: "XS's global object carries the @@toStringTag `global`, as V8's does",
     },
     Row {
-        program: "var ts = Object.prototype.toString; [Object.getPrototypeOf(''[Symbol.iterator]()) === Object.getPrototypeOf([][Symbol.iterator]()), ts.call([][Symbol.iterator]()), ts.call(''[Symbol.iterator]())].join()",
-        ironhorse: "true,[object Iterator],[object Iterator]",
-        xs: "false,[object Array Iterator],[object String Iterator]",
-        v8: "false,[object Array Iterator],[object String Iterator]",
-        why: "%StringIteratorPrototype% is its own object, tagged `String Iterator`, and %ArrayIteratorPrototype% is tagged `Array Iterator`; Ironhorse shares one untagged prototype",
-    },
-    Row {
         program: "var log = []; var src = {next: function () { return {done: false, value: 1}; }, return: function () { try { it.return(); log.push('no throw'); } catch (e) { log.push(e.name); } return {}; }}; Object.setPrototypeOf(src, Iterator.prototype); var it = src.map(function (x) { return x; }); it.next(); it.return(); log.join()",
         ironhorse: "no throw",
         xs: "TypeError",

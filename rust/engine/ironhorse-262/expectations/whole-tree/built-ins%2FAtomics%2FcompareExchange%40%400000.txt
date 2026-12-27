@@ -7,8 +7,8 @@ built-ins/Atomics/compareExchange/expected-return-value.js sloppy pass
 built-ins/Atomics/compareExchange/expected-return-value.js strict pass
 built-ins/Atomics/compareExchange/good-views.js sloppy pass
 built-ins/Atomics/compareExchange/good-views.js strict pass
-built-ins/Atomics/compareExchange/immutable-buffer.js sloppy skip:shared-test262-failure
-built-ins/Atomics/compareExchange/immutable-buffer.js strict skip:shared-test262-failure
+built-ins/Atomics/compareExchange/immutable-buffer.js sloppy pass
+built-ins/Atomics/compareExchange/immutable-buffer.js strict pass
 built-ins/Atomics/compareExchange/length.js sloppy pass
 built-ins/Atomics/compareExchange/length.js strict pass
 built-ins/Atomics/compareExchange/name.js sloppy pass

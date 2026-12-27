@@ -185,6 +185,48 @@ impl Interp {
             .is_some_and(|&proto| self.instance_prototype(inst) == proto)
     }
 
+    /// The own keys an integrity operation must visit on a view over an
+    /// immutable buffer, reached directly rather than through a proxy: only
+    /// its ordinary (expando) keys. Every integer-indexed element of such a
+    /// view is already a non-writable, non-configurable data property whose
+    /// value is a primitive, so freezing, sealing or hardening the view, or
+    /// testing whether it is frozen or sealed, need not enumerate them, and
+    /// the cost does not grow with the buffer. `None` for any other object.
+    fn immutable_view_integrity_keys(
+        &mut self,
+        inst: crate::value::SlotIndex,
+    ) -> Result<Option<Vec<Slot>>, Step> {
+        if self.proxies.contains_key(&inst) {
+            return Ok(None);
+        }
+        let Some(&ta) = self.typed_arrays.get(&inst) else {
+            return Ok(None);
+        };
+        if !self.ta_buffer_is_immutable(ta) {
+            return Ok(None);
+        }
+        self.with_native_frame(LIGHT_FRAME_COST, |vm| {
+            vm.materialize_intrinsic_own_surface(inst);
+            let mut keys = Vec::new();
+            vm.append_typed_array_expando_keys(inst, &mut keys)?;
+            Ok(Some(keys))
+        })
+    }
+
+    /// The own keys `SetIntegrityLevel` and `TestIntegrityLevel` visit:
+    /// [`Self::immutable_view_integrity_keys`] for a view over an immutable
+    /// buffer, and `[[OwnPropertyKeys]]` otherwise.
+    fn integrity_own_keys(
+        &mut self,
+        code: &[u8],
+        inst: crate::value::SlotIndex,
+    ) -> Result<Vec<Slot>, Step> {
+        match self.immutable_view_integrity_keys(inst)? {
+            Some(keys) => Ok(keys),
+            None => self.mop_own_keys(code, inst),
+        }
+    }
+
     fn harden_own_keys(
         &mut self,
         code: &[u8],
@@ -192,7 +234,7 @@ impl Interp {
         native_view: bool,
     ) -> Result<Vec<Slot>, Step> {
         if !native_view {
-            return self.mop_own_keys(code, inst);
+            return self.integrity_own_keys(code, inst);
         }
         self.with_native_frame(LIGHT_FRAME_COST, |vm| {
             vm.materialize_intrinsic_own_surface(inst);
@@ -358,7 +400,7 @@ impl Interp {
         if !self.mop_prevent_extensions(code, inst)? {
             return Err(self.catchable_type_error_msg("extensible object".into()));
         }
-        let keys = self.mop_own_keys(code, inst)?;
+        let keys = self.integrity_own_keys(code, inst)?;
         let proxy = self.proxies.contains_key(&inst);
         for key in keys {
             self.meter.tick_raw(INTEGRITY_APPLY_PER_KEY_METERING);
@@ -424,7 +466,7 @@ impl Interp {
             return Ok(false);
         }
         self.meter.tick_raw(INTEGRITY_QUERY_KEYS_BASE_METERING);
-        for key in self.mop_own_keys(code, inst)? {
+        for key in self.integrity_own_keys(code, inst)? {
             self.meter.tick_raw(INTEGRITY_QUERY_PER_KEY_METERING);
             let key = self.to_read_key(code, key)?;
             if let Some(descriptor) = self.mop_get_own_property_read(code, inst, key)? {

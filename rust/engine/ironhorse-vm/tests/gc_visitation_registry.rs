@@ -1499,10 +1499,12 @@ const REGISTRY: &[(&str, &[Req], &str)] = &[
     ("regexp_split_method", &[Req::GcRoots], "lazy well-known boot method"),
     ("iterator_proto", &[Req::GcRoots], "boot iterator ancestor retained independently of global bindings"),
     ("iterator_wrapper_proto", &[Req::GcRoots], "boot anchor (%WrapForValidIteratorPrototype%)"),
+    ("async_from_sync_iterator_proto", &[Req::GcRoots], "boot anchor (%AsyncFromSyncIteratorPrototype%)"),
     ("iterator_helper_proto", &[Req::GcRoots], "boot anchor (%IteratorHelperPrototype%)"),
     ("map_iterator_proto", &[Req::GcRoots], "boot iterator prototype retained for future collection iterators"),
     ("set_iterator_proto", &[Req::GcRoots], "boot iterator prototype retained for future collection iterators"),
     ("regexp_string_iterator_proto", &[Req::GcRoots], "boot anchor (%RegExpStringIteratorPrototype%)"),
+    ("string_iterator_proto", &[Req::GcRoots], "boot anchor (%StringIteratorPrototype%)"),
     ("date_proto", &[Req::GcRoots], "boot Date prototype retained independently of global bindings"),
     ("math_object", &[Req::GcRoots], "boot anchor"),
     ("gen_run_stack", &[Req::GcRoots], "mid-resume generator stack"),
@@ -1572,6 +1574,11 @@ const REGISTRY: &[(&str, &[Req], &str)] = &[
     ("arguments_objects", &[Req::ValueSlotFree, Req::PrunedBothPaths], "arguments-exotic brand set"),
     ("detached_buffers", &[Req::ValueSlotFree, Req::PrunedBothPaths], "detached brand set"),
     ("shared_buffers", &[Req::ValueSlotFree, Req::PrunedBothPaths], "shared brand set"),
+    (
+        "immutable_buffers",
+        &[Req::ValueSlotFree, Req::PrunedBothPaths],
+        "immutable brand set",
+    ),
     // --- transitively rooted boot anchors (via the rooted `intrinsics`
     //     values and the rooted proto_methods/proto_data holders; the
     //     behavioral twins in gc_anchor_truth.rs construct through each

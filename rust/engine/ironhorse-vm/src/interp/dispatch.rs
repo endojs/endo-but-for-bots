@@ -1238,6 +1238,24 @@ impl Interp {
 impl Interp {
     // ---- program prologue / frame -----------------------
 
+    /// A top-level Script's `BEGIN` (at the start of its own code, outside
+    /// any eval) runs GlobalDeclarationInstantiation's restricted-global
+    /// check over the Script's top-level lexical names before its prologue
+    /// hoists anything: the `SyntaxError` to raise, if one is restricted.
+    fn script_restricted_lexical_error(
+        &mut self,
+        code: &[u8],
+        pc: usize,
+        size: i8,
+    ) -> Option<Slot> {
+        if pc != 0 || self.direct_eval_hoist || self.eval_program_hoist {
+            return None;
+        }
+        let name = self.script_restricted_lexical(code, pc + size as usize)?;
+        let message = format!("{}: restricted variable", self.property_debug_name(name));
+        Some(self.internal_error("SyntaxError", message))
+    }
+
     /// The dispatch loop's `BEGIN_SLOPPY` arm.
     #[inline(never)]
     fn exec_begin_sloppy(
@@ -1259,6 +1277,9 @@ impl Interp {
             self.tick_program_overhead();
             if !self.direct_eval_hoist {
                 self.bind_program_this();
+            }
+            if let Some(error) = self.script_restricted_lexical_error(code, pc, size) {
+                dispatch_halt_flow!(self.raise_js(error), self, return_depth, code);
             }
         } else if self.cur_target {
             // A constructor frame (`new f(...)`): allocate the
@@ -1292,6 +1313,9 @@ impl Interp {
             // caller's `this` binding across the nested dispatch.
             if !self.direct_eval_hoist {
                 self.bind_program_this();
+            }
+            if let Some(error) = self.script_restricted_lexical_error(code, pc, size) {
+                dispatch_halt_flow!(self.raise_js(error), self, return_depth, code);
             }
         } else {
             match op {

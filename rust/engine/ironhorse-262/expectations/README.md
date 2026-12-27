@@ -109,7 +109,7 @@ known-failures writer refuses it, and the exceptions parser rejects it.
 
 - `known-failures.txt` is every spec-grade miss of the whole-tree sweep at
   the pinned test262, written by `full-run.sh --update-known-failures`
-  (16,412 rows at `be13516`; 83,157 rows pass). It may only shrink:
+  (16,017 rows at `be13516`; 83,552 rows pass). It may only shrink:
   `scripts/known-failures-ratchet.sh --base REF` fails on an ID that REF's
   list lacks, and the nightly runs it against the previous commit. A fix
   makes its rows `XPASS`, which fails the normal grade until they are
@@ -128,6 +128,6 @@ known-failures writer refuses it, and the exceptions parser rejects it.
 - `exceptions.tsv` is empty. A row lands only in a pull request a named
   maintainer approves; until then an accepted gap stays a known failure.
   `grade-drafts/exceptions.tsv` holds 364 drafts for that review.
-- `grade-drafts/hand-sort-causes.tsv` sorts the 100 rows `grade-migrate`
+- `grade-drafts/hand-sort-causes.tsv` sorts the 98 rows `grade-migrate`
   could not place into causes (engine bug, missing feature, harness,
   expected-by-design), each with its spec verdict and a reason.

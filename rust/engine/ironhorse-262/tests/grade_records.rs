@@ -2,7 +2,7 @@
 //! `expectations/README.md`, "The committed records"):
 //! `expectations/known-failures.txt` and `expectations/exceptions.tsv` parse
 //! as the grader reads them, the list is sorted and holds no panic, and the
-//! hand sort of the 100 rows grade-migrate could not place covers exactly
+//! hand sort of the 98 rows grade-migrate could not place covers exactly
 //! those rows, each with a cause, and agrees with the list.
 //!
 //! The list itself is what `full-run.sh --update-known-failures` wrote from a
@@ -52,13 +52,13 @@ fn the_records_parse_and_the_list_is_sorted() {
 }
 
 #[test]
-fn the_hand_sort_covers_the_100_rows_and_agrees_with_the_list() {
+fn the_hand_sort_covers_the_98_rows_and_agrees_with_the_list() {
     let drafts = read("grade-drafts/hand-sort.txt");
     let wanted: BTreeSet<&str> = ids(&drafts)
         .into_iter()
         .map(|l| l.split('\t').next().unwrap())
         .collect();
-    assert_eq!(wanted.len(), 100);
+    assert_eq!(wanted.len(), 98);
     let known_text = read("known-failures.txt");
     let known: BTreeSet<&str> = ids(&known_text).into_iter().collect();
     let sorted = read("grade-drafts/hand-sort-causes.tsv");
