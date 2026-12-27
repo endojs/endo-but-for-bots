@@ -104,3 +104,142 @@ fn canonicalize_locale_list_reads_any_array_like() {
         }
     }
 }
+
+/// ECMA-402 6.2.1 `IsStructurallyValidLanguageTag`: a tag must be a UTS 35
+/// `unicode_locale_id` with no duplicate variant (in the base or a `t`
+/// extension's `tlang`) and no duplicate singleton, so BCP 47's
+/// grandfathered and extlang forms, private-use-only tags, a `u` key whose
+/// second character is a digit, and a malformed `t` extension are all
+/// RangeErrors, while valid `t`, other and private-use extensions are not.
+#[test]
+fn structurally_invalid_language_tags_are_range_errors() {
+    let invalid = [
+        "",
+        "i",
+        "x",
+        "u",
+        "419",
+        "u-nu-latn-cu-bob",
+        "hans-cmn-cn",
+        "cmn-hans-cn-u-u",
+        "cmn-hans-cn-t-u-ca-u",
+        "de-gregory-gregory",
+        "*",
+        "de-*",
+        "中文",
+        "en-ß",
+        "ıd",
+        "es-Latn-latn",
+        "pl-PL-pl",
+        "u-ca-gregory",
+        "de-1996-1996",
+        "pt-u-ca-gregory-u-nu-latn",
+        "no-nyn",
+        "i-klingon",
+        "zh-hak-CN",
+        "sgn-ils",
+        "x-foo",
+        "x-en-US-12345",
+        "x-12345-12345-en-US",
+        "x-en-US-12345-12345",
+        "x-en-u-foo",
+        "x-en-u-foo-u-bar",
+        "x-u-foo",
+        "de_DE",
+        "DE_de",
+        "cmn_Hans",
+        "cmn-hans_cn",
+        "es_419",
+        "es-419-u-nu-latn-cu_bob",
+        "i_klingon",
+        "cmn-hans-cn-t-ca-u-ca-x_t-u",
+        "enochian_enochian",
+        "de-gregory_u-ca-gregory",
+        "en\u{0}",
+        " en",
+        "en ",
+        "it-IT-Latn",
+        "de-u",
+        "de-u-",
+        "de-u-ca-",
+        "de-u-ca-gregory-",
+        "si-x",
+        "x-",
+        "x-y-",
+        "root",
+        "abcd",
+        "en-t",
+        "en-t-a",
+        "en-t-x",
+        "en-t-0",
+        "en-t-",
+        "en-t-en-",
+        "en-t-0x-",
+        "en-t-root",
+        "en-t-abcdefghi",
+        "en-t-ar-aao",
+        "en-t-en-lat0",
+        "en-t-en-latn-latn",
+        "en-t-en-0",
+        "en-t-en-00",
+        "en-t-en-0x",
+        "en-t-en-x0",
+        "en-t-en-latn-0",
+        "en-t-en-latn-00",
+        "en-t-en-latn-xyz",
+        "en-t-en-abcdefghi",
+        "en-t-en-latn-gb-ab",
+        "en-t-en-latn-gb-abc",
+        "en-t-en-latn-gb-abcd",
+        "en-t-en-latn-gb-abcdefghi",
+        "en-t-d0",
+        "en-t-d0-m0",
+        "en-t-d0-x-private",
+        "en-t-en-gregory-gregory",
+        "en-u-c0",
+        "en-u-00",
+        "en-a",
+        "en-a-b",
+        "en-x-123456789",
+    ];
+    let list = invalid
+        .iter()
+        .map(|tag| format!("{tag:?}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let source = format!(
+        "var bad = []; [{list}].forEach(function (tag) {{ \
+         try {{ Intl.getCanonicalLocales(tag); bad.push(tag); }} \
+         catch (e) {{ if (!(e instanceof RangeError)) bad.push(tag + ':' + e); }} }}); \
+         JSON.stringify(bad)"
+    );
+    let run = dual_run(&source).expect("the XS oracle machine must start");
+    assert_eq!(run.ironhorse_result, "[]", "{:?}", run.ironhorse_halt);
+    for (tag, expected) in [
+        ("en-u-0c", "en-u-0c"),
+        ("EN-latn-us-u-kn-true", "en-Latn-US-u-kn"),
+        ("art-lojban", "jbo"),
+        ("de-1996", "de-1996"),
+        ("sl-rozaj-biske-1994", "sl-rozaj-biske-1994"),
+    ] {
+        let run = dual_run(&format!("Intl.getCanonicalLocales({tag:?})[0]"))
+            .expect("the XS oracle machine must start");
+        assert_eq!(run.ironhorse_result, expected, "{tag}");
+    }
+    for tag in [
+        "en-t-en-latn-gb",
+        "en-t-d0-ascii",
+        "en-t-en-d0-ascii-m0-ungegn",
+        "de-a-foo-b-bar",
+        "en-x-private",
+        "en-u-ca-gregory-x-u-nu",
+        "en-a-bb-x-1",
+        "en-u-attr-ca-gregory",
+    ] {
+        let run = dual_run(&format!(
+            "var r; try {{ Intl.getCanonicalLocales({tag:?}); r = 'ok'; }} catch (e) {{ r = String(e); }} r"
+        ))
+        .expect("the XS oracle machine must start");
+        assert_eq!(run.ironhorse_result, "ok", "{tag}");
+    }
+}

@@ -9760,8 +9760,6 @@ intl402/Intl/getCanonicalLocales/complex-region-subtag-replacement.js:sloppy
 intl402/Intl/getCanonicalLocales/complex-region-subtag-replacement.js:strict
 intl402/Intl/getCanonicalLocales/grandfathered.js:sloppy
 intl402/Intl/getCanonicalLocales/grandfathered.js:strict
-intl402/Intl/getCanonicalLocales/invalid-tags.js:sloppy
-intl402/Intl/getCanonicalLocales/invalid-tags.js:strict
 intl402/Intl/getCanonicalLocales/non-iana-canon.js:sloppy
 intl402/Intl/getCanonicalLocales/non-iana-canon.js:strict
 intl402/Intl/getCanonicalLocales/preferred-grandfathered.js:sloppy
@@ -9770,8 +9768,6 @@ intl402/Intl/getCanonicalLocales/preferred-variant.js:sloppy
 intl402/Intl/getCanonicalLocales/preferred-variant.js:strict
 intl402/Intl/getCanonicalLocales/transformed-ext-canonical.js:sloppy
 intl402/Intl/getCanonicalLocales/transformed-ext-canonical.js:strict
-intl402/Intl/getCanonicalLocales/transformed-ext-invalid.js:sloppy
-intl402/Intl/getCanonicalLocales/transformed-ext-invalid.js:strict
 intl402/Intl/getCanonicalLocales/transformed-ext-valid.js:sloppy
 intl402/Intl/getCanonicalLocales/transformed-ext-valid.js:strict
 intl402/Intl/getCanonicalLocales/unicode-ext-canonicalize-calendar.js:sloppy
@@ -9788,8 +9784,6 @@ intl402/Intl/getCanonicalLocales/unicode-ext-canonicalize-timezone.js:sloppy
 intl402/Intl/getCanonicalLocales/unicode-ext-canonicalize-timezone.js:strict
 intl402/Intl/getCanonicalLocales/unicode-ext-canonicalize-yes-to-true.js:sloppy
 intl402/Intl/getCanonicalLocales/unicode-ext-canonicalize-yes-to-true.js:strict
-intl402/Intl/getCanonicalLocales/unicode-ext-key-with-digit.js:sloppy
-intl402/Intl/getCanonicalLocales/unicode-ext-key-with-digit.js:strict
 intl402/Intl/getCanonicalLocales/weird-cases.js:sloppy
 intl402/Intl/getCanonicalLocales/weird-cases.js:strict
 intl402/Intl/supportedValuesOf/calendars-accepted-by-DateTimeFormat.js:sloppy
@@ -9822,8 +9816,6 @@ intl402/ListFormat/constructor/constructor/locales-valid.js:sloppy
 intl402/ListFormat/constructor/constructor/locales-valid.js:strict
 intl402/ListFormat/constructor/constructor/proto-from-ctor-realm.js:sloppy
 intl402/ListFormat/constructor/constructor/proto-from-ctor-realm.js:strict
-intl402/ListFormat/constructor/supportedLocalesOf/locales-invalid.js:sloppy
-intl402/ListFormat/constructor/supportedLocalesOf/locales-invalid.js:strict
 intl402/ListFormat/constructor/supportedLocalesOf/options-localeMatcher-invalid.js:sloppy
 intl402/ListFormat/constructor/supportedLocalesOf/options-localeMatcher-invalid.js:strict
 intl402/ListFormat/constructor/supportedLocalesOf/options-null.js:sloppy
@@ -9860,12 +9852,8 @@ intl402/Locale/constructor-options-variants-invalid.js:sloppy
 intl402/Locale/constructor-options-variants-invalid.js:strict
 intl402/Locale/constructor-options-variants-valid.js:sloppy
 intl402/Locale/constructor-options-variants-valid.js:strict
-intl402/Locale/constructor-parse-twice.js:sloppy
-intl402/Locale/constructor-parse-twice.js:strict
 intl402/Locale/constructor-tag.js:sloppy
 intl402/Locale/constructor-tag.js:strict
-intl402/Locale/constructor-unicode-ext-invalid.js:sloppy
-intl402/Locale/constructor-unicode-ext-invalid.js:strict
 intl402/Locale/constructor-unicode-ext-valid.js:sloppy
 intl402/Locale/constructor-unicode-ext-valid.js:strict
 intl402/Locale/extensions-grandfathered.js:sloppy
@@ -10038,8 +10026,6 @@ intl402/Locale/prototype/variants/name.js:sloppy
 intl402/Locale/prototype/variants/name.js:strict
 intl402/Locale/prototype/variants/prop-desc.js:sloppy
 intl402/Locale/prototype/variants/prop-desc.js:strict
-intl402/Locale/reject-duplicate-variants-in-tlang.js:sloppy
-intl402/Locale/reject-duplicate-variants-in-tlang.js:strict
 intl402/NumberFormat/constructor-locales-arraylike.js:sloppy
 intl402/NumberFormat/constructor-locales-arraylike.js:strict
 intl402/NumberFormat/constructor-locales-get-tostring.js:sloppy
@@ -10382,8 +10368,6 @@ intl402/Segmenter/constructor/constructor/locales-valid.js:sloppy
 intl402/Segmenter/constructor/constructor/locales-valid.js:strict
 intl402/Segmenter/constructor/constructor/proto-from-ctor-realm.js:sloppy
 intl402/Segmenter/constructor/constructor/proto-from-ctor-realm.js:strict
-intl402/Segmenter/constructor/supportedLocalesOf/locales-invalid.js:sloppy
-intl402/Segmenter/constructor/supportedLocalesOf/locales-invalid.js:strict
 intl402/Segmenter/constructor/supportedLocalesOf/locales-specific.js:sloppy
 intl402/Segmenter/constructor/supportedLocalesOf/locales-specific.js:strict
 intl402/Segmenter/constructor/supportedLocalesOf/options-localeMatcher-invalid.js:sloppy
@@ -14252,8 +14236,6 @@ intl402/Temporal/ZonedDateTime/timezone-ids-basic.js:sloppy
 intl402/Temporal/ZonedDateTime/timezone-ids-basic.js:strict
 intl402/language-tags-canonicalized.js:sloppy
 intl402/language-tags-canonicalized.js:strict
-intl402/language-tags-invalid.js:sloppy
-intl402/language-tags-invalid.js:strict
 intl402/supportedLocalesOf-consistent-with-resolvedOptions.js:sloppy
 intl402/supportedLocalesOf-consistent-with-resolvedOptions.js:strict
 intl402/supportedLocalesOf-test-option-localeMatcher.js:sloppy

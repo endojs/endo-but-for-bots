@@ -65,8 +65,8 @@ intl402/Locale/constructor-options-variants-invalid.js sloppy skip:oracle-host-m
 intl402/Locale/constructor-options-variants-invalid.js strict skip:oracle-host-missing-global:Intl
 intl402/Locale/constructor-options-variants-valid.js sloppy skip:oracle-host-missing-global:Intl
 intl402/Locale/constructor-options-variants-valid.js strict skip:oracle-host-missing-global:Intl
-intl402/Locale/constructor-parse-twice.js sloppy skip:oracle-host-missing-global:Intl
-intl402/Locale/constructor-parse-twice.js strict skip:oracle-host-missing-global:Intl
+intl402/Locale/constructor-parse-twice.js sloppy skip:oracle-host-missing-intl
+intl402/Locale/constructor-parse-twice.js strict skip:oracle-host-missing-intl
 intl402/Locale/constructor-tag-tostring.js sloppy skip:oracle-host-missing-global:Intl
 intl402/Locale/constructor-tag-tostring.js strict skip:oracle-host-missing-global:Intl
 intl402/Locale/constructor-tag.js sloppy skip:oracle-host-missing-global:Intl
@@ -115,8 +115,8 @@ intl402/Locale/prop-desc.js sloppy skip:oracle-host-missing-intl
 intl402/Locale/prop-desc.js strict skip:oracle-host-missing-intl
 intl402/Locale/proto-from-ctor-realm.js sloppy skip:shared-positive-test-failure
 intl402/Locale/proto-from-ctor-realm.js strict skip:shared-positive-test-failure
-intl402/Locale/reject-duplicate-variants-in-tlang.js sloppy skip:oracle-host-missing-global:Intl
-intl402/Locale/reject-duplicate-variants-in-tlang.js strict skip:oracle-host-missing-global:Intl
+intl402/Locale/reject-duplicate-variants-in-tlang.js sloppy skip:oracle-host-missing-intl
+intl402/Locale/reject-duplicate-variants-in-tlang.js strict skip:oracle-host-missing-intl
 intl402/Locale/reject-duplicate-variants.js sloppy skip:oracle-host-missing-intl
 intl402/Locale/reject-duplicate-variants.js strict skip:oracle-host-missing-intl
 intl402/Locale/subclassing.js sloppy skip:oracle-host-missing-intl

@@ -13,8 +13,8 @@ intl402/fallback-locales-are-supported.js sloppy skip:oracle-host-missing-intl
 intl402/fallback-locales-are-supported.js strict skip:oracle-host-missing-intl
 intl402/language-tags-canonicalized.js sloppy skip:oracle-host-missing-global:Intl
 intl402/language-tags-canonicalized.js strict skip:oracle-host-missing-global:Intl
-intl402/language-tags-invalid.js sloppy skip:oracle-host-missing-global:Intl
-intl402/language-tags-invalid.js strict skip:oracle-host-missing-global:Intl
+intl402/language-tags-invalid.js sloppy skip:oracle-host-missing-intl
+intl402/language-tags-invalid.js strict skip:oracle-host-missing-intl
 intl402/language-tags-valid.js sloppy skip:oracle-host-missing-intl
 intl402/language-tags-valid.js strict skip:oracle-host-missing-intl
 intl402/language-tags-with-underscore.js sloppy skip:oracle-host-missing-intl
