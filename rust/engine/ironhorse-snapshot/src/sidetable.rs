@@ -889,6 +889,7 @@ mod tests {
             "async_function_proto",
             "async_generator_proto",
             "async_generator_function_proto",
+            "async_from_sync_iterator_proto",
             "regexp_proto",
             "regexp_replace_method",
             "regexp_match_method",

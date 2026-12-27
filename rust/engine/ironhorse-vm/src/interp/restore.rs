@@ -1453,7 +1453,8 @@ mod tests {
         }
     }
 
-    /// Kind 16 is the next unused cursor kind. The decoder must refuse it
+    /// Kind 17 is the next unused cursor kind (16 is the async-from-sync
+    /// wrapper). The decoder must refuse it
     /// rather than restore a row whose `next()` would index a table it does
     /// not understand.
     #[test]
@@ -1468,7 +1469,7 @@ mod tests {
                     owner,
                     iterable,
                     result: holder,
-                    kind: 16,
+                    kind: 17,
                     index: 0,
                     done: false,
                     enum_keys: vec![],

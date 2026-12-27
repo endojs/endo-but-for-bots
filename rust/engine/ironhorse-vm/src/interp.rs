@@ -1416,6 +1416,15 @@ enum ReactionKind {
     FromAsyncElem(u32),
     FromAsyncMap(u32),
     FromAsyncClose(u32),
+    /// An `%AsyncFromSyncIteratorPrototype%` continuation (ECMA-262
+    /// AsyncFromSyncIteratorContinuation): the sync step's value, awaited
+    /// through `PromiseResolve(%Promise%, value)`, settles the method's result
+    /// promise (the payload) with a fresh `{ value, done: true }` result.
+    AsyncFromSyncDone(crate::value::SlotIndex),
+    /// The same continuation for a step that is not done: `(result promise,
+    /// sync iterator to close on rejection)`. The iterator is NULL when the
+    /// step came from `return`, which does not close on rejection.
+    AsyncFromSyncStep(crate::value::SlotIndex, crate::value::SlotIndex),
 }
 
 /// Bound state for a runtime-minted Promise callable. Ordinary resolve/reject
