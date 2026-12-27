@@ -15400,8 +15400,6 @@ language/expressions/tagged-template/cache-realm.js:strict
 language/expressions/tagged-template/tco-call.js:sloppy
 language/expressions/tagged-template/tco-member.js:sloppy
 language/expressions/tco-pos.js:sloppy
-language/global-code/decl-lex-restricted-global.js:sloppy
-language/global-code/decl-lex-restricted-global.js:strict
 language/global-code/script-decl-func-dups.js:sloppy
 language/global-code/script-decl-func-dups.js:strict
 language/global-code/script-decl-func.js:sloppy
