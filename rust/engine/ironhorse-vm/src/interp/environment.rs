@@ -337,8 +337,8 @@ impl Interp {
                 return run;
             }
             let operand = |width: usize| {
-                (0..width).fold(Some(0usize), |value, byte| {
-                    Some(value? | usize::from(*code.get(pc + 1 + byte)?) << (8 * byte))
+                (0..width).try_fold(0usize, |value, byte| {
+                    Some(value | usize::from(*code.get(pc + 1 + byte)?) << (8 * byte))
                 })
             };
             match op {
