@@ -52,6 +52,13 @@ impl Interp {
         self.intl_locale_argument(code, value).map(Some)
     }
 
+    /// ECMA-402 9.2.1 `CanonicalizeLocaleList`. A string or an `Intl.Locale`
+    /// is a list of one; anything else is `ToObject`'d and read as an
+    /// array-like: `length` first, then `HasProperty` and `Get` for each
+    /// index in order, so a throwing `length`, `has` trap or element getter
+    /// propagates and a hole is skipped. Each element must be a string or an
+    /// object (else a TypeError) and is validated and canonicalized before
+    /// the next index is read.
     pub(in crate::interp) fn intl_locale_list(
         &mut self,
         code: &[u8],
@@ -60,28 +67,47 @@ impl Interp {
         if value.kind == Kind::Undefined {
             return Ok(Vec::new());
         }
-        let values = if let Payload::Reference(r) = value.value {
-            if let Some(array) = self.arrays.get(&r) {
-                (0..array.length)
-                    .filter_map(|i| array.items().get(&i).copied())
-                    .collect::<Vec<_>>()
-            } else {
-                vec![value]
-            }
-        } else {
-            vec![value]
-        };
+        let is_locale = matches!(value.value, Payload::Reference(r)
+            if value.kind == Kind::Reference && self.locales.contains_key(&r));
         let mut result = Vec::new();
-        for item in values {
-            let raw = self.intl_locale_argument(code, item)?;
-            let canonical = canonicalize_locale(&raw)
-                .ok_or_else(|| self.catchable_range_error_msg("Intl: invalid language tag".into()))?
-                .tag;
-            if !result.contains(&canonical) {
-                result.push(canonical);
+        if value.kind == Kind::String || is_locale {
+            self.intl_locale_list_add(code, value, &mut result)?;
+            return Ok(result);
+        }
+        let Payload::Reference(object) = self.array_to_object(value)?.value else {
+            unreachable!("ToObject result")
+        };
+        let length = self.array_generic_length(code, object)?;
+        for index in 0..length {
+            if self.array_generic_has(code, object, index)? {
+                let item = self.array_generic_get(code, object, index)?;
+                if !matches!(item.kind, Kind::String | Kind::Reference) {
+                    return Err(self.catchable_type_error_msg(
+                        "Intl: locale must be a string or an object".into(),
+                    ));
+                }
+                self.intl_locale_list_add(code, item, &mut result)?;
             }
         }
         Ok(result)
+    }
+
+    /// One `CanonicalizeLocaleList` element: its tag (an `Intl.Locale`'s own,
+    /// else `ToString`), validated, canonicalized and appended unless seen.
+    fn intl_locale_list_add(
+        &mut self,
+        code: &[u8],
+        item: Slot,
+        result: &mut Vec<String>,
+    ) -> Result<(), Step> {
+        let raw = self.intl_locale_argument(code, item)?;
+        let canonical = canonicalize_locale(&raw)
+            .ok_or_else(|| self.catchable_range_error_msg("Intl: invalid language tag".into()))?
+            .tag;
+        if !result.contains(&canonical) {
+            result.push(canonical);
+        }
+        Ok(())
     }
 
     pub(in crate::interp) fn intl_string(&mut self, text: &str) -> Slot {

@@ -58,3 +58,49 @@ fn collator_options_and_compare_are_oracle_exact() {
         ironhorse_result(source, expected);
     }
 }
+
+/// ECMA-402 9.2.1 `CanonicalizeLocaleList`: anything but a string or an
+/// `Intl.Locale` is `ToObject`'d and read as an array-like, `length` first,
+/// then each present index in order, so a throwing `length` or element
+/// getter propagates, holes are skipped and a non-string, non-object element
+/// is a TypeError.
+#[test]
+fn canonicalize_locale_list_reads_any_array_like() {
+    let probe = |body: &str| {
+        format!("var r; try {{ r = JSON.stringify({body}); }} catch (e) {{ r = e.constructor.name + ':' + e.message; }} r")
+    };
+    for (body, expected) in [
+        ("Intl.getCanonicalLocales({0: 'en-us', 1: 'DE', length: 2})", r#"["en-US","de"]"#),
+        ("Intl.getCanonicalLocales({0: 'en-US', 1: 'pt-BR', length: '1'})", r#"["en-US"]"#),
+        ("Intl.getCanonicalLocales({0: 'en-US', 1: 'pt-BR', length: 1.3})", r#"["en-US"]"#),
+        ("Intl.getCanonicalLocales({length: 0})", "[]"),
+        ("Intl.getCanonicalLocales({0: 'en-US'})", "[]"),
+        ("Intl.getCanonicalLocales(['en-US', , 'en-us'])", r#"["en-US"]"#),
+        ("Intl.getCanonicalLocales([new Intl.Locale('fr-ca')])", r#"["fr-CA"]"#),
+        ("Intl.getCanonicalLocales(new Intl.Locale('fr-ca'))", r#"["fr-CA"]"#),
+        ("Intl.getCanonicalLocales([{toString() { return 'ja-jp'; }}])", r#"["ja-JP"]"#),
+        ("Intl.getCanonicalLocales(5)", "[]"),
+        (
+            "Intl.getCanonicalLocales(Object.defineProperty({0: 'en-US', length: 2}, '1', {get() { throw new SyntaxError('element'); }}))",
+            "SyntaxError:element",
+        ),
+        (
+            "Intl.getCanonicalLocales(Object.defineProperty({0: 'en-US'}, 'length', {get() { throw new SyntaxError('length'); }}))",
+            "SyntaxError:length",
+        ),
+        (
+            "Intl.getCanonicalLocales(new Proxy({0: 'en-US', length: 1}, {has(t, k) { throw new SyntaxError('has ' + String(k)); }}))",
+            "SyntaxError:has 0",
+        ),
+        ("Intl.getCanonicalLocales([5])", "TypeError"),
+        ("Intl.getCanonicalLocales(null)", "TypeError"),
+    ] {
+        let run = dual_run(&probe(body)).expect("the XS oracle machine must start");
+        let result = run.ironhorse_result;
+        if expected == "TypeError" {
+            assert!(result.starts_with("TypeError:"), "{body}: {result}");
+        } else {
+            assert_eq!(result, expected, "{body}");
+        }
+    }
+}
