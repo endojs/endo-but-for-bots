@@ -175,6 +175,7 @@ const FRESH_ORDER: &[&str] = &[
     "map_iterator_proto",
     "set_iterator_proto",
     "regexp_string_iterator_proto",
+    "string_iterator_proto",
     "math_object",
     "string_proto",
     "string_iterator_method",

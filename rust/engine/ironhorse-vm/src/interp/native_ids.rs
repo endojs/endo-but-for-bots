@@ -1087,6 +1087,8 @@ pub enum NativeMethod {
     /// brand check even though both advance the shared `IterState` layout.
     MapIteratorNext,
     SetIteratorNext,
+    /// `%StringIteratorPrototype%.next()`: advances a String iterator alone.
+    StringIteratorNext,
     IteratorFrom,
     /// `Iterator.concat(...items)` (`fx_Iterator_concat`): an Iterator
     /// Helper yielding each item's iteration in turn.

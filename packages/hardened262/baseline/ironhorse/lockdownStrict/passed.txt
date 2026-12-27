@@ -21,6 +21,7 @@ test/harden/proto.js
 test/harden/transitive-property.js
 test/harden/transitive-proto.js
 test/intrinsics/ArrayBuffer/prototype-slice.js
+test/intrinsics/ArrayIteratorPrototype/intrinsic-metadata.js
 test/intrinsics/AsyncFunction/inert-stand-in.js
 test/intrinsics/AsyncFunction/intrinsic-metadata.js
 test/intrinsics/AsyncGeneratorFunction/intrinsic-metadata.js
@@ -41,6 +42,7 @@ test/intrinsics/RegExpPrototype/intrinsic-metadata.js
 test/intrinsics/RegExpStringIteratorPrototype/intrinsic-metadata.js
 test/intrinsics/SetIteratorPrototype/intrinsic-metadata.js
 test/intrinsics/SetPrototype/intrinsic-metadata.js
+test/intrinsics/StringIteratorPrototype/intrinsic-metadata.js
 test/intrinsics/ThrowTypeError/intrinsic-metadata.js
 test/intrinsics/TypedArray/copying-methods.js
 test/intrinsics/TypedArray/in-place-methods.js

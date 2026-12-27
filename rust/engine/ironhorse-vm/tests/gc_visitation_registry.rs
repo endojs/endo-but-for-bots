@@ -1504,6 +1504,7 @@ const REGISTRY: &[(&str, &[Req], &str)] = &[
     ("map_iterator_proto", &[Req::GcRoots], "boot iterator prototype retained for future collection iterators"),
     ("set_iterator_proto", &[Req::GcRoots], "boot iterator prototype retained for future collection iterators"),
     ("regexp_string_iterator_proto", &[Req::GcRoots], "boot anchor (%RegExpStringIteratorPrototype%)"),
+    ("string_iterator_proto", &[Req::GcRoots], "boot anchor (%StringIteratorPrototype%)"),
     ("date_proto", &[Req::GcRoots], "boot Date prototype retained independently of global bindings"),
     ("math_object", &[Req::GcRoots], "boot anchor"),
     ("gen_run_stack", &[Req::GcRoots], "mid-resume generator stack"),
