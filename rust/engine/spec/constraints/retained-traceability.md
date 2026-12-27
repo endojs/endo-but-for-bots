@@ -1,7 +1,7 @@
 ---
 id: retained-traceability
 kind: constraint
-scope: [native-delivery-primitives, native-checkpoint-primitives, native-uint8array-harden, native-uint8array-harden-resume, worker-checkpoint-recovery]
+scope: [native-delivery-primitives, native-checkpoint-primitives, native-regexp-differential, native-uint8array-harden, native-uint8array-harden-resume, worker-checkpoint-recovery]
 targets: [rust]
 ---
 
