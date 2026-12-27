@@ -501,7 +501,7 @@ LLM-agent stack).*
 | [platform-neutral-hash](platform-neutral-hash.md) | 2026-07-22 | 2026-08-12 | **Complete** |
 | [conservative-regexp-subset](conservative-regexp-subset.md) | 2026-07-10 | 2026-07-29 | Not Started |
 | [ironhorse-panic](ironhorse-panic.md) | 2026-08-17 | 2026-09-07 | In Progress |
-| [endor-run-expanded](endor-run-expanded.md) | 2026-04-17 | 2026-08-27 | In Progress |
+| [endor-run-expanded](endor-run-expanded.md) | 2026-04-17 | 2026-12-27 | In Progress |
 | [endor-npm-registry-proxy](endor-npm-registry-proxy.md) | 2026-04-17 | 2026-08-01 | **Complete** |
 | [endor-registry-proxy-worker](endor-registry-proxy-worker.md) | 2026-08-06 | — | Proposed |
 | [daemon-make-archive](daemon-make-archive.md) | 2026-04-23 | 2026-04-24 | In Progress |
