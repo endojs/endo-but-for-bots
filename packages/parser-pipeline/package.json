@@ -77,12 +77,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "ava": {
-    "files": [
-      "test/**/*.test.*"
-    ],
-    "timeout": "2m"
-  },
   "eslintConfig": {
     "extends": [
       "plugin:@endo/internal"
@@ -111,5 +105,8 @@
         }
       ]
     }
+  },
+  "sesAvaConfigs": {
+    "default": "ava.config.mjs"
   }
 }
