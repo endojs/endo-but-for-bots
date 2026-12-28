@@ -9120,8 +9120,6 @@ intl402/BigInt/prototype/toLocaleString/de-DE.js:sloppy
 intl402/BigInt/prototype/toLocaleString/de-DE.js:strict
 intl402/BigInt/prototype/toLocaleString/returns-same-results-as-NumberFormat.js:sloppy
 intl402/BigInt/prototype/toLocaleString/returns-same-results-as-NumberFormat.js:strict
-intl402/Collator/constructor-options-throwing-getters.js:sloppy
-intl402/Collator/constructor-options-throwing-getters.js:strict
 intl402/Collator/ignore-invalid-unicode-ext-values.js:sloppy
 intl402/Collator/ignore-invalid-unicode-ext-values.js:strict
 intl402/Collator/proto-from-ctor-realm.js:sloppy
@@ -9148,8 +9146,6 @@ intl402/Collator/prototype/resolvedOptions/resolved-numeric-unicode-extensions-a
 intl402/Collator/prototype/resolvedOptions/resolved-numeric-unicode-extensions-and-options.js:strict
 intl402/Collator/prototype/this-value-not-collator.js:sloppy
 intl402/Collator/prototype/this-value-not-collator.js:strict
-intl402/Collator/test-option-localeMatcher.js:sloppy
-intl402/Collator/test-option-localeMatcher.js:strict
 intl402/Collator/test-option-numeric-and-caseFirst.js:sloppy
 intl402/Collator/test-option-numeric-and-caseFirst.js:strict
 intl402/Collator/test-option-sensitivity.js:sloppy
@@ -10170,10 +10166,6 @@ intl402/NumberFormat/this-value-ignored.js:sloppy
 intl402/NumberFormat/this-value-ignored.js:strict
 intl402/PluralRules/compactDisplay-undefined-unless-notation-compact.js:sloppy
 intl402/PluralRules/compactDisplay-undefined-unless-notation-compact.js:strict
-intl402/PluralRules/constructor-option-read-order.js:sloppy
-intl402/PluralRules/constructor-option-read-order.js:strict
-intl402/PluralRules/constructor-options-throwing-getters.js:sloppy
-intl402/PluralRules/constructor-options-throwing-getters.js:strict
 intl402/PluralRules/proto-from-ctor-realm.js:sloppy
 intl402/PluralRules/proto-from-ctor-realm.js:strict
 intl402/PluralRules/prototype/select/notation.js:sloppy
@@ -10360,8 +10352,6 @@ intl402/String/prototype/localeCompare/default-options-object-prototype.js:slopp
 intl402/String/prototype/localeCompare/default-options-object-prototype.js:strict
 intl402/String/prototype/localeCompare/returns-same-results-as-Collator.js:sloppy
 intl402/String/prototype/localeCompare/returns-same-results-as-Collator.js:strict
-intl402/String/prototype/localeCompare/throws-same-exceptions-as-Collator.js:sloppy
-intl402/String/prototype/localeCompare/throws-same-exceptions-as-Collator.js:strict
 intl402/Temporal/Duration/compare/relativeto-hour.js:sloppy
 intl402/Temporal/Duration/compare/relativeto-hour.js:strict
 intl402/Temporal/Duration/compare/relativeto-sub-minute-offset.js:sloppy
