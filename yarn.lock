@@ -7614,9 +7614,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ava@npm:8.6.0":
-  version: 8.6.0
-  resolution: "ava@npm:8.6.0"
+"ava@npm:8.1.2":
+  version: 8.1.2
+  resolution: "ava@npm:8.1.2"
   dependencies:
     "@vercel/nft": "npm:^1.11.0"
     acorn: "npm:^8.19.0"
@@ -7665,7 +7665,7 @@ __metadata:
       optional: true
   bin:
     ava: ./entrypoints/cli.js
-  checksum: 10c0/1faed8b8fede0d62010240f8f26e8cca140caef410f831a4cd5c1d80552906a89ad0f6c363149c00c483b00d5d001d43c38b8f9da71ced928aeb30ea06b456b6
+  checksum: 10c0/b01ed0168d47d70fa997583020679b6169d5db5f12277fd0ba935fe87db8c3afb4f4bb334dbc8a664a43a7e536627c55b734a23e372825d294dbb923b9356665
   languageName: node
   linkType: hard
 
@@ -16028,7 +16028,7 @@ __metadata:
     "@types/node": "npm:^26.6.12"
     "@typescript-eslint/eslint-plugin": "npm:8.76.0"
     "@typescript-eslint/parser": "npm:8.76.0"
-    ava: "npm:^8.6.0"
+    ava: "npm:^8.1.2"
     eslint: "catalog:dev"
     eslint-config-jessie: "npm:^0.0.6"
     eslint-config-prettier: "npm:^10.2.0"

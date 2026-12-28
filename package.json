@@ -23,7 +23,7 @@
     "@types/node": "^26.6.12",
     "@typescript-eslint/eslint-plugin": "8.76.0",
     "@typescript-eslint/parser": "8.76.0",
-    "ava": "^8.6.0",
+    "ava": "^8.1.2",
     "eslint": "catalog:dev",
     "eslint-config-jessie": "^0.0.6",
     "eslint-config-prettier": "^10.2.0",
@@ -112,7 +112,7 @@
   },
   "resolutions": {
     "@endo/eslint-plugin": "workspace:^",
-    "ava": "8.6.0",
+    "ava": "8.1.2",
     "configstore@npm:^1.4.0": "npm:5.0.1",
     "eshost@npm:^9.0.0": "patch:eshost@npm%3A9.0.0#~/.yarn/patches/eshost-npm-9.0.0-58e194371d.patch",
     "nconf@npm:^0.8.2": "npm:0.13.0",
