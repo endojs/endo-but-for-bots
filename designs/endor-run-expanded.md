@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Created** | 2026-04-17 |
-| **Updated** | 2026-12-27 |
+| **Updated** | 2026-12-28 |
 | **Author** | Kris Kowal (prompted) |
 | **Status** | In Progress |
 
@@ -614,10 +614,10 @@ deferred; see the Status section's deviation and fixture-parity notes.
 
 ### Phase 6: Run from a CASK path, with powers and a registry
 
-**Status**: the standalone half is implemented
-(`rust/endo/src/run_target.rs`, wired into `endor run`). Fetching from a
-CASK relay, root-tree names, cells and powers other than none wait on
-the open questions below.
+**Status**: a first draft of the standalone half is implemented
+(`rust/endo/src/run_target.rs`, wired into `endor run`). Review
+(§ Review answers, below) reset its notation; the rework waits on CASK
+moving into this repository.
 
 Phases 2 to 5 close half a circle: a ZIP, a directory or an entry module
 goes into the content store, and `endor run --cas <hash>` reruns from the
@@ -732,24 +732,75 @@ archive and root as its directory. `endor`'s own tests check that a
 `--powers` value is never taken for the positional input and that the
 flags admit only what standalone `endor` can grant.
 
+#### Review answers (2026-12-28)
+
+The review of this phase answered most of its first open questions and
+set a direction that supersedes part of the grammar above. The grammar
+and the code as they stand implement the first draft; they are to be
+reworked to this direction once CASK is in this repository, rather than
+extended in place.
+
+1. **`--registry` is a CASK reference.** The URL form and the name form
+   are reconciled by making the registry a reference like any other,
+   with `@.registry` the default. In time, an `@/` command may produce
+   an attenuated registry capability on demand.
+2. **`endor` is coupled to CASK for all of its references.** A
+   reference names a CASK object, so the content store's roots are no
+   longer spelled `@HASH`: `@` introduces a CASK pet-name path (below).
+   How a directory ingested by Phases 2 to 5 gets its CASK address
+   (re-encoding at ingest, or a table) is settled with that coupling.
+3. **`.` is the special-name prefix, not `@`.** `@.none` is the
+   no-powers name, and the older `@none` spelling goes.
+4. **Standalone powers: `@.none` suffices** when `endor` has no
+   underlying capability substrate to draw on.
+5. **The entry and the mount.** `endor run path/to/entry.js` just works
+   in the common case: no powers (`@.none` in spirit when not connected
+   to a CASK), dependencies from the default npm registry (`@.registry`
+   in spirit), loaded from a virtual file system covering the physical
+   one, mounted at the current working directory and root. `--mount`
+   overrides the mount point and recontextualizes the entry path; its
+   value is any reference below. A directory holding a compartment map
+   skips application assembly and takes its entry from the map, and a
+   ZIP of a mapped application runs with `endor --mount app.zip`, its
+   entry path empty and naming the mount's own root. This also begins
+   to answer a future `endor mk`.
+6. **CASK moves into this repository first.** CASK is already laid out
+   in language trees (`js`, `go`, `rs`), so it grafts in; `endor` then
+   depends on its Rust crates directly.
+
+**Reference notation.** In `endor` command arguments, from loosely to
+tightly bound:
+
+| Form | Names |
+|---|---|
+| *path* | a path in the physical file system |
+| `@`*path* | a pet-name path in the associated CASK virtual file system and ocap system |
+| `@/`*command* | reserved for commands that produce an ocap inline |
+| `@/unzip` *path* | for example, a virtual ocap system made from the designated ZIP file |
+| `@/#`*hex*`:`*path* | a path into the CASK ocap system, starting at the unnamed secret *hex* |
+
+The same conventions are meant to carry over to ocaps embedded in text
+elsewhere, such as the Minion Town web interface for sending messages.
+
 #### Open questions
 
-1. `--registry` already takes an npm registry URL. This phase keeps the
-   URL and reads a value beginning with `@` as a name path. Keep both,
-   or move the URL to its own flag?
-2. A directory's CASK address: re-encode into CASK blocks at ingest, or
-   keep a table from store root to CASK root? And should `@HASH` be
-   reserved for CASK block hashes, with the store's roots spelled
-   another way?
-3. The special-name spelling for powers: `@.none` under the `.` rule,
-   while `endo run` still defaults to `@none`. This phase takes both.
-4. Should standalone `endor` ever grant powers (a host endowment by a
-   special name), or is `@.none` the only standalone answer?
-5. Should `endor run` take an entry pet-name path (`--entry`, or a
-   `.main` entry inside a CASK directory) that overrides the compartment
-   map's `entry`?
-6. Fetching from a CASK relay means depending on CASK's Rust crates from
-   this repository. May it, and through which locator form?
+1. **Designating the CASK.** The leaning is one `CASK` environment
+   variable that names either a CASK relay or a CASK database, so no
+   pair of variables contends for precedence; binding a workspace is
+   left to `direnv` or the like. CASK's own command line today reads
+   `CASK_PATH` (or the nearest `.cask`) for its database and
+   `CASK_DIAL` or `CASK_HOST` for a peer: does `CASK` replace those,
+   or sit beside them, and how does a value say which kind it is?
+2. **Coherence with CASK's own names.** CASK's command line spells its
+   head's locations with `@` (`@peers`, `@members:<key>`, `@tree`) and
+   separates segments with `:`. Under the notation above, `@` opens a
+   pet-name path and `.` marks a special name: do those locations
+   become `@.peers` and the like, and is the pet-name separator `/` (as
+   in the `endo` command line) or `:` (as in CASK and in `@/#`*hex*`:`*path*)?
+3. **The first `@/` commands** beyond `@/unzip`, and an `@/` command
+   for an attenuated registry.
+4. **`--cas` and `--mount`.** Whether `--cas <hash>`, which reruns from
+   a printed root, survives beside `--mount` or folds into it.
 
 ## Design decisions
 
