@@ -184,6 +184,13 @@ const DEPARTURES: &[Row] = &[
         why: "toLocaleLowerCase and toLocaleUpperCase apply SpecialCasing.txt's Lithuanian More_Above and After_Soft_Dotted and Turkish After_I contexts (ECMA-402 TransformCase); the XS build has no Intl and cases every locale by default (test262 intl402/String/prototype/toLocale{Lower,Upper}Case/special_casing_*.js)",
     },
     Row {
+        program: "try { ''.toLocaleLowerCase(['en-US', 'not a tag']); 'none'; } catch (e) { e.constructor.name; }",
+        ironhorse: "RangeError",
+        xs: "none",
+        v8: "RangeError",
+        why: "TransformCase reads its locales with CanonicalizeLocaleList, which validates every element (ECMA-402 9.2.1); the XS build has no Intl and ignores the argument (test262 intl402/String/prototype/toLocale{Lower,Upper}Case/validates-all-locale-identifiers.js)",
+    },
+    Row {
         program: "var m = [1, 2].values().map(function (x) { return x; }); var a = m.next(); var b = m.next(); var d = Object.getOwnPropertyDescriptor(a, 'value'); [a === b, d.writable, d.configurable].join()",
         ironhorse: "false,true,true",
         xs: "true,false,false",

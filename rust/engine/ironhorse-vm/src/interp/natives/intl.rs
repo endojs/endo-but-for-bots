@@ -30,26 +30,16 @@ impl Interp {
         }
     }
 
+    /// The first requested locale of ECMA-402 `CanonicalizeLocaleList`, or
+    /// `None` for an empty list. Every element is read and validated, so an
+    /// invalid tag or a non-string element after the first still throws, and
+    /// `null` is a TypeError from `ToObject` rather than the tag `"null"`.
     pub(in crate::interp) fn intl_first_locale(
         &mut self,
         code: &[u8],
         value: Slot,
     ) -> Result<Option<String>, Step> {
-        if value.kind == Kind::Undefined {
-            return Ok(None);
-        }
-        if let Payload::Reference(r) = value.value {
-            if let Some(locale) = self.locales.get(&r) {
-                return Ok(Some(locale.tag.clone()));
-            }
-            if let Some(array) = self.arrays.get(&r) {
-                let first = array.items().get(&0).copied();
-                return first
-                    .map(|slot| self.intl_locale_argument(code, slot).map(Some))
-                    .unwrap_or(Ok(None));
-            }
-        }
-        self.intl_locale_argument(code, value).map(Some)
+        Ok(self.intl_locale_list(code, value)?.into_iter().next())
     }
 
     /// ECMA-402 9.2.1 `CanonicalizeLocaleList`. A string or an `Intl.Locale`

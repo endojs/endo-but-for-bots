@@ -9798,10 +9798,6 @@ intl402/Intl/supportedValuesOf/timeZones-include-non-continental.js:sloppy
 intl402/Intl/supportedValuesOf/timeZones-include-non-continental.js:strict
 intl402/Intl/supportedValuesOf/units-accepted-by-NumberFormat.js:sloppy
 intl402/Intl/supportedValuesOf/units-accepted-by-NumberFormat.js:strict
-intl402/ListFormat/constructor/constructor/locales-invalid.js:sloppy
-intl402/ListFormat/constructor/constructor/locales-invalid.js:strict
-intl402/ListFormat/constructor/constructor/locales-valid.js:sloppy
-intl402/ListFormat/constructor/constructor/locales-valid.js:strict
 intl402/ListFormat/constructor/constructor/proto-from-ctor-realm.js:sloppy
 intl402/ListFormat/constructor/constructor/proto-from-ctor-realm.js:strict
 intl402/ListFormat/constructor/supportedLocalesOf/options-localeMatcher-invalid.js:sloppy
@@ -10014,14 +10010,6 @@ intl402/Locale/prototype/variants/name.js:sloppy
 intl402/Locale/prototype/variants/name.js:strict
 intl402/Locale/prototype/variants/prop-desc.js:sloppy
 intl402/Locale/prototype/variants/prop-desc.js:strict
-intl402/NumberFormat/constructor-locales-arraylike.js:sloppy
-intl402/NumberFormat/constructor-locales-arraylike.js:strict
-intl402/NumberFormat/constructor-locales-get-tostring.js:sloppy
-intl402/NumberFormat/constructor-locales-get-tostring.js:strict
-intl402/NumberFormat/constructor-locales-hasproperty.js:sloppy
-intl402/NumberFormat/constructor-locales-hasproperty.js:strict
-intl402/NumberFormat/constructor-locales-toobject.js:sloppy
-intl402/NumberFormat/constructor-locales-toobject.js:strict
 intl402/NumberFormat/constructor-options-toobject.js:sloppy
 intl402/NumberFormat/constructor-options-toobject.js:strict
 intl402/NumberFormat/constructor-roundingIncrement-invalid.js:sloppy
@@ -10350,8 +10338,6 @@ intl402/RelativeTimeFormat/prototype/toStringTag/toString.js:sloppy
 intl402/RelativeTimeFormat/prototype/toStringTag/toString.js:strict
 intl402/RelativeTimeFormat/prototype/toStringTag/toStringTag.js:sloppy
 intl402/RelativeTimeFormat/prototype/toStringTag/toStringTag.js:strict
-intl402/Segmenter/constructor/constructor/locales-invalid.js:sloppy
-intl402/Segmenter/constructor/constructor/locales-invalid.js:strict
 intl402/Segmenter/constructor/constructor/locales-valid.js:sloppy
 intl402/Segmenter/constructor/constructor/locales-valid.js:strict
 intl402/Segmenter/constructor/constructor/proto-from-ctor-realm.js:sloppy
@@ -10376,10 +10362,6 @@ intl402/String/prototype/localeCompare/returns-same-results-as-Collator.js:slopp
 intl402/String/prototype/localeCompare/returns-same-results-as-Collator.js:strict
 intl402/String/prototype/localeCompare/throws-same-exceptions-as-Collator.js:sloppy
 intl402/String/prototype/localeCompare/throws-same-exceptions-as-Collator.js:strict
-intl402/String/prototype/toLocaleLowerCase/validates-all-locale-identifiers.js:sloppy
-intl402/String/prototype/toLocaleLowerCase/validates-all-locale-identifiers.js:strict
-intl402/String/prototype/toLocaleUpperCase/validates-all-locale-identifiers.js:sloppy
-intl402/String/prototype/toLocaleUpperCase/validates-all-locale-identifiers.js:strict
 intl402/Temporal/Duration/compare/relativeto-hour.js:sloppy
 intl402/Temporal/Duration/compare/relativeto-hour.js:strict
 intl402/Temporal/Duration/compare/relativeto-sub-minute-offset.js:sloppy
