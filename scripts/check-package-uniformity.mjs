@@ -190,7 +190,7 @@ const checkAvaConfigs = async pkgs => {
     );
     if (json.ava !== undefined) {
       fail(
-        `${pkg}: package.json has an "ava" property; move it to ava.config.mjs, extending ../../ava-base.config.mjs`,
+        `${pkg}: package.json has an "ava" property; name a root ava-*.config.mjs with --config or in sesAvaConfigs instead`,
       );
     }
     let hasDefaultConfig = false;
@@ -224,7 +224,7 @@ const checkAvaConfigs = async pkgs => {
         !hasDefaultConfig
       ) {
         fail(
-          `${pkg}: package.json .scripts.${name} runs ava with no ava.config.mjs, so its tests do not extend ../../ava-base.config.mjs`,
+          `${pkg}: package.json .scripts.${name} runs ava with neither --config nor an ava.config.mjs, so its tests do not extend ../../ava-base.config.mjs`,
         );
       }
     }
