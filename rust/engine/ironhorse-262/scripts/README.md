@@ -109,6 +109,7 @@ gitignored `rust/engine/target/`.
 | `ironhorse-262-report aggregate` | merges per-batch JSON into `report.json` + `report.html` |
 | `scripts/full-run.sh` | the orchestrator that ties them together |
 | `TEST262_REVISION` | the pinned authoritative tc39/test262 SHA the sweep vendors |
+| `scripts/profiles.py` | fetches, builds and grades the supplemental profiles, other engines' own suites, apart from test262 ([`profiles/README.md`](../profiles/README.md)) |
 
 ## CI
 

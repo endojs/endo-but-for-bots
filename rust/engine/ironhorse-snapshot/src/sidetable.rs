@@ -722,6 +722,7 @@ mod tests {
             "pending_rejections",
             "detached_buffers",
             "shared_buffers",
+            "immutable_buffers",
             "deleted_fn_meta",
             "arguments_objects",
             "side_refs",
@@ -789,6 +790,12 @@ mod tests {
             "last_crank_completed",
             // A failed collection is never a persistable state.
             "gc_failed",
+            // A run parked at the meter's park line is mid-crank: the park
+            // leaves `last_crank_completed` false, so `is_quiescent` refuses
+            // it, and every crank boundary has neither a park nor an
+            // eligible outermost loop.
+            "park_eligible",
+            "parked",
         ];
         const HOST_WIRING: &[&str] = &[
             // Embedding policy configured outside each activation.
@@ -797,6 +804,7 @@ mod tests {
             "meter_host",
             "cost",
             "step_limit",
+            "meter_park_raw",
             "bounded_native_raw",
             "n_dispatched",
         ];
@@ -881,6 +889,7 @@ mod tests {
             "async_function_proto",
             "async_generator_proto",
             "async_generator_function_proto",
+            "async_from_sync_iterator_proto",
             "regexp_proto",
             "regexp_replace_method",
             "regexp_match_method",
@@ -893,6 +902,7 @@ mod tests {
             "map_iterator_proto",
             "set_iterator_proto",
             "regexp_string_iterator_proto",
+            "string_iterator_proto",
             "date_proto",
             "locale_proto",
             "collator_proto",
@@ -1279,6 +1289,10 @@ mod tests {
             // The crank-lifecycle latch.
             "last_crank_completed",
             "gc_failed",
+            // A run parked at the meter's park line, and the flag that lets
+            // only the outermost loop park.
+            "park_eligible",
+            "parked",
             // The Proxy-trap context, refused if leaked.
             "array_iterator_proxy_get_context",
             // Hidden control latches may survive a halted activation (F025).

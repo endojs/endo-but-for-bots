@@ -187,3 +187,24 @@ fn resumed_growable_shared_buffer_grows_under_its_views() {
         &["8,8,true,8,5,0"],
     );
 }
+
+#[test]
+fn resumed_immutable_buffer_stays_immutable() {
+    // The immutable bit travels as the array-buffers row's bit 3: a
+    // resumed immutable buffer still reports `immutable`, its view still
+    // refuses writes and reports frozen elements, and freezing the view
+    // still succeeds without visiting its elements.
+    assert_twin(
+        "ih-tarr-twin-immutable",
+        "var iab = 0; var v = 0; var t = 0; \
+         v = new Uint8Array(4); v[1] = 9; \
+         iab = v.buffer.transferToImmutable(); \
+         v = new Uint8Array(iab); t = 7; t",
+        &["var iab; var v; var t; var w = 'no'; \
+           try { new DataView(iab).setUint8(0, 1); } catch (e) { w = e.constructor.name; } \
+           Object.freeze(v); \
+           t = iab.immutable + ':' + v[1] + ':' + Reflect.set(v, 1, 2) + ':' + v[1] + ':' + \
+               Object.getOwnPropertyDescriptor(v, 1).writable + ':' + Object.isFrozen(v) + ':' + w; t"],
+        &["true:9:false:9:false:true:TypeError"],
+    );
+}

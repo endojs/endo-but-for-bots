@@ -25,8 +25,8 @@ built-ins/Uint8Array/prototype/setFromBase64/subarray.js sloppy pass
 built-ins/Uint8Array/prototype/setFromBase64/subarray.js strict pass
 built-ins/Uint8Array/prototype/setFromBase64/target-size.js sloppy pass
 built-ins/Uint8Array/prototype/setFromBase64/target-size.js strict pass
-built-ins/Uint8Array/prototype/setFromBase64/throws-when-target-is-backed-by-immutable-arraybuffer.js sloppy skip:shared-test262-failure
-built-ins/Uint8Array/prototype/setFromBase64/throws-when-target-is-backed-by-immutable-arraybuffer.js strict skip:shared-test262-failure
+built-ins/Uint8Array/prototype/setFromBase64/throws-when-target-is-backed-by-immutable-arraybuffer.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Actual [get options.alphabet, get options.lastChunkHandling] and expected [] should have the same contents. Must verify mutability before reading arguments (non-empty base64). (Testing with Uint8Array and makeImmutableArrayBuffer.)"
+built-ins/Uint8Array/prototype/setFromBase64/throws-when-target-is-backed-by-immutable-arraybuffer.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Actual [get options.alphabet, get options.lastChunkHandling] and expected [] should have the same contents. Must verify mutability before reading arguments (non-empty base64). (Testing with Uint8Array and makeImmutableArrayBuffer.)"
 built-ins/Uint8Array/prototype/setFromBase64/trailing-garbage-empty.js sloppy pass
 built-ins/Uint8Array/prototype/setFromBase64/trailing-garbage-empty.js strict pass
 built-ins/Uint8Array/prototype/setFromBase64/trailing-garbage.js sloppy pass

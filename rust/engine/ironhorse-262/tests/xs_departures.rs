@@ -149,6 +149,20 @@ const DEPARTURES: &[Row] = &[
         why: "ContainsArguments in a field initializer is an early SyntaxError, also through a nested direct eval",
     },
     Row {
+        program: "function f() { class A { [eval('arguments.length')] = 1; } return Object.keys(new A()).join(); } f(1, 2)",
+        ironhorse: "2",
+        xs: "throw ReferenceError: get arguments: undefined variable",
+        v8: "2",
+        why: "a direct eval in a class element's computed key runs in the enclosing function, so it sees that function's arguments object; XS's parser drops the eval flag at the end of a class (fxClassExpression keeps only mxArgumentsFlag), so the enclosing function gets no `arguments` binding",
+    },
+    Row {
+        program: "function f() { class A extends eval('arguments.length === 2 ? Object : null') {} return Object.getPrototypeOf(A) === Object; } f(1, 2)",
+        ironhorse: "true",
+        xs: "throw ReferenceError: get arguments: undefined variable",
+        v8: "true",
+        why: "as above, for a direct eval in the `extends` clause",
+    },
+    Row {
         program: "class C { static x = eval('this === C'); } C.x",
         ironhorse: "true",
         xs: "throw ReferenceError: get C: not initialized yet",
@@ -722,13 +736,6 @@ const GAPS: &[Row] = &[
         xs: "[object global]",
         v8: "[object global]",
         why: "XS's global object carries the @@toStringTag `global`, as V8's does",
-    },
-    Row {
-        program: "var ts = Object.prototype.toString; [Object.getPrototypeOf(''[Symbol.iterator]()) === Object.getPrototypeOf([][Symbol.iterator]()), ts.call([][Symbol.iterator]()), ts.call(''[Symbol.iterator]())].join()",
-        ironhorse: "true,[object Iterator],[object Iterator]",
-        xs: "false,[object Array Iterator],[object String Iterator]",
-        v8: "false,[object Array Iterator],[object String Iterator]",
-        why: "%StringIteratorPrototype% is its own object, tagged `String Iterator`, and %ArrayIteratorPrototype% is tagged `Array Iterator`; Ironhorse shares one untagged prototype",
     },
     Row {
         program: "var log = []; var src = {next: function () { return {done: false, value: 1}; }, return: function () { try { it.return(); log.push('no throw'); } catch (e) { log.push(e.name); } return {}; }}; Object.setPrototypeOf(src, Iterator.prototype); var it = src.map(function (x) { return x; }); it.next(); it.return(); log.join()",

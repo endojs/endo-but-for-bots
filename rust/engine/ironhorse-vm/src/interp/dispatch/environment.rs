@@ -44,10 +44,25 @@ impl Interp {
             )
         } else {
             // Global object: a distinct non-null sentinel.
-            Slot::of(
+            let mut global = Slot::of(
                 Kind::EnvReference,
                 Payload::Reference(crate::value::SlotIndex(0)),
-            )
+            );
+            // ResolveBinding runs here, before an assignment's right-hand
+            // side: in strict code a name that neither a global lexical nor
+            // the global object (own or inherited) binds now is an
+            // unresolvable reference, and `PutValue` must throw even if the
+            // right-hand side creates the global (ECMA-262 6.2.5.6 step 3.a).
+            // The walk is unmetered and answers "resolvable" at a proxy, so
+            // only a plain miss is marked; `SET_VARIABLE` reads the mark.
+            if self.strict
+                && !self.environment.global_lexicals.contains_key(&name)
+                && !self.environment.global_props.contains_key(&name)
+                && !self.chain_has_descriptor(self.environment.global_obj, name)
+            {
+                global.flag = crate::value::UNRESOLVABLE_REFERENCE;
+            }
+            global
         };
         self.push(env);
         Ok(())
@@ -372,7 +387,10 @@ impl Interp {
                 return Ok(());
             }
             let own_global = self.environment.global_props.contains_key(&name);
-            let resolvable = own_global || self.global_inherits(code, name)?.is_some();
+            let unresolved_at_reference = envref.kind == Kind::EnvReference
+                && envref.flag & crate::value::UNRESOLVABLE_REFERENCE != 0;
+            let resolvable = !unresolved_at_reference
+                && (own_global || self.global_inherits(code, name)?.is_some());
             if !resolvable && self.strict {
                 // XS's `SET_VARIABLE` strict arm:
                 // `mxRunDebugID(XS_REFERENCE_ERROR, "set %s:

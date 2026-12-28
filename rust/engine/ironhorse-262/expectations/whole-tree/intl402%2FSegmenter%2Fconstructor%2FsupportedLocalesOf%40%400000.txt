@@ -7,8 +7,8 @@ intl402/Segmenter/constructor/supportedLocalesOf/length.js sloppy skip:oracle-ho
 intl402/Segmenter/constructor/supportedLocalesOf/length.js strict skip:oracle-host-missing-intl
 intl402/Segmenter/constructor/supportedLocalesOf/locales-empty.js sloppy skip:oracle-host-missing-intl
 intl402/Segmenter/constructor/supportedLocalesOf/locales-empty.js strict skip:oracle-host-missing-intl
-intl402/Segmenter/constructor/supportedLocalesOf/locales-invalid.js sloppy skip:oracle-host-missing-global:Intl
-intl402/Segmenter/constructor/supportedLocalesOf/locales-invalid.js strict skip:oracle-host-missing-global:Intl
+intl402/Segmenter/constructor/supportedLocalesOf/locales-invalid.js sloppy skip:oracle-host-missing-intl
+intl402/Segmenter/constructor/supportedLocalesOf/locales-invalid.js strict skip:oracle-host-missing-intl
 intl402/Segmenter/constructor/supportedLocalesOf/locales-specific.js sloppy skip:oracle-host-missing-global:Intl
 intl402/Segmenter/constructor/supportedLocalesOf/locales-specific.js strict skip:oracle-host-missing-global:Intl
 intl402/Segmenter/constructor/supportedLocalesOf/name.js sloppy skip:oracle-host-missing-intl

@@ -97,7 +97,16 @@ fn differential_stage2b(data: &[u8]) {
 fn differential_regexp(data: &[u8]) {
     let (pattern, flags, subject, start) = gen_regexp(data);
     if let Ok(program) = ironhorse_regexp::compile(&pattern, &flags) {
-        ironhorse_regexp::match_regexp(&program, subject.as_bytes(), start);
+        // Bounded as the fuzz arm bounds it: the regression seed for
+        // finding f6302579fdfdffa5 backtracks catastrophically, and the
+        // arm abandons it at the same step budget.
+        ironhorse_regexp::match_regexp_budgeted(
+            &program,
+            subject.as_bytes(),
+            start,
+            ironhorse_fuzz::regexp::REGEXP_MATCH_STEP_BUDGET,
+            None,
+        );
     }
 }
 

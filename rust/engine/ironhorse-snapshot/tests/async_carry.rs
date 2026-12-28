@@ -248,6 +248,25 @@ fn suspended_assignment_targets_survive_blob_and_store_restore() {
 }
 
 #[test]
+fn a_suspended_strict_unresolvable_reference_survives_blob_and_store_restore() {
+    // The reference was unresolvable when taken, so the store throws even
+    // though the global exists by the time the await settles; the mark on
+    // the suspended sentinel must survive the image and the store.
+    let source = "'use strict'; var release; var gate = new Promise(r => release = r); \
+        var result = 'pending'; async function f() { late = await gate; result = 'stored'; } \
+        f().catch(e => { result = e.constructor.name; });";
+    let observations = ["globalThis.late = 0; release(42); 0", "result + ':' + late"];
+    let expected = twin(source, &observations, &mut MemoryStore::new());
+    assert_eq!(expected.last().unwrap().2, "ReferenceError:0");
+    let signature = Signature::new("unresolvable-reference-carry");
+    let bytes = boot(source).write_snapshot(&signature).unwrap();
+    let mut resumed = from_snapshot_bytes(&bytes, &signature).unwrap();
+    for (observation, expected) in observations.into_iter().zip(expected) {
+        assert_eq!(crank(&mut resumed, observation), expected);
+    }
+}
+
+#[test]
 fn malformed_suspended_assignment_targets_are_refused() {
     use ironhorse_snapshot::image::{read_machine, write_machine_unchecked};
     use ironhorse_snapshot::store::image_to_batch_unchecked;

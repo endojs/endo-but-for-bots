@@ -72,11 +72,34 @@ fn interp_with_source_bridge(names: &[ironhorse_vm::SymbolName]) -> ironhorse_vm
 /// coerces the completion with `String(result)` after the run, so a Symbol
 /// or null-prototype completion is the abort the oracle reports.
 fn run_program_with_symbols(bytecode: &[u8], symbols: &[u8]) -> RunOutcome {
-    let names = ironhorse_vm::parse_symbols(symbols);
-    interp_with_source_bridge(&names)
-        .run(bytecode)
-        .host_coerced()
+    run_program_with_symbols_under(bytecode, symbols, GRADING_HEAP_BUDGET)
+        .expect("the grading budget fits every build")
 }
+
+/// [`run_program_with_symbols`] under the heap budget `budget`, set after the
+/// intrinsics are linked so that a budget below what linking takes halts the
+/// run rather than the host. `Err` is a budget this build refuses
+/// ([`ironhorse_vm::HeapBudget::check`]), before anything runs.
+fn run_program_with_symbols_under(
+    bytecode: &[u8],
+    symbols: &[u8],
+    budget: ironhorse_vm::HeapBudget,
+) -> Result<RunOutcome, ironhorse_vm::CeilingRefused> {
+    let names = ironhorse_vm::parse_symbols(symbols);
+    let mut interp = interp_with_source_bridge(&names);
+    interp.set_heap_budget(budget)?;
+    Ok(interp.run(bytecode).host_coerced())
+}
+
+/// The heap budget every graded and differential run in this crate uses: the
+/// engine's default profile, the same on every host.
+///
+/// A heap-ceiling halt (`Halt::HeapExhausted`) is a host-independent verdict
+/// only under an agreed budget, so the grade pins this one and no host
+/// setting reaches it. A host that wants more room for its own work (the
+/// plain host's `--heap-slots` and `--heap-chunk-bytes`) uses
+/// [`run_script_source_under`], whose results are not grades.
+pub const GRADING_HEAP_BUDGET: ironhorse_vm::HeapBudget = ironhorse_vm::HeapBudget::DEFAULT;
 
 /// Compile and run one test262 script source the way a HOST does: on a realm
 /// with the runtime source bridge and `$262` installed, with no oracle and no
@@ -98,6 +121,32 @@ pub fn run_script_source(source: &str) -> Result<RunOutcome, ironhorse_compile::
     let (bytecode, symbols) =
         ironhorse_compile::compile_atoms_goal(source, ironhorse_compile::Goal::Script, false)?;
     Ok(run_program_with_symbols(&bytecode, &symbols))
+}
+
+/// A failure of [`run_script_source_under`] before the run: the source did
+/// not compile, or this build refuses the budget.
+#[derive(Debug)]
+pub enum HostRunError {
+    /// The compile failure itself, as [`run_script_source`] returns it.
+    Compile(ironhorse_compile::ParseError),
+    /// A budget this build cannot honor (a `consensus` build's caps).
+    Budget(ironhorse_vm::CeilingRefused),
+}
+
+/// [`run_script_source`] under a heap budget the host chose for this machine,
+/// in place of [`GRADING_HEAP_BUDGET`].
+///
+/// The outcome under a given budget is the same on every host; a different
+/// budget can move where, or whether, the run halts `HeapExhausted`, so a
+/// result under any budget but the grading one is not a test262 grade.
+pub fn run_script_source_under(
+    source: &str,
+    budget: ironhorse_vm::HeapBudget,
+) -> Result<RunOutcome, HostRunError> {
+    let (bytecode, symbols) =
+        ironhorse_compile::compile_atoms_goal(source, ironhorse_compile::Goal::Script, false)
+            .map_err(HostRunError::Compile)?;
+    run_program_with_symbols_under(&bytecode, &symbols, budget).map_err(HostRunError::Budget)
 }
 
 /// The error name a compile failure must be reported under.
