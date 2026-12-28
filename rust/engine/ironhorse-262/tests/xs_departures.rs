@@ -177,6 +177,13 @@ const DEPARTURES: &[Row] = &[
         why: "ECMA-402's @@toStringTag strings; the XS build has no Intl",
     },
     Row {
+        program: "['I\\u0300'.toLocaleLowerCase('lt'), 'i\\u0307'.toLocaleUpperCase('lt'), 'I\\u0323\\u0307'.toLocaleLowerCase('tr')].map(escape).join(' ')",
+        ironhorse: "i%u0307%u0300 I i%u0323",
+        xs: "i%u0300 I%u0307 i%u0323%u0307",
+        v8: "i%u0307%u0300 I i%u0323",
+        why: "toLocaleLowerCase and toLocaleUpperCase apply SpecialCasing.txt's Lithuanian More_Above and After_Soft_Dotted and Turkish After_I contexts (ECMA-402 TransformCase); the XS build has no Intl and cases every locale by default (test262 intl402/String/prototype/toLocale{Lower,Upper}Case/special_casing_*.js)",
+    },
+    Row {
         program: "var m = [1, 2].values().map(function (x) { return x; }); var a = m.next(); var b = m.next(); var d = Object.getOwnPropertyDescriptor(a, 'value'); [a === b, d.writable, d.configurable].join()",
         ironhorse: "false,true,true",
         xs: "true,false,false",

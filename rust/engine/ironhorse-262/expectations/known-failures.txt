@@ -10376,16 +10376,8 @@ intl402/String/prototype/localeCompare/returns-same-results-as-Collator.js:slopp
 intl402/String/prototype/localeCompare/returns-same-results-as-Collator.js:strict
 intl402/String/prototype/localeCompare/throws-same-exceptions-as-Collator.js:sloppy
 intl402/String/prototype/localeCompare/throws-same-exceptions-as-Collator.js:strict
-intl402/String/prototype/toLocaleLowerCase/special_casing_Azeri.js:sloppy
-intl402/String/prototype/toLocaleLowerCase/special_casing_Azeri.js:strict
-intl402/String/prototype/toLocaleLowerCase/special_casing_Lithuanian.js:sloppy
-intl402/String/prototype/toLocaleLowerCase/special_casing_Lithuanian.js:strict
-intl402/String/prototype/toLocaleLowerCase/special_casing_Turkish.js:sloppy
-intl402/String/prototype/toLocaleLowerCase/special_casing_Turkish.js:strict
 intl402/String/prototype/toLocaleLowerCase/validates-all-locale-identifiers.js:sloppy
 intl402/String/prototype/toLocaleLowerCase/validates-all-locale-identifiers.js:strict
-intl402/String/prototype/toLocaleUpperCase/special_casing_Lithuanian.js:sloppy
-intl402/String/prototype/toLocaleUpperCase/special_casing_Lithuanian.js:strict
 intl402/String/prototype/toLocaleUpperCase/validates-all-locale-identifiers.js:sloppy
 intl402/String/prototype/toLocaleUpperCase/validates-all-locale-identifiers.js:strict
 intl402/Temporal/Duration/compare/relativeto-hour.js:sloppy
