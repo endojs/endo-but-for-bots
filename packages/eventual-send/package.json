@@ -5,8 +5,8 @@
   "type": "module",
   "main": "src/no-shim.js",
   "scripts": {
-    "test": "ava",
-    "test:c8": "c8 ${C8_OPTIONS:-} ava",
+    "test": "ava --config ../../ava-base.config.mjs",
+    "test:c8": "c8 ${C8_OPTIONS:-} ava --config ../../ava-base.config.mjs",
     "test:xs": "exit 0",
     "build": "exit 0",
     "clean": "git clean -fX -e node_modules/",
