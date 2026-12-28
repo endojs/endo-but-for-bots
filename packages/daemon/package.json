@@ -38,7 +38,7 @@
     "lint-fix": "eslint --fix .",
     "lint:eslint": "eslint .",
     "lint:types": "tsc",
-    "test": "ava",
+    "test": "ava --config ../../ava-base.config.mjs",
     "test:clean": "rm -rf tmp && yarn test"
   },
   "dependencies": {
