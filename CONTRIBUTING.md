@@ -56,9 +56,12 @@ So every AVA configuration in this repository extends
 give each of them the value that reads as unset.
 AVA sets these over the inherited environment in each worker, so a value in
 your shell does not reach the tests.
-A package keeps its AVA configuration in `ava.config.mjs` (or a file named in
-`sesAvaConfigs`), not in a `package.json` `ava` property, because that cannot
-extend another file.
+A package names its AVA configuration with `ava --config` in its test script,
+or in `sesAvaConfigs`, not in a `package.json` `ava` property, because that
+cannot extend another file.
+Most packages name a root configuration such as `../../ava-base.config.mjs`
+directly; a package keeps its own `ava.config.mjs` only when it needs settings
+of its own, extending the base.
 `scripts/check-package-uniformity.mjs`, run by the lint job, checks both, and
 one row of the CI test job runs the tests with every knob set to a non-default
 value.
