@@ -118,9 +118,10 @@ mod locale;
 use locale::{
     canonicalize_locale, collator_compare_units, currency_digits, format_date_time_parts,
     format_date_time_range_parts, is_well_formed_currency_code, is_well_formed_unit_identifier,
-    list_separator, locale_base_name, locale_is_supported, locale_to_tag, maximize_locale,
-    minimize_locale, plural_categories, plural_select, segment_units, supported_locale,
-    titlecase_ascii, valid_language, valid_region, valid_script, valid_unicode_type,
+    list_separator, locale_base_name, locale_component, locale_is_supported, locale_to_tag,
+    maximize_locale, minimize_locale, plural_categories, plural_select, segment_units,
+    supported_locale, titlecase_ascii, valid_language, valid_region, valid_script,
+    valid_unicode_type, LocaleComponent, LOCALE_GETTERS,
 };
 
 mod text;
