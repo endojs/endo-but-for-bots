@@ -102,9 +102,13 @@ fn admitted_scalar_run(vm: &mut Interp, units: usize) -> Result<String, Step> {
     Ok(run)
 }
 
-/// Apply the locale tailoring required by the frozen Intl profile before the
-/// Unicode whole-string conversion. Turkish and Azeri specialize dotted and
-/// dotless I; every other supported or fallback locale uses default casing.
+/// Apply the conditional, language-sensitive mappings of Unicode
+/// `SpecialCasing.txt` before the Unicode whole-string conversion (ECMA-402
+/// TransformCase). Turkish and Azeri specialize dotted and dotless I, with
+/// the `After_I` and `Not_Before_Dot` contexts; Lithuanian keeps the dot of
+/// a lowercased I, J or I with ogonek before an accent above (`More_Above`)
+/// and drops a combining dot above a soft-dotted letter when uppercasing
+/// (`After_Soft_Dotted`). Every other locale uses default casing.
 pub(super) fn unicode_locale_case_convert_utf16(
     vm: &mut Interp,
     units: &[u16],
@@ -112,34 +116,110 @@ pub(super) fn unicode_locale_case_convert_utf16(
     locale: &str,
 ) -> Result<Vec<u16>, Step> {
     let language = locale.split('-').next().unwrap_or(locale);
-    if !matches!(language, "tr" | "az") {
+    let turkic = matches!(language, "tr" | "az");
+    if !turkic && language != "lt" {
         return unicode_case_convert_utf16(vm, units, upper);
     }
-    let mut tailored = vm.reserve_scratch(units.len())?;
-    let mut index = 0;
-    while index < units.len() {
-        let unit = units[index];
-        if upper {
-            tailored.push(match unit {
-                0x0069 => 0x0130,
-                0x0131 => 0x0049,
-                _ => unit,
-            });
-        } else if unit == 0x0130 {
-            tailored.push(0x0069);
-        } else if unit == 0x0049 {
-            if units.get(index + 1) == Some(&0x0307) {
-                tailored.push(0x0069);
-                index += 1;
-            } else {
-                tailored.push(0x0131);
+    // A Lithuanian precomposed I with an accent lowercases to three units.
+    let capacity = units
+        .len()
+        .checked_mul(3)
+        .ok_or(Step::Host(Halt::HeapExhausted))?;
+    let mut points = vm.reserve_scratch::<u32>(units.len())?;
+    points.extend(code_points_utf16(units));
+    let mut tailored = vm.reserve_scratch(capacity)?;
+    for (index, &point) in points.iter().enumerate() {
+        let mapped: &[u16] = match (turkic, upper, point) {
+            (true, true, 0x0069) => &[0x0130],
+            (true, false, 0x0130) => &[0x0069],
+            (true, false, 0x0307) if casing_context_before(&points[..index], |p| p == 0x0049) => {
+                &[]
             }
-        } else {
-            tailored.push(unit);
-        }
-        index += 1;
+            (true, false, 0x0049)
+                if !casing_context_after(&points[index + 1..], |p| p == 0x0307) =>
+            {
+                &[0x0131]
+            }
+            (false, false, 0x0049 | 0x004A | 0x012E)
+                if casing_context_after(&points[index + 1..], |p| combining_class(p) == 230) =>
+            {
+                match point {
+                    0x0049 => &[0x0069, 0x0307],
+                    0x004A => &[0x006A, 0x0307],
+                    _ => &[0x012F, 0x0307],
+                }
+            }
+            (false, false, 0x00CC) => &[0x0069, 0x0307, 0x0300],
+            (false, false, 0x00CD) => &[0x0069, 0x0307, 0x0301],
+            (false, false, 0x0128) => &[0x0069, 0x0307, 0x0303],
+            (false, true, 0x0307)
+                if casing_context_before(&points[..index], ironhorse_regexp::is_soft_dotted) =>
+            {
+                &[]
+            }
+            _ => {
+                let mut buffer = [0u16; 2];
+                let encoded = encode_code_point_utf16(point, &mut buffer);
+                tailored.extend_from_slice(encoded);
+                continue;
+            }
+        };
+        tailored.extend_from_slice(mapped);
     }
     unicode_case_convert_utf16(vm, &tailored, upper)
+}
+
+/// The code points of a UTF-16 sequence, each unpaired surrogate kept as its
+/// own code unit value.
+fn code_points_utf16(units: &[u16]) -> impl Iterator<Item = u32> + '_ {
+    char::decode_utf16(units.iter().copied()).map(|decoded| match decoded {
+        Ok(ch) => u32::from(ch),
+        Err(error) => u32::from(error.unpaired_surrogate()),
+    })
+}
+
+fn encode_code_point_utf16(point: u32, buffer: &mut [u16; 2]) -> &[u16] {
+    match char::from_u32(point) {
+        Some(ch) => ch.encode_utf16(buffer),
+        None => {
+            // An unpaired surrogate, which fits one code unit.
+            buffer[0] = point as u16;
+            &buffer[..1]
+        }
+    }
+}
+
+fn combining_class(point: u32) -> u8 {
+    icu_normalizer::properties::CanonicalCombiningClassMapBorrowed::new().get32_u8(point)
+}
+
+/// A casing context that looks back (Unicode 3.13, table 3-17): the nearest
+/// earlier code point that `matches`, with no intervening code point of
+/// combining class 0 or 230 (Above).
+fn casing_context_before(before: &[u32], matches: impl Fn(u32) -> bool) -> bool {
+    for &point in before.iter().rev() {
+        if matches(point) {
+            return true;
+        }
+        if matches!(combining_class(point), 0 | 230) {
+            return false;
+        }
+    }
+    false
+}
+
+/// A casing context that looks ahead: the nearest later code point that
+/// `matches`, with no intervening code point of combining class 0 or 230.
+fn casing_context_after(after: &[u32], matches: impl Fn(u32) -> bool) -> bool {
+    for &point in after {
+        if matches(point) {
+            return true;
+        }
+        if matches!(combining_class(point), 0 | 230) {
+            return false;
+        }
+    }
+    false
 }
 
 #[derive(Clone, Copy)]
