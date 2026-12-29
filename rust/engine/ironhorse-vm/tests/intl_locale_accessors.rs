@@ -73,8 +73,8 @@ fn the_getters_read_the_locale() {
         "de-Latn-DE-1996|gregory|upper|phonebk|mon|h23|de|latn|true|DE|Latn|1996|0"
     );
     let absent = run("var l = new Intl.Locale('en');
-         [l.calendar, l.region, l.script, l.numeric].join('|')");
-    assert_eq!(absent, "|||false");
+         [l.calendar, l.region, l.script, l.numeric, typeof l.variants].join('|')");
+    assert_eq!(absent, "|||false|undefined");
 }
 
 #[test]

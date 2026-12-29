@@ -335,7 +335,8 @@ pub(super) fn locale_component(locale: &LocaleData, index: u8) -> LocaleComponen
         }
         "region" => locale.region.clone(),
         "script" => locale.script.clone(),
-        _ => Some(locale.variants.join("-")),
+        // GetLocaleVariants: undefined when the tag has no variant subtag.
+        _ => (!locale.variants.is_empty()).then(|| locale.variants.join("-")),
     })
 }
 

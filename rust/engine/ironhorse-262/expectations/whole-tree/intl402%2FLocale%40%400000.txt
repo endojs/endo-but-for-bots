@@ -83,8 +83,8 @@ intl402/Locale/function-prototype.js sloppy skip:oracle-host-missing-intl
 intl402/Locale/function-prototype.js strict skip:oracle-host-missing-intl
 intl402/Locale/getters-grandfathered.js sloppy skip:oracle-host-missing-global:Intl
 intl402/Locale/getters-grandfathered.js strict skip:oracle-host-missing-global:Intl
-intl402/Locale/getters-missing.js sloppy skip:oracle-host-missing-global:Intl
-intl402/Locale/getters-missing.js strict skip:oracle-host-missing-global:Intl
+intl402/Locale/getters-missing.js sloppy skip:oracle-host-missing-intl
+intl402/Locale/getters-missing.js strict skip:oracle-host-missing-intl
 intl402/Locale/getters.js sloppy skip:oracle-host-missing-global:Intl
 intl402/Locale/getters.js strict skip:oracle-host-missing-global:Intl
 intl402/Locale/instance-extensibility.js sloppy skip:oracle-host-missing-intl

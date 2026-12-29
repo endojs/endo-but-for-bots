@@ -9840,8 +9840,6 @@ intl402/Locale/extensions-grandfathered.js:sloppy
 intl402/Locale/extensions-grandfathered.js:strict
 intl402/Locale/getters-grandfathered.js:sloppy
 intl402/Locale/getters-grandfathered.js:strict
-intl402/Locale/getters-missing.js:sloppy
-intl402/Locale/getters-missing.js:strict
 intl402/Locale/getters.js:sloppy
 intl402/Locale/getters.js:strict
 intl402/Locale/invalid-tag-throws.js:sloppy
