@@ -30,26 +30,16 @@ impl Interp {
         }
     }
 
+    /// The first requested locale of ECMA-402 `CanonicalizeLocaleList`, or
+    /// `None` for an empty list. Every element is read and validated, so an
+    /// invalid tag or a non-string element after the first still throws, and
+    /// `null` is a TypeError from `ToObject` rather than the tag `"null"`.
     pub(in crate::interp) fn intl_first_locale(
         &mut self,
         code: &[u8],
         value: Slot,
     ) -> Result<Option<String>, Step> {
-        if value.kind == Kind::Undefined {
-            return Ok(None);
-        }
-        if let Payload::Reference(r) = value.value {
-            if let Some(locale) = self.locales.get(&r) {
-                return Ok(Some(locale.tag.clone()));
-            }
-            if let Some(array) = self.arrays.get(&r) {
-                let first = array.items().get(&0).copied();
-                return first
-                    .map(|slot| self.intl_locale_argument(code, slot).map(Some))
-                    .unwrap_or(Ok(None));
-            }
-        }
-        self.intl_locale_argument(code, value).map(Some)
+        Ok(self.intl_locale_list(code, value)?.into_iter().next())
     }
 
     /// ECMA-402 9.2.1 `CanonicalizeLocaleList`. A string or an `Intl.Locale`
@@ -219,41 +209,58 @@ impl Interp {
         Ok(())
     }
 
+    /// One of Intl.Collator's string options: absent leaves `target`, a value
+    /// outside the option's list (or a `collation` that is not a Unicode type
+    /// sequence) is a RangeError.
+    fn apply_collator_string_option(
+        &mut self,
+        code: &[u8],
+        options: crate::value::SlotIndex,
+        name: &'static str,
+        target: &mut String,
+    ) -> Result<(), Step> {
+        let allowed: &[&str] = match name {
+            "usage" => &["sort", "search"],
+            "sensitivity" => &["base", "accent", "case", "variant"],
+            "caseFirst" => &["upper", "lower", "false"],
+            _ => &[],
+        };
+        if let Some(value) = self.intl_option_string(code, options, name)? {
+            let value = value.to_ascii_lowercase();
+            if (!allowed.is_empty() && !allowed.contains(&value.as_str()))
+                || (name == "collation" && !valid_unicode_type(&value))
+            {
+                return Err(
+                    self.catchable_range_error_msg(format!("Intl.Collator: invalid {name} option"))
+                );
+            }
+            *target = value;
+        }
+        Ok(())
+    }
+
     pub(in crate::interp) fn apply_collator_options(
         &mut self,
         code: &[u8],
         options: crate::value::SlotIndex,
         data: &mut CollatorData,
     ) -> Result<(), Step> {
-        for (name, target, allowed) in [
-            ("usage", &mut data.usage, &["sort", "search"][..]),
-            (
-                "sensitivity",
-                &mut data.sensitivity,
-                &["base", "accent", "case", "variant"][..],
-            ),
-            (
-                "caseFirst",
-                &mut data.case_first,
-                &["upper", "lower", "false"][..],
-            ),
-            ("collation", &mut data.collation, &[][..]),
-        ] {
-            if let Some(value) = self.intl_option_string(code, options, name)? {
-                let value = value.to_ascii_lowercase();
-                if (!allowed.is_empty() && !allowed.contains(&value.as_str()))
-                    || (name == "collation" && !valid_unicode_type(&value))
-                {
-                    return Err(self.catchable_range_error_msg(format!(
-                        "Intl.Collator: invalid {name} option"
-                    )));
-                }
-                *target = value;
-            }
-        }
+        // InitializeCollator's reads, in its order: usage, localeMatcher,
+        // collation, numeric, caseFirst, sensitivity, ignorePunctuation.
+        self.apply_collator_string_option(code, options, "usage", &mut data.usage)?;
+        self.intl_get_option_enum(
+            code,
+            options,
+            "localeMatcher",
+            &["lookup", "best fit"],
+            "best fit",
+        )?;
+        self.apply_collator_string_option(code, options, "collation", &mut data.collation)?;
         if let Some(v) = self.intl_option_bool(code, options, "numeric")? {
             data.numeric = v;
         }
+        self.apply_collator_string_option(code, options, "caseFirst", &mut data.case_first)?;
+        self.apply_collator_string_option(code, options, "sensitivity", &mut data.sensitivity)?;
         if let Some(v) = self.intl_option_bool(code, options, "ignorePunctuation")? {
             data.ignore_punctuation = v;
         }

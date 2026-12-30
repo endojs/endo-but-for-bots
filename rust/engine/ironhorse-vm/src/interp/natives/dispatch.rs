@@ -308,6 +308,18 @@ impl Interp {
                     )?,
                     None => "standard".to_string(),
                 };
+                // InitializePluralRules reads compactDisplay after notation;
+                // the frozen profile keeps no compact plural data, so the
+                // value is only validated.
+                if let Some(opts) = options {
+                    self.intl_get_option_enum(
+                        code,
+                        opts,
+                        "compactDisplay",
+                        &["short", "long"],
+                        "short",
+                    )?;
+                }
                 let mut data = PluralRulesData {
                     locale: resolved,
                     kind,

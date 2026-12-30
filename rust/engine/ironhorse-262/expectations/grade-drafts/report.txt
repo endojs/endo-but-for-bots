@@ -3,10 +3,10 @@ rows-in: 99569
 rows-out: 99569
      364  exception-draft
       98  hand-sort
-     156  known-failure:fail
+     164  known-failure:fail
      904  known-failure:limit
     1511  known-failure:named-gap
-    3003  known-failure:shared
+    2995  known-failure:shared
    77839  pass
    15694  rerun-oracle-missing
 known-failures: 5574

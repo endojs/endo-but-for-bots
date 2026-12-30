@@ -134,7 +134,11 @@ fn locale_string_operations_use_the_frozen_unicode_profile() {
         ("'a'.localeCompare('Z') < 0", "true"),
         ("'o\\u0308'.localeCompare('ö')", "0"),
         ("'2'.localeCompare('10','en',{numeric:true}) < 0", "true"),
-        ("var log=[];var right={toString(){log.push('right');return 'b'}};var locale={toString(){log.push('locale');return 'en'}};'a'.localeCompare(right,locale)+':'+log.join(',')", "-1:right,locale"),
+        // CanonicalizeLocaleList reads a non-string, non-Locale `locales` as
+        // an array-like: this one's `length` is undefined, so it is an empty
+        // list and its `toString` is never called.
+        ("var log=[];var right={toString(){log.push('right');return 'b'}};var locale={toString(){log.push('locale');return 'en'}};'a'.localeCompare(right,locale)+':'+log.join(',')", "-1:right"),
+        ("var log=[];var right={toString(){log.push('right');return 'b'}};var locale={toString(){log.push('locale');return 'en'}};'a'.localeCompare(right,[locale])+':'+log.join(',')", "-1:right,locale"),
         ("try{'a'.localeCompare('b','not_a_locale');false}catch(e){e instanceof RangeError}", "true"),
     ] {
         let run = dual_run(source).expect("the XS oracle machine must start");
