@@ -8888,12 +8888,6 @@ intl402/Intl/supportedValuesOf/units-accepted-by-NumberFormat.js:sloppy
 intl402/Intl/supportedValuesOf/units-accepted-by-NumberFormat.js:strict
 intl402/ListFormat/constructor/constructor/proto-from-ctor-realm.js:sloppy
 intl402/ListFormat/constructor/constructor/proto-from-ctor-realm.js:strict
-intl402/ListFormat/constructor/supportedLocalesOf/options-localeMatcher-invalid.js:sloppy
-intl402/ListFormat/constructor/supportedLocalesOf/options-localeMatcher-invalid.js:strict
-intl402/ListFormat/constructor/supportedLocalesOf/options-null.js:sloppy
-intl402/ListFormat/constructor/supportedLocalesOf/options-null.js:strict
-intl402/ListFormat/constructor/supportedLocalesOf/options-toobject.js:sloppy
-intl402/ListFormat/constructor/supportedLocalesOf/options-toobject.js:strict
 intl402/ListFormat/prototype/format/iterable-iteratorclose.js:sloppy
 intl402/ListFormat/prototype/format/iterable-iteratorclose.js:strict
 intl402/ListFormat/prototype/formatToParts/iterable-iteratorclose.js:sloppy
@@ -9242,12 +9236,6 @@ intl402/Segmenter/constructor/constructor/proto-from-ctor-realm.js:sloppy
 intl402/Segmenter/constructor/constructor/proto-from-ctor-realm.js:strict
 intl402/Segmenter/constructor/supportedLocalesOf/locales-specific.js:sloppy
 intl402/Segmenter/constructor/supportedLocalesOf/locales-specific.js:strict
-intl402/Segmenter/constructor/supportedLocalesOf/options-localeMatcher-invalid.js:sloppy
-intl402/Segmenter/constructor/supportedLocalesOf/options-localeMatcher-invalid.js:strict
-intl402/Segmenter/constructor/supportedLocalesOf/options-null.js:sloppy
-intl402/Segmenter/constructor/supportedLocalesOf/options-null.js:strict
-intl402/Segmenter/constructor/supportedLocalesOf/options-toobject.js:sloppy
-intl402/Segmenter/constructor/supportedLocalesOf/options-toobject.js:strict
 intl402/Segmenter/proto-from-ctor-realm.js:sloppy
 intl402/Segmenter/proto-from-ctor-realm.js:strict
 intl402/Segmenter/prototype/segment/containing/index-throws.js:sloppy
@@ -13096,8 +13084,6 @@ intl402/language-tags-canonicalized.js:sloppy
 intl402/language-tags-canonicalized.js:strict
 intl402/supportedLocalesOf-consistent-with-resolvedOptions.js:sloppy
 intl402/supportedLocalesOf-consistent-with-resolvedOptions.js:strict
-intl402/supportedLocalesOf-test-option-localeMatcher.js:sloppy
-intl402/supportedLocalesOf-test-option-localeMatcher.js:strict
 language/destructuring/binding/typedarray-backed-by-resizable-buffer.js:sloppy
 language/destructuring/binding/typedarray-backed-by-resizable-buffer.js:strict
 language/eval-code/indirect/lex-env-heritage.js:sloppy

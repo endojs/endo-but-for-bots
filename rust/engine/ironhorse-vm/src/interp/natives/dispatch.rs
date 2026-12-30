@@ -2720,6 +2720,26 @@ impl Interp {
             }
             NativeMethod::IntlSupportedLocalesOf => {
                 let locales = self.intl_locale_list(code, arg0)?;
+                // ECMA-402 9.2.10 SupportedLocales: CoerceOptionsToObject,
+                // then GetOption(localeMatcher), after the locale list. Lookup
+                // and best fit agree on the frozen data profile.
+                let options_arg = if argc > 1 {
+                    self.stack
+                        .get(base + 5)
+                        .copied()
+                        .unwrap_or_else(Slot::undefined)
+                } else {
+                    Slot::undefined()
+                };
+                if let Some(opts) = self.intl_coerce_options_to_object(options_arg)? {
+                    self.intl_get_option_enum(
+                        code,
+                        opts,
+                        "localeMatcher",
+                        &["lookup", "best fit"],
+                        "best fit",
+                    )?;
+                }
                 let values = locales
                     .iter()
                     .filter(|locale| locale_is_supported(locale))

@@ -355,6 +355,23 @@ impl Interp {
         }
     }
 
+    /// `CoerceOptionsToObject(options)` (ECMA-402): `undefined` yields no
+    /// options object (a fresh null-prototype object has no properties to
+    /// read), and any other value goes through `ToObject`, so `null` throws a
+    /// `TypeError` and a primitive reads through its wrapper's prototype.
+    pub(in crate::interp) fn intl_coerce_options_to_object(
+        &mut self,
+        options_arg: Slot,
+    ) -> Result<Option<crate::value::SlotIndex>, Step> {
+        if options_arg.kind == Kind::Undefined {
+            return Ok(None);
+        }
+        match self.array_to_object(options_arg)?.value {
+            Payload::Reference(r) => Ok(Some(r)),
+            _ => Err(self.catchable_type_error_msg("Intl: options must be an object".into())),
+        }
+    }
+
     /// `GetOption(options, property, "string", values, default)`: read the
     /// property (running any accessor), coerce it to a string, and require the
     /// result to appear in `allowed` (`RangeError` otherwise). An absent or
