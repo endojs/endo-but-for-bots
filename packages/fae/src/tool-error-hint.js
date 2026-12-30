@@ -3,7 +3,7 @@
 /**
  * Append an adoption hint to a tool error that mentions an "Unknown pet name".
  * The model often produces this error on the first turn after receiving a
- * message with attached @-references it has not yet adopted; the hint
+ * message with references it has yet to adopt. The hint
  * recovers from that case without needing a retry.
  *
  * @param {string} errorMessage

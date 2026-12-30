@@ -102,7 +102,7 @@ const scoreLog = (workerLog, id, examples) => {
 /**
  * @param {{
  *   runnerModule: { runTrial: Function },
- *   example: { id: string },
+ *   example: import('./trace-metric.js').TraceExample,
  *   adoptionSection: string,
  *   model?: string,
  * }} input
