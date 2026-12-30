@@ -1,4 +1,5 @@
 import harden from '@endo/harden';
+import { isPassStylePromiseShape } from './pass-style-promise.js';
 import { trackTurns } from './track-turns.js';
 import { makeMessageBreakpointTester } from './message-breakpoints.js';
 
@@ -250,21 +251,29 @@ const makeE = HandledPromise => {
           new Proxy(funcTarget, makeESendOnlyProxyHandler(x, HandledPromise)),
 
         /**
-         * E.when(x, res, rej) is equivalent to
-         * HandledPromise.resolve(x).then(res, rej)
+         * E.when(x, res, rej) follows native and HandledPromises through
+         * `HandledPromise.resolve(x)`. If that path reaches a non-thenable
+         * pass-style promise carrier, it bridges through
+         * `HandledPromise.settle` before invoking `res`/`rej`.
          *
          * @template T
          * @template [U = T]
-         * @param {T|PromiseLike<T>} x value to convert to a handled promise
+         * @param {T|PromiseLike<T>} x value whose settlement to await
          * @param {(value: T) => ERef<U>} [onfulfilled]
          * @param {(reason: any) => ERef<U>} [onrejected]
          * @returns {Promise<U>}
          * @readonly
          */
-        when: (x, onfulfilled, onrejected) =>
-          HandledPromise.resolve(x).then(
-            ...trackTurns([onfulfilled, onrejected]),
-          ),
+        when: (x, onfulfilled, onrejected) => {
+          const [fulfilled, rejected] = trackTurns([onfulfilled, onrejected]);
+          const continueWhen = value => {
+            if (isPassStylePromiseShape(value)) {
+              return HandledPromise.settle(value).then(fulfilled, rejected);
+            }
+            return fulfilled ? fulfilled(value) : value;
+          };
+          return HandledPromise.resolve(x).then(continueWhen, rejected);
+        },
       },
     ),
   );
