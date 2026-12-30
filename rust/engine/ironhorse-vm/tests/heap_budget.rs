@@ -116,3 +116,25 @@ fn other_builds_accept_any_budget() {
     assert_eq!(vm.set_heap_budget(budget), Ok(()));
     assert_eq!(vm.heap_budget(), budget);
 }
+
+#[test]
+fn full_regexp_captures_share_the_input_within_the_chunk_budget() {
+    // Keep the match arrays live. Each whole-string capture may refer to
+    // the same immutable bytes as input, but the suffix needs its own slice.
+    let (code, names) = compile(
+        r#"var s = "a".repeat(40000) + "\uD800";
+           var matches = [];
+           for (var i = 0; i < 8; ++i) matches.push(/^(.+(.)$)/.exec(s));
+           matches.every(m => m[0] === s && m[1] === s && m[2] === "\uD800" && m.input === s);"#,
+    );
+    let mut vm = Interp::new();
+    vm.link_intrinsics(&names);
+    vm.set_heap_budget(HeapBudget {
+        chunk_bytes: vm.chunks().byte_size() + (1 << 20),
+        ..HeapBudget::DEFAULT
+    })
+    .unwrap();
+    let out = vm.run(&code);
+    assert!(out.completed, "{:?}", out.halt);
+    assert_eq!(out.result, "true");
+}
