@@ -58,7 +58,9 @@ export const buildFunctorSource = (scriptSource, sourceOptions, sourceUrl) => {
     .map(([vname, isOnce, cvname]) => {
       let src = '';
       if (cvname) {
-        src = `Object.defineProperty(${cvname},'name',{value:${js(vname)}});`;
+        // An import named Object shadows the global in the functor body.
+        // Use the host intrinsic through a hidden binding instead.
+        src = `${h.HIDDEN_DEFINE_PROPERTY}(${cvname},'name',{value:${js(vname)}});`;
       }
       const hDeclId = isOnce ? h.HIDDEN_ONCE : h.HIDDEN_LIVE;
       src += `${hDeclId}.${vname}(${cvname || ''});`;
@@ -75,7 +77,7 @@ export const buildFunctorSource = (scriptSource, sourceOptions, sourceUrl) => {
   // well.
   // Relies on the evaluator to ensure these functions are strict.
   let functorSource = `\
-({imports:${h.HIDDEN_IMPORTS},liveVar:${h.HIDDEN_LIVE},onceVar:${h.HIDDEN_ONCE},import:${h.HIDDEN_IMPORT},importMeta:${h.HIDDEN_META}})=>(function(){'use strict';\
+({imports:${h.HIDDEN_IMPORTS},liveVar:${h.HIDDEN_LIVE},onceVar:${h.HIDDEN_ONCE},defineProperty:${h.HIDDEN_DEFINE_PROPERTY},import:${h.HIDDEN_IMPORT},importMeta:${h.HIDDEN_META}})=>(function(){'use strict';\
 ${preamble}\
 ${scriptSource}
 })()
