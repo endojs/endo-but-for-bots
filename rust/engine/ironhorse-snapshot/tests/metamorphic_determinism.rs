@@ -186,6 +186,9 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     // The seven Intl.Locale information methods add seven boot functions
     // (1145 -> 1152 slots, 18236 -> 18446 chunk bytes). Re-measured the
     // historical markers and both providers. Format and costs unchanged.
+    // The `get Intl.Collator.prototype.compare` accessor adds one boot
+    // function (1152 -> 1153 slots, 18446 -> 18472 chunk bytes). Re-measured
+    // the historical markers and both providers. Format and costs unchanged.
     let mut previous = session.machine().snapshot_image(&sig).unwrap().into_image();
     // Historical hashes describe the platform profile. Normalize only SIGN.
     let mut platform_signature = sig.encode();
@@ -197,13 +200,13 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&previous)),
         // F189 reserves MAX for environments; symbol IDs now start at MAX-1.
-        "82b3934eaaaff3e3a71e3977c382ce11db8eb0cc371366b278f57bb471727743"
+        "fa9b6c6ad24a93bc78d96dfef7152f854314454e6f1a95fe8ed5cb35434758d1"
     );
     previous.meter.cost_table_version = "ironhorse-meter-5".into();
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&previous)),
         // F189 reserves MAX for environments; symbol IDs now start at MAX-1.
-        "f3106684f29303ed3ef5ffaa1c34177edabfbb1796f2962bbbae05642ab7ed94"
+        "374b950695e7cc2417a6122adca839e4409b3a6d5efccaa99093e0ae50539b05"
     );
 
     let mut format19 = session.machine().snapshot_image(&sig).unwrap().into_image();
@@ -212,7 +215,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     format19.version.format_version = 19;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format19)),
-        "a5d42d2e7dcf3f09e9588a1d1e68aa98091637a3f4833b0997a88ed653a54ba1"
+        "08c842ef6de16db92a0f265338450059483d02ba9a7e2f66f468126316493840"
     );
 
     let mut format20 = session.machine().snapshot_image(&sig).unwrap().into_image();
@@ -221,7 +224,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     format20.version.format_version = 20;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format20)),
-        "7fc7c0be6befe76bfc47b447714d64b6ca417a931553b7ba6d7c8446fd627cb7"
+        "a042a3bf551f254d0e54758b1ce67718d30cbe5bc65196398083425fc7f671d0"
     );
 
     let mut format21 = session.machine().snapshot_image(&sig).unwrap().into_image();
@@ -230,7 +233,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     format21.version.format_version = 21;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format21)),
-        "98eb21074ecaed30d826200b51a722536ccb14094c998a510170be3fc3290131"
+        "d0fcdbc5a4a249fb17006a099c62b0df5a48fbfb10d02360401fbef05cd3d229"
     );
 
     let blob = session
@@ -243,9 +246,9 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
             assert_eq!(
                 hex_sha256(&blob),
                 if ironhorse_vm::MATH_PROVIDER == "platform" {
-                    "78bf365391c8d081f977a31b0cb5bfe06961f52af435536b04dfc1631d45ea19"
+                    "7c9117553b88740b2583de82d30adeeaf11c6df5743bb9537f2a2e8263998165"
                 } else {
-                    "6745c10c7d87b0911490088e8a9ad49deaeba5c7d43d99dc510de10ef02995bf"
+                    "6ef931e26308d61c13aa40215888eb52bd47130bc9a4de9bbaec57d5d682e5c3"
                 },
                 "experimental canonical final blob hash"
             );
@@ -503,7 +506,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
             // (`FNRG`). This fixture holds neither, so the atoms are absent
             // and only the VERS payload moves; the manifest's schema below
             // moves with it.
-            "c6bd715f38cb10fa15408ee2b7e9f6a589c487f0e51a65f3070fb394c2ed5c04"
+            "71486e1a67e4d1b7270cd4e929dfaf2e5897b5d07cd64d7254238434eea5f5b3"
         } else {
             // F189 reserved IDs, with the deterministic provider SIGN.
             // Re-pinned for format version 23 alongside the platform pin,
@@ -523,7 +526,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
             // `deterministic-math` is on, and the final blob (unlike the
             // markers above) is not signature-normalized. Re-pinned for
             // format version 25 / store schema 37 with the platform arm.
-            "56291b227e0629e95bc38442cdc805f41cec0f57d2c6ad1cfbbf5cf7a3191a70"
+            "bff89ae4f6d14fcf9760356d054c03bd07c7c37c101d410c777a9c96e4d2790d"
         },
         "canonical final blob hash"
     );
@@ -575,7 +578,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
         ),
         // The same under both math providers: the boot heap's shape does
         // not depend on the provider, only the signature's fingerprint does.
-        (1152, 18446, 1152, 1152, 18446, 0),
+        (1153, 18472, 1153, 1153, 18472, 0),
         "epoch-3 manifest geometry"
     );
 }

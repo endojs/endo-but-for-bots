@@ -2126,6 +2126,17 @@ impl Interp {
             self.alloc_named_method(NativeMethod::CollatorResolvedOptions, "resolvedOptions", 0);
         self.proto_methods
             .push((collator_proto, "resolvedOptions", resolved));
+        // ECMA-402 `get Intl.Collator.prototype.compare`: an accessor of the
+        // prototype whose getter returns the cached `[[BoundCompare]]`.
+        let compare_getter =
+            self.alloc_named_method(NativeMethod::CollatorCompareGetter, "get compare", 0);
+        self.proto_accessors.push((
+            collator_proto,
+            ProtoAccessorKey::String("compare"),
+            compare_getter,
+            None,
+            "Collator",
+        ));
         for (name, method, arity) in [
             ("format", NativeMethod::ListFormatFormat, 1),
             ("formatToParts", NativeMethod::ListFormatFormatToParts, 1),

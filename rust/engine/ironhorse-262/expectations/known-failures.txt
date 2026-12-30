@@ -8234,18 +8234,10 @@ intl402/Collator/ignore-invalid-unicode-ext-values.js:sloppy
 intl402/Collator/ignore-invalid-unicode-ext-values.js:strict
 intl402/Collator/proto-from-ctor-realm.js:sloppy
 intl402/Collator/proto-from-ctor-realm.js:strict
-intl402/Collator/prototype/compare/builtin.js:sloppy
-intl402/Collator/prototype/compare/builtin.js:strict
-intl402/Collator/prototype/compare/length.js:sloppy
-intl402/Collator/prototype/compare/length.js:strict
-intl402/Collator/prototype/compare/name.js:sloppy
-intl402/Collator/prototype/compare/name.js:strict
 intl402/Collator/prototype/compare/non-normative-phonebook.js:sloppy
 intl402/Collator/prototype/compare/non-normative-phonebook.js:strict
 intl402/Collator/prototype/compare/non-normative-sensitivity.js:sloppy
 intl402/Collator/prototype/compare/non-normative-sensitivity.js:strict
-intl402/Collator/prototype/compare/prop-desc.js:sloppy
-intl402/Collator/prototype/compare/prop-desc.js:strict
 intl402/Collator/prototype/resolvedOptions/ignorePunctuation-default.js:sloppy
 intl402/Collator/prototype/resolvedOptions/ignorePunctuation-default.js:strict
 intl402/Collator/prototype/resolvedOptions/resolved-case-first-unicode-extensions-and-options.js:sloppy
@@ -8254,8 +8246,6 @@ intl402/Collator/prototype/resolvedOptions/resolved-collation-unicode-extensions
 intl402/Collator/prototype/resolvedOptions/resolved-collation-unicode-extensions-and-options.js:strict
 intl402/Collator/prototype/resolvedOptions/resolved-numeric-unicode-extensions-and-options.js:sloppy
 intl402/Collator/prototype/resolvedOptions/resolved-numeric-unicode-extensions-and-options.js:strict
-intl402/Collator/prototype/this-value-not-collator.js:sloppy
-intl402/Collator/prototype/this-value-not-collator.js:strict
 intl402/Collator/test-option-numeric-and-caseFirst.js:sloppy
 intl402/Collator/test-option-numeric-and-caseFirst.js:strict
 intl402/Collator/test-option-sensitivity.js:sloppy

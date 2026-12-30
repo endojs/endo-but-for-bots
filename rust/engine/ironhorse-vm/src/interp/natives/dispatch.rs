@@ -2237,6 +2237,7 @@ impl Interp {
             | NativeMethod::LocaleGetter(..)
             | NativeMethod::LocaleInfo(..)
             | NativeMethod::CollatorResolvedOptions
+            | NativeMethod::CollatorCompareGetter
             | NativeMethod::CollatorCompare
             | NativeMethod::ListFormatFormat
             | NativeMethod::ListFormatFormatToParts
@@ -2886,6 +2887,30 @@ impl Interp {
                     self.define_descriptor_field(result, name, value);
                 }
                 Slot::of(Kind::Reference, Payload::Reference(result))
+            }
+            NativeMethod::CollatorCompareGetter => {
+                // `get compare`: `this` must be an initialized Collator.
+                // Return its cached `[[BoundCompare]]`, allocating an
+                // anonymous length-2 native function on first read and
+                // recording it in the side table `CollatorCompare` consults.
+                let inst = match this.value {
+                    Payload::Reference(r) if self.collators.contains_key(&r) => r,
+                    _ => {
+                        return Err(self.catchable_type_error_msg(
+                            "Intl.Collator: incompatible receiver".into(),
+                        ))
+                    }
+                };
+                let existing = self
+                    .collator_compare_functions
+                    .iter()
+                    .find_map(|(function, owner)| (*owner == inst).then_some(*function));
+                let function = existing.unwrap_or_else(|| {
+                    let f = self.alloc_named_method(NativeMethod::CollatorCompare, "", 2);
+                    self.collator_compare_functions.insert(f, inst);
+                    f
+                });
+                Slot::of(Kind::Reference, Payload::Reference(function))
             }
             NativeMethod::CollatorCompare => {
                 let function = self
