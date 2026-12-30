@@ -1,5 +1,4 @@
 // @ts-check
-/* global globalThis */
 /**
  * Optimizer bootstrap shim.
  *

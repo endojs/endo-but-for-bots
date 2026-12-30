@@ -1,5 +1,5 @@
 // @ts-check
-/* global globalThis, process */
+/* global process */
 /* eslint-disable import/no-extraneous-dependencies */
 /**
  * Generic CLI for the agentry prompt optimizer.
