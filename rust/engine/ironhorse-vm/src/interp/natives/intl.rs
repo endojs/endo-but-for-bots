@@ -1017,21 +1017,16 @@ impl Interp {
                 return Ok(StringList::Values(result));
             }
             let value = self.mop_get(code, step_inst, value_id, step)?;
-            if value.kind != Kind::String {
-                // The specification calls IteratorClose here; a plain guest
-                // iterator has no `return` method, so closing is a no-op, and
-                // the observable effect is the TypeError with the iterator left
-                // where it stopped.
-                return Err(self.catchable_type_error_msg(
-                    "Intl.ListFormat: list elements must be strings".into(),
-                ));
-            }
             let s = match self.flat_slot(value).value {
-                Payload::String(off) => off,
+                Payload::String(off) if value.kind == Kind::String => off,
                 _ => {
+                    // IteratorClose with the TypeError as a throw completion:
+                    // call the iterator's `return`, discarding whatever it
+                    // does, then throw.
+                    self.async_from_sync_close_on_throw(code, iterator_inst)?;
                     return Err(self.catchable_type_error_msg(
                         "Intl.ListFormat: list elements must be strings".into(),
-                    ))
+                    ));
                 }
             };
             result.push(s);

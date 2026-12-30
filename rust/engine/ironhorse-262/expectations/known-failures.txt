@@ -8876,10 +8876,6 @@ intl402/Intl/supportedValuesOf/units-accepted-by-NumberFormat.js:sloppy
 intl402/Intl/supportedValuesOf/units-accepted-by-NumberFormat.js:strict
 intl402/ListFormat/constructor/constructor/proto-from-ctor-realm.js:sloppy
 intl402/ListFormat/constructor/constructor/proto-from-ctor-realm.js:strict
-intl402/ListFormat/prototype/format/iterable-iteratorclose.js:sloppy
-intl402/ListFormat/prototype/format/iterable-iteratorclose.js:strict
-intl402/ListFormat/prototype/formatToParts/iterable-iteratorclose.js:sloppy
-intl402/ListFormat/prototype/formatToParts/iterable-iteratorclose.js:strict
 intl402/Locale/constructor-apply-options-canonicalizes-twice.js:sloppy
 intl402/Locale/constructor-apply-options-canonicalizes-twice.js:strict
 intl402/Locale/constructor-non-iana-canon.js:sloppy

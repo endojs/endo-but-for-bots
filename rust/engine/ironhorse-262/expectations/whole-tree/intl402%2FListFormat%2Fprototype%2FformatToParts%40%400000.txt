@@ -21,8 +21,8 @@ intl402/ListFormat/prototype/formatToParts/iterable-getiterator-throw.js sloppy 
 intl402/ListFormat/prototype/formatToParts/iterable-getiterator-throw.js strict skip:oracle-host-missing-intl
 intl402/ListFormat/prototype/formatToParts/iterable-invalid.js sloppy skip:oracle-host-missing-intl
 intl402/ListFormat/prototype/formatToParts/iterable-invalid.js strict skip:oracle-host-missing-intl
-intl402/ListFormat/prototype/formatToParts/iterable-iteratorclose.js sloppy skip:oracle-host-missing-global:Intl
-intl402/ListFormat/prototype/formatToParts/iterable-iteratorclose.js strict skip:oracle-host-missing-global:Intl
+intl402/ListFormat/prototype/formatToParts/iterable-iteratorclose.js sloppy skip:oracle-host-missing-intl
+intl402/ListFormat/prototype/formatToParts/iterable-iteratorclose.js strict skip:oracle-host-missing-intl
 intl402/ListFormat/prototype/formatToParts/iterable-iteratorstep-throw.js sloppy skip:oracle-host-missing-intl
 intl402/ListFormat/prototype/formatToParts/iterable-iteratorstep-throw.js strict skip:oracle-host-missing-intl
 intl402/ListFormat/prototype/formatToParts/iterable-iteratorvalue-throw.js sloppy skip:oracle-host-missing-intl
