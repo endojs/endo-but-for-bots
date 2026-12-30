@@ -1467,6 +1467,100 @@ test('session disconnect rejects pending promises and subsequent calls', async t
   }
 });
 
+test('decode error in an active session aborts it: outstanding questions reject and the peer receives op:abort', async t => {
+  const testObjectTable = new Map();
+  testObjectTable.set(
+    'SlowResponder',
+    Far('slowResponder', {
+      // Never answers: an outstanding question.
+      slowMethod: () => new Promise(() => {}),
+      fastMethod: () => 'fast result',
+    }),
+  );
+
+  const { establishSession, shutdownBoth, getConnectionBtoA } =
+    await makeTestClientPair({
+      makeDefaultSwissnumTable: () => testObjectTable,
+    });
+
+  try {
+    const {
+      sessionA: { ocapn: ocapnA },
+      sessionB: { ocapn: ocapnB },
+    } = await establishSession();
+
+    const connectionBtoA = getConnectionBtoA();
+    if (!connectionBtoA) {
+      throw new Error('Connection B to A should exist');
+    }
+
+    const slowResponderOnB = await /** @type {ERef<TestSlowResponder>} */ (
+      fetchRemote(ocapnA.getRemoteBootstrap(), encodeSwissnum('SlowResponder'))
+    );
+    const slowResponderOnA = await /** @type {ERef<TestSlowResponder>} */ (
+      fetchRemote(ocapnB.getRemoteBootstrap(), encodeSwissnum('SlowResponder'))
+    );
+    t.is(await E(slowResponderOnB).fastMethod(), 'fast result');
+
+    // A question from A to B, and one from B to A, both outstanding.
+    const questionFromA = E(slowResponderOnB).slowMethod();
+    const questionFromB = E(slowResponderOnA).slowMethod();
+    // Observe both rejections before they happen.
+    questionFromA.catch(() => {});
+    questionFromB.catch(() => {});
+
+    // B sends A one message that A cannot decode.
+    connectionBtoA.write(new Uint8Array([0xff, 0xfe, 0xfd, 0xfc, 0xfb]));
+
+    const errorA = await t.throwsAsync(questionFromA, { instanceOf: Error });
+    t.regex(errorA.message, /Session disconnected/);
+    // The session ends for the decode error itself, not for a failure to
+    // render the undecodable bytes for the log.
+    t.regex(
+      /** @type {Error} */ (errorA.cause).message,
+      /^OcapnMessageUnion: read failed/,
+    );
+
+    // A later call on a reference from that session rejects at once.
+    const laterError = await t.throwsAsync(
+      async () => E(slowResponderOnB).fastMethod(),
+      { instanceOf: Error },
+    );
+    t.regex(laterError.message, /Session disconnected/);
+
+    // B learns the reason from A's op:abort, not only from a closed socket.
+    const errorB = await t.throwsAsync(questionFromB, { instanceOf: Error });
+    t.regex(errorB.message, /Session disconnected/);
+    t.is(errorB.cause, 'internal error');
+  } finally {
+    shutdownBoth();
+  }
+});
+
+test('ocapn.abort is safe to call twice', async t => {
+  const { establishSession, shutdownBoth, getConnectionAtoB } =
+    await makeTestClientPair();
+  try {
+    const {
+      sessionA: { ocapn: ocapnA },
+    } = await establishSession();
+    const connectionAtoB = getConnectionAtoB();
+    ocapnA.abort(Error('first'));
+    t.notThrows(() => ocapnA.abort(Error('second')));
+    t.true(connectionAtoB?.isDestroyed);
+    // The first abort's reason stands.
+    const error = await t.throwsAsync(
+      async () =>
+        E(ocapnA.getRemoteBootstrap()).fetch(encodeSwissnum('Anything')),
+      { instanceOf: Error },
+    );
+    t.regex(error.message, /Session disconnected/);
+    t.is(/** @type {Error} */ (error.cause).message, 'first');
+  } finally {
+    shutdownBoth();
+  }
+});
+
 test('local answer promise on B is not rejected on connection close', async t => {
   const testObjectTable = new Map();
   /** @type {((value: unknown) => void) | undefined} */

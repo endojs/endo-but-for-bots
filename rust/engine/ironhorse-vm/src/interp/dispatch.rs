@@ -205,11 +205,47 @@ impl Interp {
         if let Err(halt) = self.enter_native_frame(HEAVY_FRAME_COST) {
             return halt;
         }
+        // A nested loop never parks: its caller is a native Rust activation
+        // that a park could not keep.
+        let park_eligible = std::mem::replace(&mut self.park_eligible, false);
         let halt = self.dispatch_at_inner(code, start_pc, return_depth);
+        self.park_eligible = park_eligible;
         // Frames this loop ran in place and left on the call stack release
         // their charge now, where the nested loops they replace released it.
         if self.call_stack.len() > return_depth {
             self.release_held_above(return_depth);
+        }
+        self.leave_native_frame(HEAVY_FRAME_COST);
+        halt
+    }
+
+    /// The crank's outermost dispatch loop, the one place a run may park at
+    /// the meter's park line ([`Interp::set_meter_park_line`]). It is
+    /// [`Self::dispatch_at`] at depth 0 with parking allowed, and a park
+    /// keeps everything that loop holds: the frames it runs in place, their
+    /// native-recursion charges and its own, so the resumed loop continues
+    /// with the same budget state as one that never left. `resuming` enters
+    /// a parked loop again at its saved program counter without charging
+    /// the loop's own frame twice.
+    pub(super) fn dispatch_parkable(
+        &mut self,
+        code: &[u8],
+        start_pc: usize,
+        resuming: bool,
+    ) -> Step {
+        if !resuming {
+            if let Err(halt) = self.enter_native_frame(HEAVY_FRAME_COST) {
+                return halt;
+            }
+        }
+        self.park_eligible = true;
+        let halt = self.dispatch_at_inner(code, start_pc, 0);
+        self.park_eligible = false;
+        if halt == Step::Host(Halt::MeterPark) {
+            return halt;
+        }
+        if !self.call_stack.is_empty() {
+            self.release_held_above(0);
         }
         self.leave_native_frame(HEAVY_FRAME_COST);
         halt
@@ -220,6 +256,16 @@ impl Interp {
         let mut pc: usize = start_pc;
 
         loop {
+            // The park line: checked before anything else at the boundary,
+            // so the resumed loop repeats no check and no charge. Parking
+            // charges nothing, and the instruction at `pc` has not begun.
+            if self.park_eligible
+                && self.meter.raw() >= self.meter_park_raw
+                && self.meter.delivery.is_none()
+            {
+                self.parked = Some(super::ParkedRun::at(pc));
+                return Step::Host(Halt::MeterPark);
+            }
             let dispatched = self
                 .meter
                 .delivery
@@ -1192,6 +1238,24 @@ impl Interp {
 impl Interp {
     // ---- program prologue / frame -----------------------
 
+    /// A top-level Script's `BEGIN` (at the start of its own code, outside
+    /// any eval) runs GlobalDeclarationInstantiation's restricted-global
+    /// check over the Script's top-level lexical names before its prologue
+    /// hoists anything: the `SyntaxError` to raise, if one is restricted.
+    fn script_restricted_lexical_error(
+        &mut self,
+        code: &[u8],
+        pc: usize,
+        size: i8,
+    ) -> Option<Slot> {
+        if pc != 0 || self.direct_eval_hoist || self.eval_program_hoist {
+            return None;
+        }
+        let name = self.script_restricted_lexical(code, pc + size as usize)?;
+        let message = format!("{}: restricted variable", self.property_debug_name(name));
+        Some(self.internal_error("SyntaxError", message))
+    }
+
     /// The dispatch loop's `BEGIN_SLOPPY` arm.
     #[inline(never)]
     fn exec_begin_sloppy(
@@ -1213,6 +1277,9 @@ impl Interp {
             self.tick_program_overhead();
             if !self.direct_eval_hoist {
                 self.bind_program_this();
+            }
+            if let Some(error) = self.script_restricted_lexical_error(code, pc, size) {
+                dispatch_halt_flow!(self.raise_js(error), self, return_depth, code);
             }
         } else if self.cur_target {
             // A constructor frame (`new f(...)`): allocate the
@@ -1246,6 +1313,9 @@ impl Interp {
             // caller's `this` binding across the nested dispatch.
             if !self.direct_eval_hoist {
                 self.bind_program_this();
+            }
+            if let Some(error) = self.script_restricted_lexical_error(code, pc, size) {
+                dispatch_halt_flow!(self.raise_js(error), self, return_depth, code);
             }
         } else {
             match op {

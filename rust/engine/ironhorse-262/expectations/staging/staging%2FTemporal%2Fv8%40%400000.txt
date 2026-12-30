@@ -1,0 +1,3 @@
+# engine=ironhorse features=default corpus=staging/Temporal/v8 tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/Temporal/v8/calendar-day-of-week.js sloppy skip:oracle-host-missing-temporal
+staging/Temporal/v8/calendar-day-of-week.js strict skip:oracle-host-missing-temporal

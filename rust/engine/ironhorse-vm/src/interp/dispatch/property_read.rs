@@ -222,7 +222,10 @@ impl Interp {
                 // Any other name (`exec`/`test`/`toString`/
                 // `constructor`) resolves up the prototype chain.
                 let g = self.regexp_getter_ids;
-                if Some(id) == g.source {
+                if !self.regexp_getter_uses_default(inst, id) {
+                    // A guest shadowed, replaced or deleted the accessor.
+                    self.mop_get(code, inst, id, obj)?
+                } else if Some(id) == g.source {
                     self.meter.tick_raw(REGEXP_GETTER_METERING);
                     let (bytes, allocated) = (self.regexp_source_units_metered(inst))?;
                     if allocated {
@@ -235,6 +238,9 @@ impl Interp {
                         let offset = self.chunks.alloc(&units_to_be16(&bytes));
                         Slot::of(Kind::String, Payload::String(offset))
                     }
+                } else if Some(id) == g.flags && !self.regexp_flag_accessors_default(inst) {
+                    // The generic getter reads each replaced flag accessor.
+                    self.mop_get(code, inst, id, obj)?
                 } else if Some(id) == g.flags {
                     self.meter.tick_raw(REGEXP_FLAGS_GETTER_METERING);
                     let flags = self.regexps[&inst].flags.clone();

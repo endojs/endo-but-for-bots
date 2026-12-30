@@ -1,0 +1,926 @@
+{
+  "revisions": [
+    "e254d3047",
+    "91640253d"
+  ],
+  "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "seed": {
+    "binary": [
+      "ad19d1ef9ab142b6268a239f2b4b95f7ce35fe95b22bb5b53050ec05dc649484",
+      "b21d7bc32fae40a07752041c05a3c964454bdabd236bbc7c1b790218a28855f9"
+    ],
+    "boot": "globalThis.objects = [];\nfor (let i=0;i<100000;i++) { objects[i] = { marker: i, previous: i === 0 ? null : objects[i - 1] }; }\nglobalThis.thixotropeTakeOutbound = () => [objects[0].marker,objects[1].marker,objects[128].marker,objects[99999].marker];",
+    "count": 100000
+  },
+  "sampleFields": [
+    "walBytes",
+    "checkpointMs"
+  ],
+  "series": [
+    [
+      {
+        "stride": 100000,
+        "edit": "for (let i=0;i<100000;i+=100000) { objects[i].marker++; }",
+        "verify": "for (let i=0;i<100000;i++) { if (objects[i].marker !== i+(i%100000===0 ? 1 : 0)) throw Error('marker'); }",
+        "results": [
+          [
+            [
+              2500872,
+              21.464
+            ],
+            [
+              2500872,
+              21.172
+            ],
+            [
+              2500872,
+              21.309
+            ],
+            [
+              2500872,
+              25.417
+            ],
+            [
+              2500872,
+              25.458
+            ],
+            [
+              2500872,
+              55.054
+            ]
+          ],
+          [
+            [
+              2500872,
+              39.49
+            ],
+            [
+              2500872,
+              21.42
+            ],
+            [
+              2500872,
+              26.008
+            ],
+            [
+              2500872,
+              26.018
+            ],
+            [
+              2500872,
+              21.247
+            ],
+            [
+              2500872,
+              26.118
+            ]
+          ]
+        ],
+        "medians": [
+          [
+            2500872.0,
+            23.4405
+          ],
+          [
+            2500872.0,
+            26.012999999999998
+          ]
+        ]
+      },
+      {
+        "stride": 128,
+        "edit": "for (let i=0;i<100000;i+=128) { objects[i].marker++; }",
+        "verify": "for (let i=0;i<100000;i++) { if (objects[i].marker !== i+(i%128===0 ? 1 : 0)) throw Error('marker'); }",
+        "results": [
+          [
+            [
+              5772152,
+              34.644
+            ],
+            [
+              5772152,
+              34.557
+            ],
+            [
+              5772152,
+              34.742
+            ],
+            [
+              5772152,
+              40.493
+            ],
+            [
+              5772152,
+              34.353
+            ],
+            [
+              5772152,
+              45.629
+            ]
+          ],
+          [
+            [
+              5718592,
+              35.714
+            ],
+            [
+              5718592,
+              33.207
+            ],
+            [
+              5718592,
+              43.154
+            ],
+            [
+              5718592,
+              58.163
+            ],
+            [
+              5718592,
+              35.722
+            ],
+            [
+              5718592,
+              48.427
+            ]
+          ]
+        ],
+        "medians": [
+          [
+            5772152.0,
+            34.693
+          ],
+          [
+            5718592.0,
+            39.438
+          ]
+        ]
+      }
+    ],
+    [
+      {
+        "stride": 100000,
+        "edit": "for (let i=0;i<100000;i+=100000) { objects[i].marker++; }",
+        "verify": "for (let i=0;i<100000;i++) { if (objects[i].marker !== i+(i%100000===0 ? 1 : 0)) throw Error('marker'); }",
+        "results": [
+          [
+            [
+              2500872,
+              21.849
+            ],
+            [
+              2500872,
+              20.46
+            ],
+            [
+              2500872,
+              20.421
+            ],
+            [
+              2500872,
+              20.447
+            ],
+            [
+              2500872,
+              20.732
+            ],
+            [
+              2500872,
+              20.082
+            ]
+          ],
+          [
+            [
+              2500872,
+              23.858
+            ],
+            [
+              2500872,
+              24.044
+            ],
+            [
+              2500872,
+              23.758
+            ],
+            [
+              2500872,
+              24.231
+            ],
+            [
+              2500872,
+              20.568
+            ],
+            [
+              2500872,
+              20.042
+            ]
+          ]
+        ],
+        "medians": [
+          [
+            2500872.0,
+            20.4535
+          ],
+          [
+            2500872.0,
+            23.808
+          ]
+        ]
+      },
+      {
+        "stride": 128,
+        "edit": "for (let i=0;i<100000;i+=128) { objects[i].marker++; }",
+        "verify": "for (let i=0;i<100000;i++) { if (objects[i].marker !== i+(i%128===0 ? 1 : 0)) throw Error('marker'); }",
+        "results": [
+          [
+            [
+              5772152,
+              35.28
+            ],
+            [
+              5772152,
+              33.678
+            ],
+            [
+              5772152,
+              34.579
+            ],
+            [
+              5772152,
+              34.967
+            ],
+            [
+              5772152,
+              33.949
+            ],
+            [
+              5772152,
+              34.879
+            ]
+          ],
+          [
+            [
+              5718592,
+              33.64
+            ],
+            [
+              5718592,
+              34.416
+            ],
+            [
+              5718592,
+              33.048
+            ],
+            [
+              5718592,
+              31.953
+            ],
+            [
+              5718592,
+              31.471
+            ],
+            [
+              5718592,
+              33.277
+            ]
+          ]
+        ],
+        "medians": [
+          [
+            5772152.0,
+            34.729
+          ],
+          [
+            5718592.0,
+            33.1625
+          ]
+        ]
+      }
+    ]
+  ],
+  "triggerFields": [
+    "table",
+    "operation",
+    "sectionId",
+    "mutations",
+    "payloadBytesExcludingPairs",
+    "identicalPayloadUpdates"
+  ],
+  "triggerTrials": [
+    {
+      "stride": 100000,
+      "edit": "for (let i=0;i<100000;i+=100000) { objects[i].marker++; }",
+      "verify": "for (let i=0;i<100000;i++) { if (objects[i].marker !== i+(i%100000===0 ? 1 : 0)) throw Error('marker'); }",
+      "results": [
+        [
+          [
+            "chunk_exts",
+            "UPDATE",
+            null,
+            1,
+            17444,
+            0
+          ],
+          [
+            "edge_pairs",
+            "DELETE",
+            null,
+            18,
+            0,
+            0
+          ],
+          [
+            "edge_pairs",
+            "INSERT",
+            null,
+            22,
+            0,
+            0
+          ],
+          [
+            "free_segs",
+            "DELETE",
+            null,
+            1,
+            4,
+            0
+          ],
+          [
+            "meta",
+            "UPDATE",
+            null,
+            2,
+            161,
+            0
+          ],
+          [
+            "page_edges",
+            "UPDATE",
+            null,
+            5,
+            88,
+            2
+          ],
+          [
+            "slot_pages",
+            "UPDATE",
+            null,
+            5,
+            21900,
+            2
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            3,
+            1,
+            1145,
+            0
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            5,
+            1,
+            78,
+            0
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            6,
+            1,
+            2400124,
+            0
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            18,
+            1,
+            4,
+            0
+          ]
+        ],
+        [
+          [
+            "chunk_exts",
+            "UPDATE",
+            null,
+            1,
+            17444,
+            0
+          ],
+          [
+            "edge_pairs",
+            "DELETE",
+            null,
+            12,
+            0,
+            0
+          ],
+          [
+            "edge_pairs",
+            "INSERT",
+            null,
+            16,
+            0,
+            0
+          ],
+          [
+            "free_segs",
+            "DELETE",
+            null,
+            1,
+            4,
+            0
+          ],
+          [
+            "meta",
+            "UPDATE",
+            null,
+            2,
+            161,
+            0
+          ],
+          [
+            "page_edges",
+            "UPDATE",
+            null,
+            3,
+            64,
+            0
+          ],
+          [
+            "slot_pages",
+            "UPDATE",
+            null,
+            5,
+            21900,
+            2
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            3,
+            1,
+            1145,
+            0
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            5,
+            1,
+            78,
+            0
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            6,
+            1,
+            2400124,
+            0
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            18,
+            1,
+            4,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "stride": 128,
+      "edit": "for (let i=0;i<100000;i+=128) { objects[i].marker++; }",
+      "verify": "for (let i=0;i<100000;i++) { if (objects[i].marker !== i+(i%128===0 ? 1 : 0)) throw Error('marker'); }",
+      "results": [
+        [
+          [
+            "chunk_exts",
+            "UPDATE",
+            null,
+            1,
+            17444,
+            0
+          ],
+          [
+            "edge_pairs",
+            "DELETE",
+            null,
+            2361,
+            0,
+            0
+          ],
+          [
+            "edge_pairs",
+            "INSERT",
+            null,
+            2365,
+            0,
+            0
+          ],
+          [
+            "free_segs",
+            "DELETE",
+            null,
+            1,
+            4,
+            0
+          ],
+          [
+            "meta",
+            "UPDATE",
+            null,
+            2,
+            161,
+            0
+          ],
+          [
+            "page_edges",
+            "UPDATE",
+            null,
+            786,
+            9460,
+            783
+          ],
+          [
+            "slot_pages",
+            "UPDATE",
+            null,
+            786,
+            4020620,
+            2
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            3,
+            1,
+            1145,
+            0
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            5,
+            1,
+            78,
+            0
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            6,
+            1,
+            2400124,
+            0
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            18,
+            1,
+            4,
+            0
+          ]
+        ],
+        [
+          [
+            "chunk_exts",
+            "UPDATE",
+            null,
+            1,
+            17444,
+            0
+          ],
+          [
+            "edge_pairs",
+            "DELETE",
+            null,
+            12,
+            0,
+            0
+          ],
+          [
+            "edge_pairs",
+            "INSERT",
+            null,
+            16,
+            0,
+            0
+          ],
+          [
+            "free_segs",
+            "DELETE",
+            null,
+            1,
+            4,
+            0
+          ],
+          [
+            "meta",
+            "UPDATE",
+            null,
+            2,
+            161,
+            0
+          ],
+          [
+            "page_edges",
+            "UPDATE",
+            null,
+            3,
+            64,
+            0
+          ],
+          [
+            "slot_pages",
+            "UPDATE",
+            null,
+            786,
+            4020620,
+            2
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            3,
+            1,
+            1145,
+            0
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            5,
+            1,
+            78,
+            0
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            6,
+            1,
+            2400124,
+            0
+          ],
+          [
+            "small_sections",
+            "UPDATE",
+            18,
+            1,
+            4,
+            0
+          ]
+        ]
+      ]
+    }
+  ],
+  "emptyDrainTrials": [
+    {
+      "worker": "b21d7bc32fae40a07752041c05a3c964454bdabd236bbc7c1b790218a28855f9",
+      "boot": "globalThis.objects = [];\nfor (let i=0;i<100000;i++) { objects[i] = { marker: i, previous: i === 0 ? null : objects[i - 1] }; }\nlet outbound = []; globalThis.thixotropeTakeOutbound = () => outbound;",
+      "mode": "reuse",
+      "initialSize": 2400028,
+      "cycles": [
+        {
+          "wal": 86552,
+          "size": 2400028,
+          "changed": false
+        },
+        {
+          "wal": 16512,
+          "size": 2400028,
+          "changed": false
+        },
+        {
+          "wal": 12392,
+          "size": 2400028,
+          "changed": false
+        },
+        {
+          "wal": 12392,
+          "size": 2400028,
+          "changed": false
+        }
+      ],
+      "reopened": 4
+    },
+    {
+      "worker": "b21d7bc32fae40a07752041c05a3c964454bdabd236bbc7c1b790218a28855f9",
+      "boot": "globalThis.objects = [];\nfor (let i=0;i<100000;i++) { objects[i] = { marker: i, previous: i === 0 ? null : objects[i - 1] }; }\nlet outbound = []; globalThis.thixotropeTakeOutbound = () => [];",
+      "mode": "fresh",
+      "initialSize": 2400016,
+      "cycles": [
+        {
+          "wal": 2500872,
+          "size": 2400028,
+          "changed": true
+        },
+        {
+          "wal": 16512,
+          "size": 2400028,
+          "changed": false
+        },
+        {
+          "wal": 12392,
+          "size": 2400028,
+          "changed": false
+        },
+        {
+          "wal": 12392,
+          "size": 2400028,
+          "changed": false
+        }
+      ],
+      "reopened": 4
+    },
+    {
+      "worker": "b21d7bc32fae40a07752041c05a3c964454bdabd236bbc7c1b790218a28855f9",
+      "boot": "globalThis.objects = [];\nfor (let i=0;i<100000;i++) { objects[i] = { marker: i, previous: i === 0 ? null : objects[i - 1] }; }\nlet outbound = []; globalThis.thixotropeTakeOutbound = () => { const result = outbound; outbound = []; return result; };",
+      "mode": "swap",
+      "initialSize": 2400028,
+      "cycles": [
+        {
+          "wal": 2500872,
+          "size": 2400040,
+          "changed": true
+        },
+        {
+          "wal": 16512,
+          "size": 2400040,
+          "changed": false
+        },
+        {
+          "wal": 12392,
+          "size": 2400040,
+          "changed": false
+        },
+        {
+          "wal": 12392,
+          "size": 2400040,
+          "changed": false
+        }
+      ],
+      "reopened": 4
+    }
+  ],
+  "finalByte": [
+    [
+      {
+        "worker_sha256": "ad19d1ef9ab142b6268a239f2b4b95f7ce35fe95b22bb5b53050ec05dc649484",
+        "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+        "profile": "sparse-checkpoint-benchmark",
+        "worker_features": "native consensus, deliver-v1",
+        "limits": {
+          "crankBudget": "100000000",
+          "bootstrapBudget": "1000000000",
+          "slotCeiling": 2000000,
+          "chunkCeiling": 536870912
+        },
+        "trials": 5
+      },
+      {
+        "mib": 16,
+        "boot_sha256": "57107032127e34cfb6d0fda1acdf3bfe4ec6e4c9148d6c4200cea1781258726e",
+        "boot_ms": 8.75,
+        "publication_ms": 41.96,
+        "wake_ms": 5.86,
+        "first_delivery_ms": 0.57,
+        "checkpoint_ms": 0.48,
+        "wal_bytes": 74192,
+        "staged_boot_bytes": 156568,
+        "boot_fingerprint": "de10f33761556b61c53244cc1f1c3de8cab4dc4c19cf637b60a3dfdcd31b92ac",
+        "meter_version": "ironhorse-meter-U1",
+        "meter_digest": "4d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+        "logical_chunk_writes": {
+          "update": {
+            "rows": 1,
+            "bytes": 17470
+          }
+        }
+      },
+      {
+        "mib": 64,
+        "boot_sha256": "5e30bed1b6121ffb471a8eee19bc14be1e2a18aa262935837b514dd6a2f143b6",
+        "boot_ms": 13.08,
+        "publication_ms": 171.78,
+        "wake_ms": 6.14,
+        "first_delivery_ms": 0.6,
+        "checkpoint_ms": 0.51,
+        "wal_bytes": 74192,
+        "staged_boot_bytes": 156568,
+        "boot_fingerprint": "de10f33761556b61c53244cc1f1c3de8cab4dc4c19cf637b60a3dfdcd31b92ac",
+        "meter_version": "ironhorse-meter-U1",
+        "meter_digest": "4d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+        "logical_chunk_writes": {
+          "update": {
+            "rows": 1,
+            "bytes": 17470
+          }
+        }
+      },
+      {
+        "mib": 100,
+        "boot_sha256": "8615d1d8fe88dd08921ada4359b55a6cd8b9022fa5e172bdbd8ed90a7a712dc3",
+        "boot_ms": 16.5,
+        "publication_ms": 265.64,
+        "wake_ms": 6.07,
+        "first_delivery_ms": 0.62,
+        "checkpoint_ms": 0.54,
+        "wal_bytes": 74192,
+        "staged_boot_bytes": 156568,
+        "boot_fingerprint": "de10f33761556b61c53244cc1f1c3de8cab4dc4c19cf637b60a3dfdcd31b92ac",
+        "meter_version": "ironhorse-meter-U1",
+        "meter_digest": "4d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+        "logical_chunk_writes": {
+          "update": {
+            "rows": 1,
+            "bytes": 17472
+          }
+        }
+      }
+    ],
+    [
+      {
+        "worker_sha256": "b21d7bc32fae40a07752041c05a3c964454bdabd236bbc7c1b790218a28855f9",
+        "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+        "profile": "sparse-checkpoint-benchmark",
+        "worker_features": "native consensus, deliver-v1",
+        "limits": {
+          "crankBudget": "100000000",
+          "bootstrapBudget": "1000000000",
+          "slotCeiling": 2000000,
+          "chunkCeiling": 536870912
+        },
+        "trials": 5
+      },
+      {
+        "mib": 16,
+        "boot_sha256": "57107032127e34cfb6d0fda1acdf3bfe4ec6e4c9148d6c4200cea1781258726e",
+        "boot_ms": 10.13,
+        "publication_ms": 55.47,
+        "wake_ms": 6.64,
+        "first_delivery_ms": 0.65,
+        "checkpoint_ms": 0.58,
+        "wal_bytes": 74192,
+        "staged_boot_bytes": 156568,
+        "boot_fingerprint": "de10f33761556b61c53244cc1f1c3de8cab4dc4c19cf637b60a3dfdcd31b92ac",
+        "meter_version": "ironhorse-meter-U1",
+        "meter_digest": "4d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+        "logical_chunk_writes": {
+          "update": {
+            "rows": 1,
+            "bytes": 17470
+          }
+        }
+      },
+      {
+        "mib": 64,
+        "boot_sha256": "5e30bed1b6121ffb471a8eee19bc14be1e2a18aa262935837b514dd6a2f143b6",
+        "boot_ms": 14.7,
+        "publication_ms": 224.56,
+        "wake_ms": 6.96,
+        "first_delivery_ms": 0.66,
+        "checkpoint_ms": 0.59,
+        "wal_bytes": 74192,
+        "staged_boot_bytes": 156568,
+        "boot_fingerprint": "de10f33761556b61c53244cc1f1c3de8cab4dc4c19cf637b60a3dfdcd31b92ac",
+        "meter_version": "ironhorse-meter-U1",
+        "meter_digest": "4d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+        "logical_chunk_writes": {
+          "update": {
+            "rows": 1,
+            "bytes": 17470
+          }
+        }
+      },
+      {
+        "mib": 100,
+        "boot_sha256": "8615d1d8fe88dd08921ada4359b55a6cd8b9022fa5e172bdbd8ed90a7a712dc3",
+        "boot_ms": 19.95,
+        "publication_ms": 315.66,
+        "wake_ms": 7.13,
+        "first_delivery_ms": 0.67,
+        "checkpoint_ms": 0.62,
+        "wal_bytes": 74192,
+        "staged_boot_bytes": 156568,
+        "boot_fingerprint": "de10f33761556b61c53244cc1f1c3de8cab4dc4c19cf637b60a3dfdcd31b92ac",
+        "meter_version": "ironhorse-meter-U1",
+        "meter_digest": "4d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+        "logical_chunk_writes": {
+          "update": {
+            "rows": 1,
+            "bytes": 17472
+          }
+        }
+      }
+    ]
+  ]
+}

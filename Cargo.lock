@@ -2815,6 +2815,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ironhorse-checkpoint-policy"
+version = "0.0.0"
+
+[[package]]
 name = "ironhorse-compile"
 version = "0.0.2"
 dependencies = [
@@ -4865,6 +4869,7 @@ dependencies = [
 name = "thixotrope-ironhorse-worker"
 version = "0.1.0"
 dependencies = [
+ "ironhorse-checkpoint-policy",
  "ironhorse-compile",
  "ironhorse-snapshot",
  "ironhorse-store-sqlite",

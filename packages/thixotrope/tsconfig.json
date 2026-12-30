@@ -7,6 +7,7 @@
     "src/**/*.js",
     "src/mail/types.ts",
     "resources/**/*.js",
+    "scripts/workspace-arrays.test.mjs",
     "test"
   ]
   // do not use `exclude` here; it will be overridden by tsconfig.build.json

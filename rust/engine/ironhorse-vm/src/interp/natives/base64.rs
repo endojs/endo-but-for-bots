@@ -383,6 +383,7 @@ impl Interp {
             }
             NativeMethod::Uint8ArraySetFromBase64 | NativeMethod::Uint8ArraySetFromHex => {
                 let ta = self.validate_uint8_array(this)?;
+                self.ta_require_mutable(ta)?;
                 let off = string_arg(self)?;
                 let options = if m == NativeMethod::Uint8ArraySetFromBase64 {
                     Some(self.base64_options(code, arg(self, 1), true)?)
@@ -403,7 +404,8 @@ impl Interp {
                 if written > 0 {
                     let data = self.array_buffers[&ta.buffer].data;
                     let start = ta.offset as usize;
-                    self.chunks.slice_mut(data, start + written)[start..start + written]
+                    self.chunks
+                        .payload_range_mut(data, start..start + written)
                         .copy_from_slice(&decoded.bytes);
                 }
                 if decoded.error {

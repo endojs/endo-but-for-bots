@@ -169,7 +169,6 @@ const START_NOTICE_MS = 10_000;
  * @param {number} [options.crashRetryDelayMs] with `maxDeliveryAttempts`,
  *   how long to wait before the first retry of a crashed worker
  * @param {boolean} [options.verbose]
- * @returns {Promise<ThixotropeDaemon>}
  */
 const buildDaemon = async (
   { timers, random, logging },
@@ -219,7 +218,13 @@ const buildDaemon = async (
     }),
   });
 
-  /** @type {Map<string, { transport: any, sink: any, shellP?: Promise<ThixotropeWorkerShell> }>} */
+  /**
+   * @type {Map<string, {
+   *   transport: ReturnType<typeof makeDurableWorkerTransport>,
+   *   sink: ReturnType<typeof hub.attachSession>,
+   *   shellP?: Promise<ThixotropeWorkerShell>,
+   * }>}
+   */
   const workers = new Map();
 
   /** @param {string} workerId */
@@ -247,6 +252,7 @@ const buildDaemon = async (
           // the very traffic it exists to absorb.
           resident: workerStore.getMeta().ephemeral === true,
           onFatal: () => hub.retireSession(workerId),
+          releaseSnapshotOnRetire: false,
           onFrames: frames => holder.sink.deliverBatch(frames),
           onFrame: (
             /** @type {Uint8Array} */ bytes,
@@ -500,23 +506,31 @@ const buildDaemon = async (
     store.deleteWorker(workerId);
   };
 
+  /** @param {unknown} ref */
+  const releaseRetiredSnapshot = async ref => {
+    if (ref === undefined || !engine.releaseSnapshot) return;
+    try {
+      await engine.releaseSnapshot(ref);
+    } catch (error) {
+      // The worker is gone. A reclaim failure leaves an orphaned image.
+      logging
+        .sub('thixotrope', 'daemon')
+        .error('worker image not released:', error);
+    }
+  };
+
   /** @param {string} workerId */
   const retireWorkerNow = async workerId => {
     const entry = workers.get(workerId);
-    if (entry !== undefined) {
-      workers.delete(workerId);
-      try {
-        await entry.transport.retire();
-      } catch (error) {
-        // Still here: a caller that decides by `listWorkerIds` must see the
-        // worker until it is gone, and retry the retirement rather than
-        // forget a vat whose store and start notice survive.
-        workers.set(workerId, entry);
-        throw error;
-      }
-      entry.sink.detach();
-    }
+    if (entry === undefined) return;
+    await entry.transport.retire();
+    if (workers.get(workerId) !== entry) return;
+    const ref = store.provideWorkerStore(workerId).getMeta().snapshot?.ref;
+    entry.sink.detach();
+    // Keep the entry available for retry until its durable references are gone.
     forgetWorker(workerId);
+    workers.delete(workerId);
+    await releaseRetiredSnapshot(ref);
     // Only now is the worker gone for good; what is bound to it can be
     // released: every host resource bound to the worker, whose instances
     // are forgotten and whose recorded exports a restart seats tombstones
@@ -745,22 +759,9 @@ const buildDaemon = async (
   endpoint.attach();
 
   for (const [workerId, meta] of ephemeralWorkers) {
-    // An image left by an explicit sleep, or by a build that put ephemeral
-    // workers to sleep at shutdown, will never be restored: release it with the
-    // worker. A release that fails leaks one image; it must not stop the
-    // sweep, or startup would fail on the same worker every time.
-    const ref = meta.snapshot?.ref;
-    if (ref !== undefined && engine.releaseSnapshot) {
-      try {
-        // eslint-disable-next-line no-await-in-loop
-        await engine.releaseSnapshot(ref);
-      } catch (error) {
-        logging
-          .sub('thixotrope', 'daemon')
-          .error('ephemeral worker image not released:', error);
-      }
-    }
     forgetWorker(workerId);
+    // eslint-disable-next-line no-await-in-loop
+    await releaseRetiredSnapshot(meta.snapshot?.ref);
   }
 
   // Reattach worker transports asleep, after the endpoint can receive frames.
@@ -1093,7 +1094,32 @@ const buildDaemon = async (
     },
     crash: stopDaemon,
   };
-  return harden(daemon);
+  const inspectWorkers = () =>
+    harden(
+      daemon.listWorkerIds().map(workerId => {
+        const entry = workers.get(workerId);
+        if (entry === undefined) throw Fail`unknown worker ${q(workerId)}`;
+        const workerStore = store.provideWorkerStore(workerId);
+        // Meta carries two keys that must not leave the daemon: the
+        // start-notice publication secret and the allocation key.
+        const {
+          startNotify,
+          allocationKey: _allocationKey,
+          ...meta
+        } = workerStore.getMeta();
+        const journal = workerStore.inspectJournal?.();
+        return harden({
+          workerId,
+          ...meta,
+          startNotice: startNotify !== undefined,
+          journalLength: journal?.length ?? workerStore.journalLength(),
+          awake: entry.transport.isAwake(),
+          pending: entry.transport.isPending() || journal?.pending === true,
+          timings: entry.transport.timings(),
+        });
+      }),
+    );
+  return harden({ daemon, inspectWorkers });
 };
 /**
  * Acquire engine ownership before reading or restoring daemon state.
@@ -1131,7 +1157,7 @@ export const makeThixotropeDaemon = async (powers, options) => {
           ]),
         ),
       );
-    const daemon = await buildDaemon(powers, {
+    const { daemon, inspectWorkers } = await buildDaemon(powers, {
       ...options,
       store: guard(options.store),
     });
@@ -1152,26 +1178,7 @@ export const makeThixotropeDaemon = async (powers, options) => {
       ...daemon,
       shutdown: () => close(daemon.shutdown),
       crash: () => close(daemon.crash),
-      inspectWorkers: () =>
-        harden(
-          daemon.listWorkerIds().map(workerId => {
-            const workerStore = options.store.provideWorkerStore(workerId);
-            // Meta carries two keys that must not leave the daemon: the
-            // start-notice publication secret and the allocation key.
-            const {
-              startNotify,
-              allocationKey: _allocationKey,
-              ...meta
-            } = workerStore.getMeta();
-            return harden({
-              workerId,
-              ...meta,
-              startNotice: startNotify !== undefined,
-              journalLength: workerStore.journalLength(),
-              awake: daemon.getWorker(workerId).isAwake(),
-            });
-          }),
-        ),
+      inspectWorkers,
     });
   } catch (error) {
     await release?.();

@@ -350,6 +350,53 @@ pub struct Interp {
     /// self-targeting backward branch, an unbounded loop) aborts in bounded
     /// time rather than wedging the caller.
     step_limit: u64,
+    #[boot_new(u64::MAX)]
+    #[gc_root(none)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// The meter's park line in raw 16.16 units, set by
+    /// [`Interp::set_meter_park_line`]. `u64::MAX` (the default) never
+    /// parks. When the meter's index reaches it at an instruction boundary
+    /// of the outermost dispatch loop, the run returns [`Halt::MeterPark`]
+    /// with its activation kept for [`Interp::resume_parked`]. Host
+    /// configuration, like the meter host: it never travels in a snapshot.
+    meter_park_raw: u64,
+    #[boot_new(false)]
+    #[gc_root(none)]
+    #[quiescent(false)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// True only while the outermost dispatch loop of a crank runs: the one
+    /// [`Interp::run`] (or [`Interp::resume_parked`]) entered for the
+    /// script itself. Every nested dispatch (a callback, a generator or
+    /// async step, an eval segment, a promise job) clears it for its
+    /// duration, so a park never strands a native Rust activation.
+    park_eligible: bool,
+    #[boot_new(None)]
+    #[gc_root(none)]
+    #[quiescent(none)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// The parked run [`Interp::resume_parked`] continues: its program
+    /// buffer, the program counter of the instruction it has not started,
+    /// and how the crank was entered. `None` at every crank boundary.
+    parked: Option<ParkedRun>,
     #[boot_new(0)]
     #[gc_root(none)]
     #[quiescent(retained)]
@@ -2032,6 +2079,27 @@ pub struct Interp {
     /// plain one; this set only gates the `Atomics.wait`/`notify` shared
     /// requirement and the `SharedArrayBuffer` brand.
     shared_buffers: Tracked<std::collections::HashSet<crate::value::SlotIndex>>,
+    #[boot_new(Tracked::new(
+        std::collections::HashSet::new(),
+        snapshot_dirt.clone(),
+        SnapshotSection::Buffers.mask(),
+    ))]
+    #[gc_root(none)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(late, set)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// The [`Self::array_buffers`] instances that are immutable (the
+    /// immutable ArrayBuffer proposal's `[[ArrayBufferIsImmutable]]`; XS sets
+    /// `XS_DONT_SET_FLAG` on the buffer slot). An immutable buffer is fixed
+    /// length and never detaches, and every view over it reports its
+    /// elements non-writable and non-configurable, so freezing or hardening a
+    /// view reads this bit instead of visiting its elements.
+    immutable_buffers: Tracked<std::collections::HashSet<crate::value::SlotIndex>>,
     #[boot_new(crate::value::SlotIndex::NULL)]
     #[gc_root(index)]
     #[quiescent(retained)]
@@ -2235,6 +2303,17 @@ pub struct Interp {
     #[gc_slots(none, none)]
     #[gc_weak(none)]
     #[snapshot_table(none)]
+    async_from_sync_iterator_proto: crate::value::SlotIndex,
+    #[boot_new(crate::value::SlotIndex::NULL)]
+    #[gc_root(index)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
     /// The realm's `%IteratorHelperPrototype%` (a boot object chaining to
     /// `%Iterator.prototype%`): the prototype every lazy helper instance
     /// produced by `map`/`filter`/`take`/`drop`/`flatMap` chains to. Like the
@@ -2276,6 +2355,17 @@ pub struct Interp {
     #[snapshot_table(none)]
     /// `%RegExpStringIteratorPrototype%`, inheriting `%Iterator.prototype%`.
     regexp_string_iterator_proto: crate::value::SlotIndex,
+    #[boot_new(crate::value::SlotIndex::NULL)]
+    #[gc_root(index)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    string_iterator_proto: crate::value::SlotIndex,
     #[boot_new(crate::value::SlotIndex::NULL)]
     #[gc_root(index)]
     #[quiescent(retained)]

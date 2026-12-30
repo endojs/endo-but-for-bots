@@ -9,11 +9,31 @@ cargo build --release -p thixotrope-ironhorse-worker
 thixotrope-ironhorse-worker heap.sqlite PROFILE_DIGEST ACTIVE_LEASE_PATH LIMITS_JSON boot.js worker-peer.js
 ```
 
-For a fresh file, the runner evaluates trusted boot files and commits before
-printing `{"op":"ready","features":["deliver-v1"]}`.
-For an existing file, it migrates the heap to the current store schema if needed, restores it,
-reinstalls the source compiler and meter, and prints the same ready record.
 The worker binary and bootstrap must match the stored image's engine profile.
+The optional `heapMode` in the limits record selects the
+[checkpoint policy](../engine/spec/nodes/checkpoint-policy.md).
+
+- With no mode, a standalone worker commits a fresh bootstrap before reporting readiness.
+  It can migrate an existing store and commits on an explicit close.
+- With `create`, a supervised worker requires a new private file.
+  Its booted state remains speculative until the first explicit checkpoint.
+- With `resume`, the worker requires an existing compatible heap.
+  The supervisor must fence the preceding writer and wait for its exit before launch.
+  A surviving nonempty WAL may contain a complete commit that the last process never
+  synced.
+  Under SQLite's exclusive lock the worker syncs that WAL and then its directory
+  before reporting readiness.
+  Failure of either sync stops startup without selecting a journal position.
+  The worker reads slot pages and chunk extents as needed through the same SQLite
+  connection used to commit changes.
+  It releases the lazy session before explicitly closing that connection.
+  The [wake checks](../engine/spec/registries/worker-wake-vectors.md) compare reads,
+  guest results, budget outcomes and durable state with standalone eager restore.
+
+The `ready` record includes `features: ["deliver-v1"]`, the restored `token` and a
+distinct reserved `nextToken`.
+See [IH-RECOVERY-RESYNC-1](../engine/spec/nodes/worker-checkpoint-recovery.md)
+for the connection between readiness and journal recovery.
 
 Stdin and stdout carry NDJSON.
 An eval request has `op: "eval"`, `source`, and an optional `budget` in computrons.
@@ -31,11 +51,17 @@ The next crank can reclaim those temporaries.
 The adapter uses this operation only when the ready record advertises `deliver-v1`.
 Pinned older binaries retain their original two-evaluation delivery schedule.
 
+A deferred store read failure ends the process without a reply to the failing request.
+The supervisor can retry the journaled input once storage is available.
 Deterministic VM halts produce `op: "fatal"` and exit without checkpointing the failed crank.
-Results do not checkpoint the heap on every request.
-`op: "close"` checkpoints the heap and folds the SQLite WAL before a successful exit;
-the adapter requires that success before copying an image.
-Storage failures exit without publishing a successful close.
+A result from `eval` or `deliver` leaves the live heap speculative.
+An explicit `checkpoint` request must include the reserved token and a boolean `close`.
+On success the reply names the committed token and a new reservation.
+For a first publication the supervisor requests `close: true`.
+The worker must close SQLite and verify that no WAL remains before replying.
+Subsequent in-place checkpoints can keep the worker alive with `close: false`.
+In supervised modes an ordinary `close` discards speculative changes.
+Disconnect discards them in all modes.
 
 The NDJSON interface is a **trusted supervisor interface**, not a guest-facing protocol.
 Guests run in SES compartments supplied by the worker bootstrap.
@@ -51,7 +77,9 @@ The helper exits when stdin closes.
 Each worker holds a shared lease on ACTIVE_LEASE_PATH until it exits.
 The adapter passes the verified runtime profile digest into the SQLite signature.
 
-The daemon transport owns replay, sequences, immutable sleep-image selection,
-and failure quarantine. A private live database may be ahead of the last sleep
-image; it is never selected as a recovery baseline. See the package README for
-that commit protocol, integration tests, and current limitations.
+The daemon transport owns journal replay, output sequencing and the checkpoint
+metadata that associates a token with a journal cut.
+It keeps both candidate records across an uncertain commit until the worker's
+recovered token selects one.
+See the [consumer protocol](../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md)
+for the publication order and integration checks.

@@ -1,0 +1,188 @@
+# engine=ironhorse features=default corpus=staging/sm/class tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/class/boundFunctionSubclassing.js sloppy pass
+staging/sm/class/boundFunctionSubclassing.js strict pass
+staging/sm/class/bytecodePatternMatching.js sloppy pass
+staging/sm/class/bytecodePatternMatching.js strict pass
+staging/sm/class/classConstructorNoCall.js sloppy pass
+staging/sm/class/classConstructorNoCall.js strict pass
+staging/sm/class/classHeritage.js sloppy pass
+staging/sm/class/classHeritage.js strict pass
+staging/sm/class/className.js sloppy fail:"ironhorse failed a harness assertion the oracle passed: Test262Error: Expected SameValue(«\"ExtendedDecl2\"», «\"base\"») to be true"
+staging/sm/class/className.js strict fail:"ironhorse failed a harness assertion the oracle passed: Test262Error: Expected SameValue(«\"ExtendedDecl2\"», «\"base\"») to be true"
+staging/sm/class/classPrototype.js sloppy pass
+staging/sm/class/classPrototype.js strict pass
+staging/sm/class/compPropDestr.js sloppy pass
+staging/sm/class/compPropDestr.js strict pass
+staging/sm/class/compPropNames.js sloppy skip:shared-test262-failure
+staging/sm/class/compPropNames.js strict skip:shared-test262-failure
+staging/sm/class/constructorCalled.js sloppy pass
+staging/sm/class/constructorCalled.js strict pass
+staging/sm/class/defaultConstructorBase.js sloppy pass
+staging/sm/class/defaultConstructorBase.js strict pass
+staging/sm/class/defaultConstructorDerivedSpread.js sloppy skip:shared-positive-test-failure
+staging/sm/class/defaultConstructorDerivedSpread.js strict skip:shared-positive-test-failure
+staging/sm/class/defaultConstructorNotCallable.js sloppy pass
+staging/sm/class/defaultConstructorNotCallable.js strict pass
+staging/sm/class/derivedConstructorArrowEvalBinding.js sloppy pass
+staging/sm/class/derivedConstructorArrowEvalBinding.js strict pass
+staging/sm/class/derivedConstructorArrowEvalClosed.js sloppy pass
+staging/sm/class/derivedConstructorArrowEvalClosed.js strict pass
+staging/sm/class/derivedConstructorArrowEvalEscape.js sloppy pass
+staging/sm/class/derivedConstructorArrowEvalEscape.js strict pass
+staging/sm/class/derivedConstructorArrowEvalEscapeUninitialized.js sloppy fail:"ironhorse threw where the oracle completed: ReferenceError: this: not initialized yet"
+staging/sm/class/derivedConstructorArrowEvalEscapeUninitialized.js strict fail:"ironhorse threw where the oracle completed: ReferenceError: this: not initialized yet"
+staging/sm/class/derivedConstructorArrowEvalGetThis.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«[object Object]», «[object Object]») to be true"
+staging/sm/class/derivedConstructorArrowEvalGetThis.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«[object Object]», «[object Object]») to be true"
+staging/sm/class/derivedConstructorArrowEvalNestedSuperCall.js sloppy skip:shared-positive-test-failure
+staging/sm/class/derivedConstructorArrowEvalNestedSuperCall.js strict skip:shared-positive-test-failure
+staging/sm/class/derivedConstructorArrowEvalSuperCall.js sloppy skip:shared-positive-test-failure
+staging/sm/class/derivedConstructorArrowEvalSuperCall.js strict skip:shared-positive-test-failure
+staging/sm/class/derivedConstructorInlining.js sloppy pass
+staging/sm/class/derivedConstructorInlining.js strict pass
+staging/sm/class/derivedConstructorName.js sloppy pass
+staging/sm/class/derivedConstructorName.js strict pass
+staging/sm/class/derivedConstructorReturnPrimitive.js sloppy pass
+staging/sm/class/derivedConstructorReturnPrimitive.js strict pass
+staging/sm/class/derivedConstructorTDZExplicitThis.js sloppy pass
+staging/sm/class/derivedConstructorTDZExplicitThis.js strict pass
+staging/sm/class/derivedConstructorTDZOffEdge.js sloppy pass
+staging/sm/class/derivedConstructorTDZOffEdge.js strict pass
+staging/sm/class/derivedConstructorTDZReturnAliasedTry.js sloppy pass
+staging/sm/class/derivedConstructorTDZReturnAliasedTry.js strict pass
+staging/sm/class/derivedConstructorTDZReturnObject.js sloppy pass
+staging/sm/class/derivedConstructorTDZReturnObject.js strict pass
+staging/sm/class/derivedConstructorTDZReturnTry.js sloppy pass
+staging/sm/class/derivedConstructorTDZReturnTry.js strict pass
+staging/sm/class/derivedConstructorTDZReturnUndefined.js sloppy pass
+staging/sm/class/derivedConstructorTDZReturnUndefined.js strict pass
+staging/sm/class/extendBuiltinConstructors.js sloppy skip:shared-positive-test-failure
+staging/sm/class/extendBuiltinConstructors.js strict skip:shared-positive-test-failure
+staging/sm/class/fields-instance-class-name-binding-eval.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«null», «function [\"C\"] (){[native code]}») to be true"
+staging/sm/class/fields-instance-class-name-binding-eval.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«null», «function [\"C\"] (){[native code]}») to be true"
+staging/sm/class/fields-instance-class-name-binding.js sloppy pass
+staging/sm/class/fields-instance-class-name-binding.js strict pass
+staging/sm/class/fields-static-class-name-binding-eval.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: ReferenceError: get C: not initialized yet"
+staging/sm/class/fields-static-class-name-binding-eval.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: ReferenceError: get C: not initialized yet"
+staging/sm/class/fields-static-class-name-binding.js sloppy pass
+staging/sm/class/fields-static-class-name-binding.js strict pass
+staging/sm/class/geterNoExprClosure.js sloppy pass
+staging/sm/class/geterNoExprClosure.js strict pass
+staging/sm/class/innerBinding.js sloppy pass
+staging/sm/class/innerBinding.js strict pass
+staging/sm/class/methDefn.js sloppy pass
+staging/sm/class/methDefn.js strict pass
+staging/sm/class/methDefnGen.js sloppy pass
+staging/sm/class/methDefnGen.js strict pass
+staging/sm/class/methodInstallation.js sloppy pass
+staging/sm/class/methodInstallation.js strict pass
+staging/sm/class/methodName.js sloppy pass
+staging/sm/class/methodName.js strict pass
+staging/sm/class/methodOverwrites.js sloppy pass
+staging/sm/class/methodOverwrites.js strict skip:oracle-xs-script-decl-eval-framing
+staging/sm/class/methodsPrototype.js sloppy pass
+staging/sm/class/methodsPrototype.js strict pass
+staging/sm/class/newTargetArgumentsIntact.js sloppy pass
+staging/sm/class/newTargetArgumentsIntact.js strict pass
+staging/sm/class/newTargetArrow.js sloppy pass
+staging/sm/class/newTargetArrow.js strict pass
+staging/sm/class/newTargetBound.js sloppy pass
+staging/sm/class/newTargetBound.js strict pass
+staging/sm/class/newTargetCCW.js sloppy skip:shared-positive-test-failure
+staging/sm/class/newTargetCCW.js strict skip:shared-positive-test-failure
+staging/sm/class/newTargetDVG.js sloppy pass
+staging/sm/class/newTargetDVG.js strict pass
+staging/sm/class/newTargetDefaults.js sloppy skip:shared-positive-test-failure
+staging/sm/class/newTargetDefaults.js strict skip:shared-positive-test-failure
+staging/sm/class/newTargetDirectInvoke.js sloppy pass
+staging/sm/class/newTargetDirectInvoke.js strict pass
+staging/sm/class/newTargetEval.js sloppy skip:shared-positive-test-failure
+staging/sm/class/newTargetEval.js strict skip:shared-positive-test-failure
+staging/sm/class/newTargetGenerators.js sloppy skip:shared-positive-test-failure
+staging/sm/class/newTargetGenerators.js strict skip:shared-positive-test-failure
+staging/sm/class/newTargetMethods.js sloppy pass
+staging/sm/class/newTargetMethods.js strict pass
+staging/sm/class/newTargetNonFunction.js sloppy pass
+staging/sm/class/newTargetNonFunction.js strict pass
+staging/sm/class/newTargetProxyNative.js sloppy pass
+staging/sm/class/newTargetProxyNative.js strict pass
+staging/sm/class/parenExprToString.js sloppy skip:shared-test262-failure
+staging/sm/class/parenExprToString.js strict skip:shared-test262-failure
+staging/sm/class/staticConstructor.js sloppy pass
+staging/sm/class/staticConstructor.js strict pass
+staging/sm/class/staticMethods.js sloppy pass
+staging/sm/class/staticMethods.js strict pass
+staging/sm/class/strictExecution.js sloppy skip:shared-test262-failure
+staging/sm/class/strictExecution.js strict pass
+staging/sm/class/stringConstructor.js sloppy pass
+staging/sm/class/stringConstructor.js strict pass
+staging/sm/class/subclassedArrayUnboxed.js sloppy pass
+staging/sm/class/subclassedArrayUnboxed.js strict pass
+staging/sm/class/superCallBadDynamicSuperClass.js sloppy pass
+staging/sm/class/superCallBadDynamicSuperClass.js strict pass
+staging/sm/class/superCallBadNewTargetPrototype.js sloppy pass
+staging/sm/class/superCallBadNewTargetPrototype.js strict pass
+staging/sm/class/superCallBaseInvoked.js sloppy pass
+staging/sm/class/superCallBaseInvoked.js strict pass
+staging/sm/class/superCallIllegal.js sloppy pass
+staging/sm/class/superCallIllegal.js strict pass
+staging/sm/class/superCallInvalidBase.js sloppy pass
+staging/sm/class/superCallInvalidBase.js strict pass
+staging/sm/class/superCallOrder.js sloppy skip:shared-test262-failure
+staging/sm/class/superCallOrder.js strict skip:shared-test262-failure
+staging/sm/class/superCallProperBase.js sloppy pass
+staging/sm/class/superCallProperBase.js strict pass
+staging/sm/class/superCallSpreadCall.js sloppy pass
+staging/sm/class/superCallSpreadCall.js strict pass
+staging/sm/class/superCallThisInit.js sloppy pass
+staging/sm/class/superCallThisInit.js strict pass
+staging/sm/class/superElemDelete.js sloppy pass
+staging/sm/class/superElemDelete.js strict pass
+staging/sm/class/superPropBasicCalls.js sloppy pass
+staging/sm/class/superPropBasicCalls.js strict pass
+staging/sm/class/superPropBasicChain.js sloppy pass
+staging/sm/class/superPropBasicChain.js strict pass
+staging/sm/class/superPropBasicGetter.js sloppy pass
+staging/sm/class/superPropBasicGetter.js strict pass
+staging/sm/class/superPropBasicNew.js sloppy pass
+staging/sm/class/superPropBasicNew.js strict pass
+staging/sm/class/superPropChains.js sloppy pass
+staging/sm/class/superPropChains.js strict pass
+staging/sm/class/superPropDVG.js sloppy pass
+staging/sm/class/superPropDVG.js strict pass
+staging/sm/class/superPropDelete.js sloppy pass
+staging/sm/class/superPropDelete.js strict pass
+staging/sm/class/superPropDerivedCalls.js sloppy pass
+staging/sm/class/superPropDerivedCalls.js strict pass
+staging/sm/class/superPropDestructuring.js sloppy pass
+staging/sm/class/superPropDestructuring.js strict pass
+staging/sm/class/superPropEvalInsideArrow.js sloppy pass
+staging/sm/class/superPropEvalInsideArrow.js strict pass
+staging/sm/class/superPropEvalInsideNested.js sloppy pass
+staging/sm/class/superPropEvalInsideNested.js strict pass
+staging/sm/class/superPropFor.js sloppy pass
+staging/sm/class/superPropFor.js strict pass
+staging/sm/class/superPropHeavyweightArrow.js sloppy pass
+staging/sm/class/superPropHeavyweightArrow.js strict pass
+staging/sm/class/superPropHomeObject.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: TypeError: cannot coerce undefined to object"
+staging/sm/class/superPropHomeObject.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: TypeError: cannot coerce undefined to object"
+staging/sm/class/superPropIncDecElem.js sloppy pass
+staging/sm/class/superPropIncDecElem.js strict pass
+staging/sm/class/superPropLazyInnerFunction.js sloppy pass
+staging/sm/class/superPropLazyInnerFunction.js strict pass
+staging/sm/class/superPropNoOverwriting.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected a TypeError to be thrown but no exception was thrown at all"
+staging/sm/class/superPropNoOverwriting.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected a TypeError to be thrown but no exception was thrown at all"
+staging/sm/class/superPropOrdering.js sloppy fail:"error-message-differs:TypeError: oracle=\"TypeError: super.[Symbol.hasInstance]: no prototype\" ironhorse=\"TypeError: set super: base is null\""
+staging/sm/class/superPropOrdering.js strict fail:"error-message-differs:TypeError: oracle=\"TypeError: super.[Symbol.hasInstance]: no prototype\" ironhorse=\"TypeError: set super: base is null\""
+staging/sm/class/superPropProtoChanges.js sloppy pass
+staging/sm/class/superPropProtoChanges.js strict pass
+staging/sm/class/superPropProxies.js sloppy skip:shared-positive-test-failure
+staging/sm/class/superPropProxies.js strict skip:shared-positive-test-failure
+staging/sm/class/superPropSkips.js sloppy pass
+staging/sm/class/superPropSkips.js strict pass
+staging/sm/class/superPropStatics.js sloppy pass
+staging/sm/class/superPropStatics.js strict pass
+staging/sm/class/superPropStrictAssign.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected a TypeError to be thrown but no exception was thrown at all"
+staging/sm/class/superThisStrictNoBoxing.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: TypeError: cannot coerce null to object"
+staging/sm/class/superThisStrictNoBoxing.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: TypeError: cannot coerce null to object"
+staging/sm/class/uninitializedThisError.js sloppy fail:"engine-invariant:typeof:non-value-kind"
+staging/sm/class/uninitializedThisError.js strict fail:"engine-invariant:typeof:non-value-kind"

@@ -65,6 +65,10 @@ export const makeSyncFilePowers = ({ fs, dirname, randomUUID, getUserId }) => {
         fs.closeSync(fd);
       }
     },
+    syncFileAndDirectory: path => {
+      syncPath(path);
+      syncPath(dirname(path));
+    },
     makeDirectory,
     listDirectory: path => fs.readdirSync(path),
     remove: (path, { recursive = false, force = false } = {}) => {

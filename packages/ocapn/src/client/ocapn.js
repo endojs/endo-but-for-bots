@@ -792,7 +792,14 @@ export const makeOcapn = (
   /**
    * @param {Error} [reason]
    */
+  let aborted = false;
   const abort = reason => {
+    // A session may be aborted from several paths (a received op:abort, a
+    // decode error, the socket's close event); only the first one counts.
+    if (aborted) {
+      return;
+    }
+    aborted = true;
     logger.info(`client received abort`, reason);
     const disconnectError = harden(
       reason
@@ -1417,12 +1424,16 @@ export const makeOcapn = (
         ocapnTable.clearPendingRefCounts();
         // Best-effort diagnostic: try to render the bytes as generic syrup
         // for the log. If they can't even be decoded as syrup (e.g. junk
-        // bytes), don't let the diagnostic itself mask the original error
-        // or skip the connection.end() cleanup below.
+        // bytes), don't let the diagnostic itself mask the original error.
+        // The caller aborts the session, sending op:abort to the peer
+        // before it ends the connection.
         const problematicBytes = data.slice(start);
         logger.error(`Message decode error:`);
-        logger.error(codec.diagnose(problematicBytes));
-        connection.end();
+        try {
+          logger.error(codec.diagnose(problematicBytes));
+        } catch (diagnoseError) {
+          logger.error(`Unable to diagnose message bytes:`, diagnoseError);
+        }
         throw err;
       }
       dispatch(message);

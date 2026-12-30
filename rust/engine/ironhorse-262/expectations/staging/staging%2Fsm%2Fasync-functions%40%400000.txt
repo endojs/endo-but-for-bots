@@ -1,0 +1,27 @@
+# engine=ironhorse features=default corpus=staging/sm/async-functions tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/async-functions/async-contains-unicode-escape-module.js sloppy pass
+staging/sm/async-functions/async-contains-unicode-escape.js sloppy skip:shared-positive-test-failure
+staging/sm/async-functions/async-contains-unicode-escape.js strict skip:shared-positive-test-failure
+staging/sm/async-functions/async-function-declaration-in-modules.js sloppy pass
+staging/sm/async-functions/async-property-name-error.js sloppy pass
+staging/sm/async-functions/async-property-name-error.js strict pass
+staging/sm/async-functions/await-error.js sloppy pass
+staging/sm/async-functions/await-error.js strict pass
+staging/sm/async-functions/await-in-arrow-parameters.js sloppy pass
+staging/sm/async-functions/await-in-arrow-parameters.js strict pass
+staging/sm/async-functions/await-in-parameters-of-async-func.js sloppy pass
+staging/sm/async-functions/await-in-parameters-of-async-func.js strict pass
+staging/sm/async-functions/constructor.js sloppy pass
+staging/sm/async-functions/constructor.js strict pass
+staging/sm/async-functions/create-function-parse-before-getprototype.js sloppy pass
+staging/sm/async-functions/create-function-parse-before-getprototype.js strict pass
+staging/sm/async-functions/inner-caller.js sloppy pass
+staging/sm/async-functions/inner-caller.js strict pass
+staging/sm/async-functions/length.js sloppy pass
+staging/sm/async-functions/length.js strict pass
+staging/sm/async-functions/no-expression-closure.js sloppy pass
+staging/sm/async-functions/no-expression-closure.js strict pass
+staging/sm/async-functions/property.js sloppy skip:shared-positive-test-failure
+staging/sm/async-functions/property.js strict skip:shared-positive-test-failure
+staging/sm/async-functions/toString.js sloppy skip:shared-test262-failure
+staging/sm/async-functions/toString.js strict skip:shared-test262-failure

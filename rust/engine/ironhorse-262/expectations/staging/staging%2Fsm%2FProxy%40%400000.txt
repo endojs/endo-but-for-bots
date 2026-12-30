@@ -1,0 +1,44 @@
+# engine=ironhorse features=default corpus=staging/sm/Proxy tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Proxy/define-writable-as-non-writable.js sloppy pass
+staging/sm/Proxy/define-writable-as-non-writable.js strict pass
+staging/sm/Proxy/delete-non-extensible.js sloppy pass
+staging/sm/Proxy/delete-non-extensible.js strict pass
+staging/sm/Proxy/getPrototypeOf.js sloppy pass
+staging/sm/Proxy/getPrototypeOf.js strict pass
+staging/sm/Proxy/global-receiver.js sloppy fail:"ironhorse failed a harness assertion the oracle passed: Test262Error: Expected SameValue(«0», «1») to be true"
+staging/sm/Proxy/global-receiver.js strict fail:"ironhorse failed a harness assertion the oracle passed: Test262Error: Expected SameValue(«0», «1») to be true"
+staging/sm/Proxy/hasInstance.js sloppy pass
+staging/sm/Proxy/hasInstance.js strict pass
+staging/sm/Proxy/json-stringify-replacer-array-revocable-proxy.js sloppy pass
+staging/sm/Proxy/json-stringify-replacer-array-revocable-proxy.js strict pass
+staging/sm/Proxy/ownkeys-allowed-types.js sloppy pass
+staging/sm/Proxy/ownkeys-allowed-types.js strict pass
+staging/sm/Proxy/ownkeys-linear.js sloppy pass
+staging/sm/Proxy/ownkeys-linear.js strict pass
+staging/sm/Proxy/ownkeys-trap-duplicates.js sloppy pass
+staging/sm/Proxy/ownkeys-trap-duplicates.js strict pass
+staging/sm/Proxy/proxy-__proto__.js sloppy pass
+staging/sm/Proxy/proxy-__proto__.js strict pass
+staging/sm/Proxy/proxy-constructNonObject.js sloppy pass
+staging/sm/Proxy/proxy-constructNonObject.js strict pass
+staging/sm/Proxy/proxy-no-receiver-overwrite.js strict pass
+staging/sm/Proxy/proxy-proto-lazy-props.js sloppy pass
+staging/sm/Proxy/proxy-with-revoked-arguments.js sloppy skip:shared-positive-test-failure
+staging/sm/Proxy/proxy-with-revoked-arguments.js strict skip:shared-positive-test-failure
+staging/sm/Proxy/regress-bug1037770.js sloppy pass
+staging/sm/Proxy/regress-bug1062349.js sloppy pass
+staging/sm/Proxy/regress-bug950407.js sloppy pass
+staging/sm/Proxy/regress-bug950407.js strict pass
+staging/sm/Proxy/report-writable-as-non-writable.js sloppy pass
+staging/sm/Proxy/report-writable-as-non-writable.js strict pass
+staging/sm/Proxy/revocable-proxy-prototype.js sloppy pass
+staging/sm/Proxy/revocable-proxy-prototype.js strict pass
+staging/sm/Proxy/revoke-as-side-effect.js sloppy pass
+staging/sm/Proxy/revoke-no-name.js sloppy pass
+staging/sm/Proxy/revoke-no-name.js strict pass
+staging/sm/Proxy/revoked-get-function-realm-typeerror.js sloppy fail:"ironhorse failed a harness assertion the oracle passed: Test262Error: Expected SameValue(«0», «1») to be true"
+staging/sm/Proxy/revoked-get-function-realm-typeerror.js strict fail:"ironhorse failed a harness assertion the oracle passed: Test262Error: Expected SameValue(«0», «1») to be true"
+staging/sm/Proxy/setPrototypeOf.js sloppy pass
+staging/sm/Proxy/setPrototypeOf.js strict pass
+staging/sm/Proxy/trap-null.js sloppy pass
+staging/sm/Proxy/trap-null.js strict pass

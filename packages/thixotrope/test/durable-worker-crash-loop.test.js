@@ -215,9 +215,12 @@ test('a crash that clears before the bound is retried, delivered and forgotten',
   const { store, transport, settle, retry, clock, fatal } = makeKit(t, engine);
   for (const text of ['a', 'poison']) transport.write(frame(text));
   await settle();
+  t.false(transport.isAwake());
+  t.true(transport.isPending(), 'the worker is waiting for its retry');
   await retry();
   t.is(log.failed, 2);
   t.is(store.getMeta().crash?.attempts, 2);
+  t.true(transport.isPending(), 'the next retry is still owed');
   await retry();
   t.deepEqual(log.delivered.slice(-2), ['a', 'poison']);
   t.is(store.getMeta().crash, undefined, 'a completed wake clears the count');
@@ -225,6 +228,7 @@ test('a crash that clears before the bound is retried, delivered and forgotten',
   t.is(fatal(), 0);
   t.deepEqual(clock.delays(), []);
   t.true(transport.isAwake());
+  t.false(transport.isPending(), 'successful retry work has settled');
   t.true(transport.write(frame('b')), 'the worker still accepts frames');
   await settle();
   t.is(log.delivered.at(-1), 'b');
@@ -512,7 +516,9 @@ test('a host that stands down forgives the crash whose retry it cancels', async 
   first.transport.write(frame('poison'));
   await first.settle();
   t.is(store.getMeta().crash?.attempts, 1);
+  t.true(first.transport.isPending());
   first.transport.standDown();
+  t.false(first.transport.isPending(), 'the owed retry was cancelled');
   t.is(store.getMeta().crash, undefined, 'the one crash is forgiven');
   t.deepEqual(first.clock.delays(), []);
 

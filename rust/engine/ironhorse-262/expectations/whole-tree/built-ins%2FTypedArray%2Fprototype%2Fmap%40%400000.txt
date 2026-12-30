@@ -57,8 +57,8 @@ built-ins/TypedArray/prototype/map/return-new-typedarray-from-empty-length.js sl
 built-ins/TypedArray/prototype/map/return-new-typedarray-from-empty-length.js strict pass
 built-ins/TypedArray/prototype/map/return-new-typedarray-from-positive-length.js sloppy pass
 built-ins/TypedArray/prototype/map/return-new-typedarray-from-positive-length.js strict pass
-built-ins/TypedArray/prototype/map/speciesctor-destination-backed-by-immutable-buffer.js sloppy skip:shared-positive-test-failure
-built-ins/TypedArray/prototype/map/speciesctor-destination-backed-by-immutable-buffer.js strict skip:shared-positive-test-failure
+built-ins/TypedArray/prototype/map/speciesctor-destination-backed-by-immutable-buffer.js sloppy pass
+built-ins/TypedArray/prototype/map/speciesctor-destination-backed-by-immutable-buffer.js strict pass
 built-ins/TypedArray/prototype/map/speciesctor-destination-resizable.js sloppy pass
 built-ins/TypedArray/prototype/map/speciesctor-destination-resizable.js strict pass
 built-ins/TypedArray/prototype/map/speciesctor-get-ctor-abrupt.js sloppy pass

@@ -1,6 +1,38 @@
 //! Host-facing value and uncaught-exception rendering.
 use super::*;
 
+/// The most bytes one host render emits before [`RENDER_TRUNCATED`].
+///
+/// The render is unmetered, but its width is the guest's choice: a holey
+/// array's `length` or a wide array of references to one long string costs a
+/// handful of computrons and would otherwise render to an unbounded host
+/// `String`, one allocation that can abort the host. Every legitimate
+/// completion in the pinned corpora is a few kilobytes at most, far under this.
+pub(super) const MAX_RENDER_BYTES: usize = 64 << 20;
+
+/// Appended once, in place of the rest, to a render cut at
+/// [`MAX_RENDER_BYTES`].
+pub(super) const RENDER_TRUNCATED: &str = "...<render truncated>";
+
+/// Append `text` to `out` unless that takes `out` past [`MAX_RENDER_BYTES`];
+/// then append the prefix that fits, cut at a character boundary, and the
+/// marker, and return `false`: the render is complete. A nested render that
+/// was itself cut is cut again at the same byte, so the marker is never
+/// doubled.
+fn push_capped(out: &mut String, text: &str) -> bool {
+    if out.len() + text.len() <= MAX_RENDER_BYTES {
+        out.push_str(text);
+        return true;
+    }
+    let mut end = MAX_RENDER_BYTES.saturating_sub(out.len()).min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    out.push_str(&text[..end]);
+    out.push_str(RENDER_TRUNCATED);
+    false
+}
+
 impl Interp {
     /// Render a host diagnostic without guest calls or guest heap writes.
     /// Primitive values and supported built-in data use their ordinary display
@@ -37,7 +69,8 @@ impl Interp {
     /// open arrays (STACK-DEPTH-REFACTOR.md B8), each charged
     /// [`Self::render_descend`] before its first element as the recursion
     /// was, so the same render is refused at the same depth on a flat host
-    /// stack.
+    /// stack. The output stops at [`MAX_RENDER_BYTES`] (see
+    /// [`push_capped`]); nothing is charged for the render either way.
     fn render_into(&self, s: &Slot, depth: usize, out: &mut String) -> Result<(), Step> {
         // (array, next index, the depth its elements render at)
         let mut open: Vec<(crate::value::SlotIndex, u32, usize)> = Vec::new();
@@ -56,7 +89,11 @@ impl Interp {
                         // string, joined with commas.
                         open.push((r, 0, self.render_descend(depth)?));
                     }
-                    _ => out.push_str(&self.render_leaf(&value, depth)?),
+                    _ => {
+                        if !push_capped(out, &self.render_leaf(&value, depth)?) {
+                            return Ok(());
+                        }
+                    }
                 }
             }
             let Some(top) = open.last_mut() else {
@@ -69,8 +106,8 @@ impl Interp {
                 continue;
             }
             top.1 += 1;
-            if i > 0 {
-                out.push(',');
+            if i > 0 && !push_capped(out, ",") {
+                return Ok(());
             }
             if let Some(item) = a.items().get(&i) {
                 if item.kind != Kind::Undefined && item.kind != Kind::Null {
@@ -128,6 +165,10 @@ impl Interp {
                     let ta = self.typed_arrays[&r];
                     let mut out = String::new();
                     for i in 0..self.ta_length_or_zero(ta) {
+                        // Past the cap the caller cuts this text anyway.
+                        if out.len() > MAX_RENDER_BYTES {
+                            break;
+                        }
                         if i > 0 {
                             out.push(',');
                         }

@@ -44,6 +44,30 @@ import { makeWorkspaceAccess } from './workspace-access.js';
 export const DEFAULT_WORKSPACE = 'default';
 
 /**
+ * Bound individual strings so the guest decoder need not allocate all the
+ * prefixes of the factory source. Keep UTF-16 surrogate pairs together.
+ *
+ * @param {string} source
+ * @returns {ReadonlyArray<string>}
+ */
+export const splitInventorySource = source => {
+  const chunks = [];
+  for (let offset = 0; offset < source.length;) {
+    let end = Math.min(offset + 256, source.length);
+    const last = source.charCodeAt(end - 1);
+    if (end < source.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
+    chunks.push(source.slice(offset, end));
+    offset = end;
+  }
+  return harden(chunks);
+};
+harden(splitInventorySource);
+
+const inventorySource = splitInventorySource(
+  `(${makeObservableMap.toString()})`,
+);
+
+/**
  * The workspaces a state directory serves: the table of their names, each
  * opened under the allocation key derived from its name, provided its
  * mailbox in its persisted placement and handed the daemon's clock, and made
@@ -308,8 +332,10 @@ export const makeWorkspaces = ({
       !daemon.inspectWorkers().find(entry => entry.workerId === workerId)
         ?.failure
     ) {
+      // req: IH-RECOVERY-INVENTORY-1
       inventory = await worker.evaluate(
-        `(globalThis.inventory ??= (${makeObservableMap.toString()})())`,
+        "(globalThis.inventory ??= globalThis.eval(inventorySource.join(''))())",
+        { inventorySource },
       );
       await E(inventory).disconnectEphemeral();
       // The workspace's whole part in installing: resolving grants and

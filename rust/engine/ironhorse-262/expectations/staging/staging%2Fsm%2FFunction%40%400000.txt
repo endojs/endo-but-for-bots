@@ -1,0 +1,88 @@
+# engine=ironhorse features=default corpus=staging/sm/Function tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Function/10.2.1.1.6.js sloppy pass
+staging/sm/Function/15.3.4.3-01.js sloppy pass
+staging/sm/Function/Function-prototype.js sloppy pass
+staging/sm/Function/Function-prototype.js strict pass
+staging/sm/Function/Function-with-eval.js sloppy pass
+staging/sm/Function/Function-with-eval.js strict pass
+staging/sm/Function/arguments-caller-callee.js sloppy pass
+staging/sm/Function/arguments-extra-property.js sloppy pass
+staging/sm/Function/arguments-extra-property.js strict pass
+staging/sm/Function/arguments-iterator.js sloppy skip:shared-positive-test-failure
+staging/sm/Function/arguments-parameter-shadowing.js sloppy skip:shared-test262-failure
+staging/sm/Function/arguments-property-attributes.js sloppy pass
+staging/sm/Function/arrow-has-duplicated.js sloppy pass
+staging/sm/Function/bound-length-and-name.js sloppy pass
+staging/sm/Function/bound-length-and-name.js strict pass
+staging/sm/Function/bound-non-constructable.js sloppy pass
+staging/sm/Function/bound-non-constructable.js strict pass
+staging/sm/Function/builtin-no-construct.js sloppy pass
+staging/sm/Function/builtin-no-construct.js strict pass
+staging/sm/Function/builtin-no-prototype.js sloppy pass
+staging/sm/Function/builtin-no-prototype.js strict pass
+staging/sm/Function/configurable-length-builtins.js sloppy pass
+staging/sm/Function/configurable-length.js sloppy fail:"ironhorse failed a harness assertion the oracle passed: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/Function/constructor-binding.js sloppy skip:shared-test262-failure
+staging/sm/Function/constructor-binding.js strict skip:shared-test262-failure
+staging/sm/Function/create-function-parse-before-getprototype.js sloppy pass
+staging/sm/Function/create-function-parse-before-getprototype.js strict pass
+staging/sm/Function/function-bind.js sloppy fail:"abort-type divergence: oracle threw \"TypeError: this.prototype: not an object\" ironhorse threw \"ReferenceError: get assertNativeFunction: undefined variable\""
+staging/sm/Function/function-call.js sloppy pass
+staging/sm/Function/function-caller-restrictions.js sloppy skip:shared-test262-failure
+staging/sm/Function/function-caller.js sloppy pass
+staging/sm/Function/function-caller.js strict pass
+staging/sm/Function/function-constructor-toString-arguments-before-parsing-params.js sloppy pass
+staging/sm/Function/function-constructor-toString-arguments-before-parsing-params.js strict pass
+staging/sm/Function/function-name-assignment.js sloppy skip:shared-test262-failure
+staging/sm/Function/function-name-binding.js sloppy pass
+staging/sm/Function/function-name-binding.js strict pass
+staging/sm/Function/function-name-class.js sloppy pass
+staging/sm/Function/function-name-class.js strict pass
+staging/sm/Function/function-name-computed-01.js sloppy skip:shared-positive-test-failure
+staging/sm/Function/function-name-computed-01.js strict skip:shared-positive-test-failure
+staging/sm/Function/function-name-computed-02.js sloppy skip:shared-positive-test-failure
+staging/sm/Function/function-name-computed-02.js strict skip:shared-positive-test-failure
+staging/sm/Function/function-name-for.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: SyntaxError: missing ;"
+staging/sm/Function/function-name-method.js sloppy pass
+staging/sm/Function/function-name-method.js strict pass
+staging/sm/Function/function-name-property.js sloppy pass
+staging/sm/Function/function-name-property.js strict pass
+staging/sm/Function/function-name.js sloppy pass
+staging/sm/Function/function-toString-builtin-name.js sloppy skip:shared-test262-failure
+staging/sm/Function/function-toString-builtin-name.js strict skip:shared-test262-failure
+staging/sm/Function/function-toString-builtin.js sloppy skip:shared-positive-test-failure
+staging/sm/Function/function-toString-builtin.js strict skip:shared-positive-test-failure
+staging/sm/Function/has-instance-jitted.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: TypeError: call: not a function"
+staging/sm/Function/has-instance-jitted.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: TypeError: call: not a function"
+staging/sm/Function/has-instance.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: TypeError: this.prototype: not an object"
+staging/sm/Function/has-instance.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: TypeError: this.prototype: not an object"
+staging/sm/Function/implicit-this-in-parameter-expression.js sloppy pass
+staging/sm/Function/invalid-parameter-list.js sloppy skip:shared-test262-failure
+staging/sm/Function/invalid-parameter-list.js strict skip:shared-test262-failure
+staging/sm/Function/line-terminator-before-arrow.js sloppy pass
+staging/sm/Function/line-terminator-before-arrow.js strict pass
+staging/sm/Function/method-has-duplicated.js sloppy pass
+staging/sm/Function/method-has-duplicated.js strict pass
+staging/sm/Function/parameter-redeclaration.js sloppy pass
+staging/sm/Function/parameter-redeclaration.js strict pass
+staging/sm/Function/redefine-arguments-length.js sloppy pass
+staging/sm/Function/redefine-arguments-length.js strict pass
+staging/sm/Function/regress-518103.js sloppy pass
+staging/sm/Function/regress-518103.js strict pass
+staging/sm/Function/regress-524826.js sloppy pass
+staging/sm/Function/regress-524826.js strict pass
+staging/sm/Function/regress-528082.js sloppy pass
+staging/sm/Function/regress-528082.js strict pass
+staging/sm/Function/regress-533254.js sloppy pass
+staging/sm/Function/regress-533254.js strict pass
+staging/sm/Function/regress-545980.js sloppy pass
+staging/sm/Function/regress-545980.js strict pass
+staging/sm/Function/rest-has-duplicated.js sloppy pass
+staging/sm/Function/rest-parameter-names.js sloppy pass
+staging/sm/Function/return-finally.js sloppy skip:shared-test262-failure
+staging/sm/Function/return-finally.js strict skip:shared-test262-failure
+staging/sm/Function/spread-iterator-primitive.js sloppy pass
+staging/sm/Function/spread-iterator-primitive.js strict pass
+staging/sm/Function/strict-arguments.js sloppy fail:"ironhorse threw where the oracle completed: TypeError: call: not a function"
+staging/sm/Function/throw-type-error.js sloppy pass
+staging/sm/Function/throw-type-error.js strict pass

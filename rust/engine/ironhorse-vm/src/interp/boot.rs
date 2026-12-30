@@ -294,6 +294,13 @@ impl Interp {
         term(format!("regexp_split_method={:?}", self.regexp_split_method).as_bytes());
         term(format!("iterator_proto={:?}", self.iterator_proto).as_bytes());
         term(format!("iterator_wrapper_proto={:?}", self.iterator_wrapper_proto).as_bytes());
+        term(
+            format!(
+                "async_from_sync_iterator_proto={:?}",
+                self.async_from_sync_iterator_proto
+            )
+            .as_bytes(),
+        );
         term(format!("iterator_helper_proto={:?}", self.iterator_helper_proto).as_bytes());
         term(format!("map_iterator_proto={:?}", self.map_iterator_proto).as_bytes());
         term(format!("set_iterator_proto={:?}", self.set_iterator_proto).as_bytes());
@@ -304,6 +311,7 @@ impl Interp {
             )
             .as_bytes(),
         );
+        term(format!("string_iterator_proto={:?}", self.string_iterator_proto).as_bytes());
         term(format!("date_proto={:?}", self.date_proto).as_bytes());
         term(format!("locale_proto={:?}", self.locale_proto).as_bytes());
         term(format!("collator_proto={:?}", self.collator_proto).as_bytes());
@@ -883,6 +891,13 @@ impl Interp {
             "next",
             regexp_string_next,
         ));
+        // `%StringIteratorPrototype%`: the String iterators' own prototype
+        // (XS's `mxStringIteratorPrototype`), with a `next` that refuses an
+        // Array iterator as `%ArrayIteratorPrototype%.next` refuses it.
+        self.string_iterator_proto = self.slots.alloc(Slot::instance(self.iterator_proto));
+        let string_next = self.alloc_named_method(NativeMethod::StringIteratorNext, "next", 0);
+        self.proto_methods
+            .push((self.string_iterator_proto, "next", string_next));
         // `Array.isArray` — a static bound as an own property of the `Array`
         // constructor instance (not the prototype).
         if let Some(&array_ctor) = self.intrinsics.get("Array") {
@@ -1139,6 +1154,21 @@ impl Interp {
             transfer_to_fixed,
         ));
         for (name, arity, m) in [
+            (
+                "transferToImmutable",
+                0,
+                NativeMethod::ArrayBufferTransferToImmutable,
+            ),
+            (
+                "sliceToImmutable",
+                2,
+                NativeMethod::ArrayBufferSliceToImmutable,
+            ),
+        ] {
+            let mf = self.alloc_named_method(m, name, arity);
+            self.proto_methods.push((self.arraybuffer_proto, name, mf));
+        }
+        for (name, arity, m) in [
             ("resize", 1, NativeMethod::ArrayBufferResize),
             ("concat", 1, NativeMethod::ArrayBufferConcat),
         ] {
@@ -1148,6 +1178,7 @@ impl Interp {
         for (name, method) in [
             ("byteLength", NativeMethod::ArrayBufferByteLengthGetter),
             ("detached", NativeMethod::ArrayBufferDetachedGetter),
+            ("immutable", NativeMethod::ArrayBufferImmutableGetter),
             (
                 "maxByteLength",
                 NativeMethod::ArrayBufferMaxByteLengthGetter,
@@ -1322,6 +1353,20 @@ impl Interp {
             let mf = self.alloc_named_method(m, name, arity);
             self.proto_methods.push((async_generator_proto, name, mf));
         }
+        // `%AsyncFromSyncIteratorPrototype%` (ECMA-262 27.1.6.2): the
+        // prototype of the wrapper a `for await` or an async `yield*` puts
+        // around a sync iterator. Guest code never reaches it.
+        let async_from_sync_iterator_proto = self.slots.alloc(Slot::instance(async_iterator_proto));
+        self.async_from_sync_iterator_proto = async_from_sync_iterator_proto;
+        for (name, arity, m) in [
+            ("next", 1, NativeMethod::AsyncFromSyncIteratorNext),
+            ("return", 1, NativeMethod::AsyncFromSyncIteratorReturn),
+            ("throw", 1, NativeMethod::AsyncFromSyncIteratorThrow),
+        ] {
+            let mf = self.alloc_named_method(m, name, arity);
+            self.proto_methods
+                .push((async_from_sync_iterator_proto, name, mf));
+        }
         self.async_iterator_identity = self.alloc_named_method(
             NativeMethod::AsyncIteratorIdentity,
             "[Symbol.asyncIterator]",
@@ -1480,6 +1525,25 @@ impl Interp {
             self.alloc_named_method(NativeMethod::RegExpSplit, "[Symbol.split]", 2);
         let _ =
             self.alloc_named_method(NativeMethod::RegExpSpeciesGetter, "get [Symbol.species]", 0);
+        // The accessors are real properties of `%RegExp.prototype%`, so
+        // `getOwnPropertyDescriptor`, `getOwnPropertyNames`, deletion and
+        // redefinition observe them. A read through an instance whose chain
+        // still reaches the intact intrinsic accessor keeps its fast path
+        // (`regexp_getter_uses_default`).
+        for (index, name) in REGEXP_ACCESSOR_NAMES.iter().enumerate() {
+            let getter = self.alloc_named_method(
+                NativeMethod::RegExpAccessor(index as u8),
+                &format!("get {name}"),
+                0,
+            );
+            self.proto_accessors.push((
+                self.regexp_proto,
+                ProtoAccessorKey::String(name),
+                getter,
+                None,
+                "RegExp",
+            ));
+        }
         if let Some(&regexp_ctor) = self.intrinsics.get("RegExp") {
             let escape = self.alloc_named_method(NativeMethod::RegExpEscape, "escape", 1);
             self.proto_methods.push((regexp_ctor, "escape", escape));

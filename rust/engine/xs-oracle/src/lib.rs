@@ -13,6 +13,7 @@
 //! not the compiler, during stages 1 through 4.
 
 use std::os::raw::{c_char, c_int};
+use std::sync::{atomic::AtomicI32, Arc};
 
 // NOT #![forbid(unsafe_code)] — this crate is the audited FFI seam.
 
@@ -70,6 +71,7 @@ impl Default for XsOracleResultRaw {
 }
 
 extern "C" {
+    fn xs_oracle_set_thread_cancel(flag: *const AtomicI32);
     fn xs_oracle_run_timed(
         source: *const c_char,
         source_len: u32,
@@ -105,12 +107,13 @@ extern "C" {
         outs: *mut XsOracleResultRaw,
         checkpoint: c_int,
     ) -> c_int;
-    fn xs_oracle_regexp(
+    fn xs_oracle_regexp_budgeted(
         pattern: *const c_char,
         modifier: *const c_char,
         subject: *const c_char,
         subject_len: u32,
         start: i32,
+        match_budget_raw: u64,
         out: *mut XsRegExpResultRaw,
     ) -> c_int;
 }
@@ -132,6 +135,7 @@ struct XsRegExpResultRaw {
     match_computrons: u64,
     match_meter_raw: u64,
     error: [u8; 256],
+    aborted: u32,
 }
 
 impl Default for XsRegExpResultRaw {
@@ -147,6 +151,7 @@ impl Default for XsRegExpResultRaw {
             match_computrons: 0,
             match_meter_raw: 0,
             error: [0u8; 256],
+            aborted: 0,
         }
     }
 }
@@ -187,6 +192,10 @@ pub struct RegExpOutcome {
     pub match_meter_raw: u64,
     /// Compile error message (valid when `!compiled`).
     pub error: String,
+    /// `true` when [`regexp_budgeted`]'s match budget ran out and XS
+    /// abandoned the match: `compiled` stays `true`, and `matched` and
+    /// `captures` say nothing. Always `false` from [`regexp`].
+    pub aborted: bool,
 }
 
 /// Compile `pattern` with `flags` (the modifier string, e.g. `"gi"`)
@@ -197,6 +206,23 @@ pub struct RegExpOutcome {
 /// creating the machine); a syntax error is a normal `RegExpOutcome`
 /// with `compiled == false`.
 pub fn regexp(pattern: &str, flags: &str, subject: &str, start: i32) -> Option<RegExpOutcome> {
+    regexp_budgeted(pattern, flags, subject, start, 0)
+}
+
+/// [`regexp`] with a match budget in raw 16.16 meter units
+/// (`XS_REGEXP_METERING` per dispatched step); `0` is unbounded. When the
+/// budget runs out XS abandons the match and the outcome has `aborted`
+/// set. XS consults its meter only on a backward step, so a match may
+/// overshoot the budget by up to a pattern's length of forward steps.
+/// Without a budget a catastrophic pattern backtracks for hours (the
+/// `differential_regexp` timeout of endo-but-for-bots#1742).
+pub fn regexp_budgeted(
+    pattern: &str,
+    flags: &str,
+    subject: &str,
+    start: i32,
+    match_budget_raw: u64,
+) -> Option<RegExpOutcome> {
     let pattern_c = std::ffi::CString::new(pattern).ok()?;
     let flags_c = std::ffi::CString::new(flags).ok()?;
     // A JS string may contain a literal NUL, which CString rejects; pass
@@ -208,12 +234,13 @@ pub fn regexp(pattern: &str, flags: &str, subject: &str, start: i32) -> Option<R
     // Safety: all pointers are valid for the duration of the call; the C
     // side writes only within `raw`.
     let rc = unsafe {
-        xs_oracle_regexp(
+        xs_oracle_regexp_budgeted(
             pattern_c.as_ptr(),
             flags_c.as_ptr(),
             subject_bytes.as_ptr() as *const c_char,
             (subject_bytes.len() - 1) as u32,
             start,
+            match_budget_raw,
             &mut raw as *mut _,
         )
     };
@@ -235,6 +262,7 @@ pub fn regexp(pattern: &str, flags: &str, subject: &str, start: i32) -> Option<R
         match_computrons: raw.match_computrons,
         match_meter_raw: raw.match_meter_raw,
         error: cstr_field(&raw.error),
+        aborted: raw.aborted != 0,
     })
 }
 
@@ -292,6 +320,32 @@ impl OracleOutcome {
     pub fn xs_accounted_heap_bytes(&self) -> u64 {
         self.heap_count as u64 * 32 + self.chunks_size as u64
     }
+}
+
+thread_local! {
+    /// Keeps the flag named by [`cancel_thread_runs_on`] alive for as long as
+    /// the C side may read it: until the thread names another or exits.
+    static THREAD_CANCEL: std::cell::RefCell<Option<Arc<AtomicI32>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Make every oracle run on the calling thread from now on stop once `flag`
+/// is nonzero. XS checks it at its own meter points every million
+/// computrons and aborts the run with `XS_TOO_MUCH_COMPUTATION_EXIT`, so the
+/// run returns promptly with that `exit_status` instead of running on. A
+/// caller that abandons a run at a wall-clock bound sets the flag so the
+/// abandoned thread winds down instead of looping, and allocating, for the
+/// life of the process. The check never changes the computron count.
+pub fn cancel_thread_runs_on(flag: Arc<AtomicI32>) {
+    THREAD_CANCEL.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        // Safety: the pointer is to an `AtomicI32` (layout-compatible with C's
+        // `atomic_int`) owned by the Arc this thread-local now holds, so it
+        // stays valid until the slot is replaced, which first re-points the C
+        // side, or the thread exits, after which no run on it can read it.
+        unsafe { xs_oracle_set_thread_cancel(Arc::as_ptr(&flag)) };
+        *slot = Some(flag);
+    });
 }
 
 /// Whether an explicit XS abort status means memory or stack exhaustion.
