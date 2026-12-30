@@ -85,21 +85,30 @@ fn main() -> ExitCode {
             other => unknown_engine(other),
         },
         "run" => {
-            let cas_hash = parse_flag_value(rest, "--cas");
+            let cas_path = parse_flag_value(rest, "--cas");
             let no_cas = rest.iter().any(|a| a == "--no-cas");
             let path = parse_positional_path(rest);
             match engine {
                 "xs" => {
-                    if let Some(hash) = cas_hash {
-                        // Run from CAS root hash.
-                        result_to_exit("endor", cmd_run_from_cas(&hash))
+                    // `make(rootDirectory, entryPetnamePath, registry,
+                    // powers)`'s last two arguments, checked before any
+                    // input is read (designs/endor-run-expanded.md
+                    // Phase 6). Standalone endor grants no powers and
+                    // uses its own registry cache.
+                    if let Err(e) = run_flags(rest) {
+                        eprintln!("endor run: {e}");
+                        return ExitCode::from(2);
+                    }
+                    if let Some(cas_path) = cas_path {
+                        // Run from a CASK path into the content store.
+                        cmd_run_from_cas(rest, cas_path)
                     } else if let Some(ref p) = path {
                         match classify_run_input(p) {
                             RunInput::ZipArchive => {
                                 if no_cas {
                                     xsnap_result_to_exit(xsnap::run_xs_archive(p))
                                 } else {
-                                    result_to_exit("endor", cmd_run_with_cas(p))
+                                    result_to_exit("endor", cmd_run_with_cas(rest, p))
                                 }
                             }
                             RunInput::Directory => {
@@ -111,7 +120,7 @@ fn main() -> ExitCode {
                                     );
                                     ExitCode::from(2)
                                 } else {
-                                    result_to_exit("endor", cmd_run_directory_with_cas(p))
+                                    result_to_exit("endor", cmd_run_directory_with_cas(rest, p))
                                 }
                             }
                             RunInput::EntryPoint => match entry_resolution(rest) {
@@ -136,7 +145,7 @@ fn main() -> ExitCode {
                                         );
                                         ExitCode::from(2)
                                     } else {
-                                        result_to_exit("endor", cmd_run_entry_node_modules(p))
+                                        result_to_exit("endor", cmd_run_entry_node_modules(rest, p))
                                     }
                                 }
                             },
@@ -147,7 +156,7 @@ fn main() -> ExitCode {
                         }
                     } else {
                         eprintln!(
-                            "usage: endor run [-e xs] [--cas <hash>] [--no-cas] [--registry <url>] [--offline] [--node-modules] <archive.zip | dir/ | entry.js>"
+                            "usage: endor run [-e xs] [--cas <CASK path>] [--cas-dir <dir>] [--powers <name path>] [--no-cas] [--registry <url | @.registry>] [--offline] [--node-modules] <archive.zip | dir/ | entry.js>"
                         );
                         ExitCode::from(2)
                     }
@@ -279,7 +288,7 @@ fn print_subcommand_help(sub: &str) {
         }
         "run" => {
             eprintln!(
-                "Usage: endor run [-e xs] [--cas <hash>] [--no-cas] [--registry <url>] [--offline] [--node-modules] <archive.zip | dir/ | entry.js>"
+                "Usage: endor run [-e xs] [--cas <CASK path>] [--cas-dir <dir>] [--powers <name path>] [--no-cas] [--registry <url | @.registry>] [--offline] [--node-modules] <archive.zip | dir/ | entry.js>"
             );
             eprintln!();
             eprintln!("Run a compartment-map archive, or an entry module, standalone.");
@@ -309,7 +318,7 @@ fn print_subcommand_help(sub: &str) {
             eprintln!();
             eprintln!("Both forms ingest the contents into the CAS and execute the");
             eprintln!("loaded archive in an XS machine, printing the root hash to");
-            eprintln!("stderr so a later run can re-use it via --cas <hash>.");
+            eprintln!("stderr so a later run can re-use it via --cas @<hash>.");
             eprintln!();
             eprintln!("The registry is configured npm-style: ~/.npmrc, then the");
             eprintln!("entry package's .npmrc, then NPM_CONFIG_REGISTRY, then");
@@ -321,7 +330,18 @@ fn print_subcommand_help(sub: &str) {
             eprintln!();
             eprintln!("Options:");
             eprintln!("  -e, --engine <engine>  Engine to use (default: xs)");
-            eprintln!("  --cas <hash>           Run from a previously ingested CAS root hash.");
+            eprintln!("  --cas <CASK path>      Run from the content store: @HASH, the root");
+            eprintln!("                         hash a run prints, then :name segments to a");
+            eprintln!("                         directory inside it; a ZIP stored as one blob");
+            eprintln!("                         is ingested first. A bare hash reads as @HASH.");
+            eprintln!("                         Root-tree names and cells (latest:) need a");
+            eprintln!("                         CASK store and are refused for now.");
+            eprintln!("  --cas-dir <dir>        Content store directory for ZIP, directory,");
+            eprintln!("                         --node-modules and --cas runs (default:");
+            eprintln!("                         endor-cas under the temporary directory).");
+            eprintln!("  --powers <name path>   The guest's powers, as make's powers argument.");
+            eprintln!("                         Standalone endor has no pet store: only @.none");
+            eprintln!("                         (the default, also spelled @none) resolves.");
             eprintln!("  --no-cas               Skip CAS ingestion; legacy in-memory path.");
             eprintln!("                         ZIP inputs only. Directory and entry-point");
             eprintln!("                         inputs always use the CAS; passing --no-cas");
@@ -329,7 +349,7 @@ fn print_subcommand_help(sub: &str) {
             eprintln!("                         input exits with code 2 and prints a");
             eprintln!("                         diagnostic.");
             eprintln!(
-                "  --registry <url>       Registry base URL for registry-backed entry-module runs"
+                "  --registry <url | @.registry>  Registry base URL for registry-backed entry-module runs, or @.registry, the default (make's registry argument)"
             );
             eprintln!("  --offline              Refuse network access for registry-backed entry-module runs");
             eprintln!("  --node-modules         Resolve an entry module's static imports by");
@@ -485,7 +505,13 @@ fn parse_positional_path(args: &[String]) -> Option<PathBuf> {
     let mut i = 0;
     while i < args.len() {
         let a = &args[i];
-        if a == "-e" || a == "--engine" || a == "--cas" || a == "--cas-dir" || a == "--registry" {
+        if a == "-e"
+            || a == "--engine"
+            || a == "--cas"
+            || a == "--cas-dir"
+            || a == "--registry"
+            || a == "--powers"
+        {
             // skip the flag value as well
             i += 2;
             continue;
@@ -495,6 +521,7 @@ fn parse_positional_path(args: &[String]) -> Option<PathBuf> {
             || a.starts_with("--cas=")
             || a.starts_with("--cas-dir=")
             || a.starts_with("--registry=")
+            || a.starts_with("--powers=")
         {
             i += 1;
             continue;
@@ -636,8 +663,11 @@ fn cmd_run_entry(args: &[String], entry_path: &std::path::Path) -> Result<(), En
         .map_err(|e| EndoError::Config(format!("{e}")))?;
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
     let mut config = endo::npmrc::NpmConfig::load(Some(&package_root), home.as_deref());
-    if let Some(url) = parse_flag_value(args, "--registry") {
-        config.set_default_registry(url);
+    if let endo::run_target::RunRegistry::Url(url) =
+        endo::run_target::run_registry(parse_flag_value(args, "--registry"))
+            .map_err(|e| EndoError::Config(format!("{e}")))?
+    {
+        config.set_default_registry(&url);
     }
 
     let paths = endo::paths::resolve_paths()?;
@@ -691,11 +721,8 @@ fn cmd_run_entry(args: &[String], entry_path: &std::path::Path) -> Result<(), En
     xsnap::run_xs_archive_loaded(&archive).map_err(|e| EndoError::Config(format!("run: {e}")))?;
     Ok(())
 }
-fn cmd_run_with_cas(archive_path: &std::path::Path) -> Result<(), EndoError> {
-    // Create a temporary CAS for standalone runs.
-    let cas_dir = std::env::temp_dir().join("endor-cas");
-    let cas = endo::cas::ContentStore::open(&cas_dir)
-        .map_err(|e| EndoError::Config(format!("CAS open: {e}")))?;
+fn cmd_run_with_cas(args: &[String], archive_path: &std::path::Path) -> Result<(), EndoError> {
+    let cas = open_run_cas(args)?;
 
     let bytes = std::fs::read(archive_path)
         .map_err(|e| EndoError::Config(format!("cannot open {}: {e}", archive_path.display())))?;
@@ -712,10 +739,8 @@ fn cmd_run_with_cas(archive_path: &std::path::Path) -> Result<(), EndoError> {
     Ok(())
 }
 
-fn cmd_run_directory_with_cas(dir: &std::path::Path) -> Result<(), EndoError> {
-    let cas_dir = std::env::temp_dir().join("endor-cas");
-    let cas = endo::cas::ContentStore::open(&cas_dir)
-        .map_err(|e| EndoError::Config(format!("CAS open: {e}")))?;
+fn cmd_run_directory_with_cas(args: &[String], dir: &std::path::Path) -> Result<(), EndoError> {
+    let cas = open_run_cas(args)?;
 
     let ingested = endo::cas_archive::ingest_directory(&cas, dir)
         .map_err(|e| EndoError::Config(format!("CAS ingest: {e}")))?;
@@ -727,7 +752,10 @@ fn cmd_run_directory_with_cas(dir: &std::path::Path) -> Result<(), EndoError> {
     Ok(())
 }
 
-fn cmd_run_entry_node_modules(entry_path: &std::path::Path) -> Result<(), EndoError> {
+fn cmd_run_entry_node_modules(
+    args: &[String],
+    entry_path: &std::path::Path,
+) -> Result<(), EndoError> {
     // Phase 4 / Phase 5 entry-point form dispatch.
     //
     // Phase 4 handles the no-dependencies case via
@@ -744,9 +772,7 @@ fn cmd_run_entry_node_modules(entry_path: &std::path::Path) -> Result<(), EndoEr
     // no imports stay on the (faster, simpler, more battle-tested)
     // Phase 4 path so the regression surface for import-free runs
     // is unchanged.
-    let cas_dir = std::env::temp_dir().join("endor-cas");
-    let cas = endo::cas::ContentStore::open(&cas_dir)
-        .map_err(|e| EndoError::Config(format!("CAS open: {e}")))?;
+    let cas = open_run_cas(args)?;
 
     // Match `cmd_run_with_cas`'s wrapping: the inner error from
     // `ingest_entry_point` already names the offending path
@@ -763,16 +789,59 @@ fn cmd_run_entry_node_modules(entry_path: &std::path::Path) -> Result<(), EndoEr
     Ok(())
 }
 
-fn cmd_run_from_cas(root_hash: &str) -> Result<(), EndoError> {
-    let cas_dir = std::env::temp_dir().join("endor-cas");
-    let cas = endo::cas::ContentStore::open(&cas_dir)
-        .map_err(|e| EndoError::Config(format!("CAS open: {e}")))?;
-
-    let archive = endo::cas_archive::load_archive_from_cas(&cas, root_hash)
-        .map_err(|e| EndoError::Config(format!("CAS load: {e}")))?;
-
-    xsnap::run_xs_archive_loaded(&archive).map_err(|e| EndoError::Config(format!("run: {e}")))?;
+/// Check `--powers` and `--registry` for a standalone run: the `powers`
+/// and `registry` arguments of the daemon's `make`. Without a daemon
+/// only `@.none` and `@.registry` (or a registry URL) resolve.
+fn run_flags(args: &[String]) -> Result<(), endo::run_target::RunTargetError> {
+    if let Some(powers) = parse_flag_value(args, "--powers") {
+        endo::run_target::standalone_powers(powers)?;
+    }
+    endo::run_target::run_registry(parse_flag_value(args, "--registry"))?;
     Ok(())
+}
+
+/// The content store a standalone run ingests into and reads from:
+/// `--cas-dir`, or a shared directory under the system temporary
+/// directory.
+fn open_run_cas(args: &[String]) -> Result<endo::cas::ContentStore, EndoError> {
+    let cas_dir = match parse_flag_value(args, "--cas-dir") {
+        Some(dir) => PathBuf::from(dir),
+        None => std::env::temp_dir().join("endor-cas"),
+    };
+    endo::cas::ContentStore::open(&cas_dir).map_err(|e| EndoError::Config(format!("CAS open: {e}")))
+}
+
+/// `endor run --cas <CASK path>`: resolve the path in the content store
+/// to the program's root directory (or to a ZIP stored as one blob) and
+/// run it. A refused path is a usage error (exit 2); a failure to load
+/// or run is exit 1.
+fn cmd_run_from_cas(args: &[String], input: &str) -> ExitCode {
+    let resolved = endo::run_target::parse_cask_path(input).and_then(|path| {
+        let cas = open_run_cas(args).map_err(|e| {
+            endo::run_target::RunTargetError::UnresolvableCaskPath {
+                path: input.to_string(),
+                reason: format!("{e}"),
+            }
+        })?;
+        let resolved = endo::run_target::resolve_cask_path(&cas, input, &path)?;
+        Ok((cas, resolved))
+    });
+    let (cas, resolved) = match resolved {
+        Ok(ok) => ok,
+        Err(e) => {
+            eprintln!("endor run: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let run = || -> Result<(), EndoError> {
+        let (root, archive) = endo::run_target::load_resolved(&cas, &resolved)
+            .map_err(|e| EndoError::Config(format!("CAS load: {e}")))?;
+        eprintln!("endor[run]: archive root {root}");
+        xsnap::run_xs_archive_loaded(&archive)
+            .map_err(|e| EndoError::Config(format!("run: {e}")))?;
+        Ok(())
+    };
+    result_to_exit("endor", run())
 }
 
 fn cmd_gc() -> Result<(), EndoError> {
@@ -1009,7 +1078,8 @@ fn parse_package_spec(spec: &str) -> (String, String) {
 
 #[cfg(test)]
 mod tests {
-    use super::{entry_resolution, EntryResolution};
+    use super::{entry_resolution, parse_positional_path, run_flags, EntryResolution};
+    use std::path::PathBuf;
 
     fn args(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| s.to_string()).collect()
@@ -1051,5 +1121,45 @@ mod tests {
             entry_resolution(&args(&["app.js", "--node-modules"])),
             EntryResolution::NodeModules
         );
+    }
+
+    #[test]
+    fn powers_value_is_not_the_positional_input() {
+        assert_eq!(
+            parse_positional_path(&args(&["--powers", "@.none", "app/"])),
+            Some(PathBuf::from("app/"))
+        );
+        assert_eq!(
+            parse_positional_path(&args(&[
+                "--powers=@.none",
+                "--registry",
+                "@.registry",
+                "app/"
+            ])),
+            Some(PathBuf::from("app/"))
+        );
+    }
+
+    #[test]
+    fn run_flags_admit_only_what_standalone_endor_can_grant() {
+        assert!(run_flags(&args(&["app/"])).is_ok());
+        assert!(run_flags(&args(&[
+            "--powers",
+            "@.none",
+            "--registry",
+            "@.registry",
+            "app/"
+        ]))
+        .is_ok());
+        assert!(run_flags(&args(&[
+            "--registry",
+            "https://registry.example/",
+            "app.js"
+        ]))
+        .is_ok());
+        // A missing power, a malformed special name.
+        assert!(run_flags(&args(&["--powers", "@.agent", "app/"])).is_err());
+        assert!(run_flags(&args(&["--powers", "@.", "app/"])).is_err());
+        assert!(run_flags(&args(&["--registry", "@.Registry", "app/"])).is_err());
     }
 }
