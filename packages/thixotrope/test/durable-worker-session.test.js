@@ -418,7 +418,13 @@ test('a never-idle worker still bounds its journal by the snapshot cadence', asy
     // eslint-disable-next-line no-await-in-loop
     t.is(await E(counter).incr(), i);
   }
-  await transport.wake();
+  // A reply can precede its delivery's completion, and collecting an
+  // earlier answer can queue a GC notice behind the wake. Drain those
+  // deliveries and the snapshots they enqueue before measuring the suffix.
+  do {
+    // eslint-disable-next-line no-await-in-loop
+    await transport.wake();
+  } while (transport.isPending());
   t.true(transport.isAwake(), 'never slept');
   const { snapshot } = workerStore.getMeta();
   if (!snapshot) throw t.fail('no snapshot was taken while awake');
