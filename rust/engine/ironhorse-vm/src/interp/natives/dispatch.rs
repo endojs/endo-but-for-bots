@@ -153,6 +153,13 @@ impl Interp {
                 let proto =
                     self.derived_construct_prototype(code, new_target, derived_native_construct)?;
                 let text = self.intl_locale_argument(code, source)?;
+                // Intl.Locale applies ToObject to a supplied options value
+                // before validating the tag. This also boxes primitives.
+                let options = if options_arg.kind == Kind::Undefined {
+                    None
+                } else {
+                    Some(self.array_to_object(options_arg)?)
+                };
                 let mut locale = match canonicalize_locale(&text) {
                     Some(locale) => locale,
                     None => {
@@ -161,7 +168,11 @@ impl Interp {
                         )
                     }
                 };
-                if let Payload::Reference(options) = options_arg.value {
+                if let Some(Slot {
+                    value: Payload::Reference(options),
+                    ..
+                }) = options
+                {
                     self.apply_locale_options(code, options, &mut locale)?;
                 }
                 locale.tag = locale_to_tag(&locale);

@@ -7,5 +7,5 @@ intl402/Locale/prototype/firstDayOfWeek/prop-desc.js sloppy skip:oracle-host-mis
 intl402/Locale/prototype/firstDayOfWeek/prop-desc.js strict skip:oracle-host-missing-intl
 intl402/Locale/prototype/firstDayOfWeek/valid-id.js sloppy skip:oracle-host-missing-intl
 intl402/Locale/prototype/firstDayOfWeek/valid-id.js strict skip:oracle-host-missing-intl
-intl402/Locale/prototype/firstDayOfWeek/valid-options.js sloppy skip:oracle-host-missing-global:Intl
-intl402/Locale/prototype/firstDayOfWeek/valid-options.js strict skip:oracle-host-missing-global:Intl
+intl402/Locale/prototype/firstDayOfWeek/valid-options.js sloppy skip:oracle-host-missing-intl
+intl402/Locale/prototype/firstDayOfWeek/valid-options.js strict skip:oracle-host-missing-intl

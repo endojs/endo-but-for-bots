@@ -6,10 +6,6 @@ use super::{
     EN_WEEKDAYS_SHORT,
 };
 
-pub(super) fn valid_language(value: &str) -> bool {
-    (2..=8).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphabetic())
-}
-
 pub(super) fn valid_script(value: &str) -> bool {
     value.len() == 4 && value.bytes().all(|b| b.is_ascii_alphabetic())
 }
@@ -45,7 +41,7 @@ fn is_alphanum(value: &str, lengths: std::ops::RangeInclusive<usize>) -> bool {
 /// UTS 35 `unicode_language_subtag`, ECMA-402's form: `alpha{2,3} | alpha{5,8}`
 /// (the four-letter `root` and BCP 47's other backward-compatible forms are
 /// not admitted).
-fn uts35_language(value: &str) -> bool {
+pub(super) fn valid_language(value: &str) -> bool {
     is_alpha(value, 2..=3) || is_alpha(value, 5..=8)
 }
 
@@ -55,11 +51,28 @@ fn uts35_variant(value: &str) -> bool {
         || (value.len() == 4 && value.as_bytes()[0].is_ascii_digit() && is_alphanum(value, 4..=4))
 }
 
+/// A variants override replaces the entire sequence, with the same grammar
+/// and case-insensitive duplicate check as variants in a language tag.
+pub(super) fn locale_variants(value: &str) -> Option<Vec<String>> {
+    let mut variants = Vec::new();
+    for part in value.split('-') {
+        if !uts35_variant(part) {
+            return None;
+        }
+        variants.push(part.to_ascii_lowercase());
+    }
+    variants.sort_unstable();
+    if variants.windows(2).any(|pair| pair[0] == pair[1]) {
+        return None;
+    }
+    Some(variants)
+}
+
 /// A `unicode_language_id` (or a `t` extension's `tlang`) from
 /// `parts[*i..]`: language, optional script, optional region, then
 /// variants, none repeated. Advances `i` past what it reads.
 fn uts35_language_id(parts: &[&str], i: &mut usize) -> bool {
-    if !parts.get(*i).is_some_and(|part| uts35_language(part)) {
+    if !parts.get(*i).is_some_and(|part| valid_language(part)) {
         return false;
     }
     *i += 1;

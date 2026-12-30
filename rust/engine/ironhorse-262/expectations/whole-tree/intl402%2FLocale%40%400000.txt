@@ -3,8 +3,8 @@ intl402/Locale/canonicalize-locale-list-take-locale.js sloppy skip:oracle-host-m
 intl402/Locale/canonicalize-locale-list-take-locale.js strict skip:oracle-host-missing-intl
 intl402/Locale/constructor-apply-options-canonicalizes-twice.js sloppy skip:oracle-host-missing-global:Intl
 intl402/Locale/constructor-apply-options-canonicalizes-twice.js strict skip:oracle-host-missing-global:Intl
-intl402/Locale/constructor-getter-order.js sloppy skip:oracle-host-missing-global:Intl
-intl402/Locale/constructor-getter-order.js strict skip:oracle-host-missing-global:Intl
+intl402/Locale/constructor-getter-order.js sloppy skip:oracle-host-missing-intl
+intl402/Locale/constructor-getter-order.js strict skip:oracle-host-missing-intl
 intl402/Locale/constructor-locale-object.js sloppy skip:oracle-host-missing-intl
 intl402/Locale/constructor-locale-object.js strict skip:oracle-host-missing-intl
 intl402/Locale/constructor-newtarget-undefined.js sloppy skip:oracle-host-missing-intl
@@ -27,8 +27,8 @@ intl402/Locale/constructor-options-collation-valid.js sloppy skip:oracle-host-mi
 intl402/Locale/constructor-options-collation-valid.js strict skip:oracle-host-missing-intl
 intl402/Locale/constructor-options-firstDayOfWeek-invalid.js sloppy skip:oracle-host-missing-global:Intl
 intl402/Locale/constructor-options-firstDayOfWeek-invalid.js strict skip:oracle-host-missing-global:Intl
-intl402/Locale/constructor-options-firstDayOfWeek-valid.js sloppy skip:oracle-host-missing-global:Intl
-intl402/Locale/constructor-options-firstDayOfWeek-valid.js strict skip:oracle-host-missing-global:Intl
+intl402/Locale/constructor-options-firstDayOfWeek-valid.js sloppy skip:oracle-host-missing-intl
+intl402/Locale/constructor-options-firstDayOfWeek-valid.js strict skip:oracle-host-missing-intl
 intl402/Locale/constructor-options-hourcycle-invalid.js sloppy skip:oracle-host-missing-global:Intl
 intl402/Locale/constructor-options-hourcycle-invalid.js strict skip:oracle-host-missing-global:Intl
 intl402/Locale/constructor-options-hourcycle-valid.js sloppy skip:oracle-host-missing-intl
@@ -39,8 +39,8 @@ intl402/Locale/constructor-options-language-invalid.js sloppy skip:oracle-host-m
 intl402/Locale/constructor-options-language-invalid.js strict skip:oracle-host-missing-global:Intl
 intl402/Locale/constructor-options-language-valid-undefined.js sloppy skip:oracle-host-missing-intl
 intl402/Locale/constructor-options-language-valid-undefined.js strict skip:oracle-host-missing-intl
-intl402/Locale/constructor-options-language-valid.js sloppy skip:oracle-host-missing-global:Intl
-intl402/Locale/constructor-options-language-valid.js strict skip:oracle-host-missing-global:Intl
+intl402/Locale/constructor-options-language-valid.js sloppy skip:oracle-host-missing-intl
+intl402/Locale/constructor-options-language-valid.js strict skip:oracle-host-missing-intl
 intl402/Locale/constructor-options-numberingsystem-invalid.js sloppy skip:oracle-host-missing-global:Intl
 intl402/Locale/constructor-options-numberingsystem-invalid.js strict skip:oracle-host-missing-global:Intl
 intl402/Locale/constructor-options-numberingsystem-valid.js sloppy skip:oracle-host-missing-intl
@@ -63,8 +63,8 @@ intl402/Locale/constructor-options-throwing-getters.js sloppy skip:oracle-host-m
 intl402/Locale/constructor-options-throwing-getters.js strict skip:oracle-host-missing-global:Intl
 intl402/Locale/constructor-options-variants-invalid.js sloppy skip:oracle-host-missing-global:Intl
 intl402/Locale/constructor-options-variants-invalid.js strict skip:oracle-host-missing-global:Intl
-intl402/Locale/constructor-options-variants-valid.js sloppy skip:oracle-host-missing-global:Intl
-intl402/Locale/constructor-options-variants-valid.js strict skip:oracle-host-missing-global:Intl
+intl402/Locale/constructor-options-variants-valid.js sloppy skip:oracle-host-missing-intl
+intl402/Locale/constructor-options-variants-valid.js strict skip:oracle-host-missing-intl
 intl402/Locale/constructor-parse-twice.js sloppy skip:oracle-host-missing-intl
 intl402/Locale/constructor-parse-twice.js strict skip:oracle-host-missing-intl
 intl402/Locale/constructor-tag-tostring.js sloppy skip:oracle-host-missing-global:Intl
@@ -101,8 +101,8 @@ intl402/Locale/invalid-tag-throws-symbol.js sloppy skip:oracle-host-missing-intl
 intl402/Locale/invalid-tag-throws-symbol.js strict skip:oracle-host-missing-intl
 intl402/Locale/invalid-tag-throws-undefined.js sloppy skip:oracle-host-missing-intl
 intl402/Locale/invalid-tag-throws-undefined.js strict skip:oracle-host-missing-intl
-intl402/Locale/invalid-tag-throws.js sloppy skip:oracle-host-missing-global:Intl
-intl402/Locale/invalid-tag-throws.js strict skip:oracle-host-missing-global:Intl
+intl402/Locale/invalid-tag-throws.js sloppy skip:oracle-host-missing-intl
+intl402/Locale/invalid-tag-throws.js strict skip:oracle-host-missing-intl
 intl402/Locale/length.js sloppy skip:oracle-host-missing-intl
 intl402/Locale/length.js strict skip:oracle-host-missing-intl
 intl402/Locale/likely-subtags-grandfathered.js sloppy skip:oracle-host-missing-global:Intl
