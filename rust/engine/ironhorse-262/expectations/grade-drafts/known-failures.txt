@@ -2170,8 +2170,6 @@ built-ins/RegExp/prototype/unicode/cross-realm.js:sloppy
 built-ins/RegExp/prototype/unicode/cross-realm.js:strict
 built-ins/RegExp/prototype/unicodeSets/cross-realm.js:sloppy
 built-ins/RegExp/prototype/unicodeSets/cross-realm.js:strict
-built-ins/RegExp/quantifier-integer-limit.js:sloppy
-built-ins/RegExp/quantifier-integer-limit.js:strict
 built-ins/RegExp/regexp-modifiers/add-ignoreCase-affects-slash-lower-p.js:sloppy
 built-ins/RegExp/regexp-modifiers/add-ignoreCase-affects-slash-lower-p.js:strict
 built-ins/RegExp/unicodeSets/generated/character-class-difference-character-class-escape.js:sloppy
