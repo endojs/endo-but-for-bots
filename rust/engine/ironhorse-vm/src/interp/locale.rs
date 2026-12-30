@@ -34,7 +34,141 @@ pub(super) fn titlecase_ascii(value: &str) -> String {
     result
 }
 
+fn is_alpha(value: &str, lengths: std::ops::RangeInclusive<usize>) -> bool {
+    lengths.contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphabetic())
+}
+
+fn is_alphanum(value: &str, lengths: std::ops::RangeInclusive<usize>) -> bool {
+    lengths.contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// UTS 35 `unicode_language_subtag`, ECMA-402's form: `alpha{2,3} | alpha{5,8}`
+/// (the four-letter `root` and BCP 47's other backward-compatible forms are
+/// not admitted).
+fn uts35_language(value: &str) -> bool {
+    is_alpha(value, 2..=3) || is_alpha(value, 5..=8)
+}
+
+/// UTS 35 `unicode_variant_subtag`: `alphanum{5,8} | digit alphanum{3}`.
+fn uts35_variant(value: &str) -> bool {
+    is_alphanum(value, 5..=8)
+        || (value.len() == 4 && value.as_bytes()[0].is_ascii_digit() && is_alphanum(value, 4..=4))
+}
+
+/// A `unicode_language_id` (or a `t` extension's `tlang`) from
+/// `parts[*i..]`: language, optional script, optional region, then
+/// variants, none repeated. Advances `i` past what it reads.
+fn uts35_language_id(parts: &[&str], i: &mut usize) -> bool {
+    if !parts.get(*i).is_some_and(|part| uts35_language(part)) {
+        return false;
+    }
+    *i += 1;
+    if parts.get(*i).is_some_and(|part| valid_script(part)) {
+        *i += 1;
+    }
+    if parts.get(*i).is_some_and(|part| valid_region(part)) {
+        *i += 1;
+    }
+    let mut variants = std::collections::HashSet::new();
+    while let Some(part) = parts.get(*i).filter(|part| uts35_variant(part)) {
+        if !variants.insert(part.to_ascii_lowercase()) {
+            return false;
+        }
+        *i += 1;
+    }
+    true
+}
+
+/// ECMA-402 6.2.1 `IsStructurallyValidLanguageTag`: `input` is a UTS 35
+/// `unicode_locale_id` (ASCII only, `-` separated) with no duplicate variant
+/// in its base or in a `t` extension's `tlang`, and no duplicate singleton.
+pub(super) fn is_structurally_valid_language_tag(input: &str) -> bool {
+    let parts = input.split('-').collect::<Vec<_>>();
+    let mut i = 0;
+    if !uts35_language_id(&parts, &mut i) {
+        return false;
+    }
+    let mut singletons = std::collections::HashSet::new();
+    while i < parts.len() {
+        let singleton = parts[i].to_ascii_lowercase();
+        if !is_alphanum(&singleton, 1..=1) || !singletons.insert(singleton.clone()) {
+            return false;
+        }
+        i += 1;
+        match singleton.as_str() {
+            "x" => {
+                // pu_extensions: (sep alphanum{1,8})+ to the end.
+                return i < parts.len() && parts[i..].iter().all(|part| is_alphanum(part, 1..=8));
+            }
+            "u" => {
+                // (sep attribute)* (sep keyword)*, at least one of either;
+                // attribute = alphanum{3,8}, key = alphanum alpha, type =
+                // alphanum{3,8} (sep alphanum{3,8})*.
+                let start = i;
+                while parts.get(i).is_some_and(|part| is_alphanum(part, 3..=8)) {
+                    i += 1;
+                }
+                while let Some(key) = parts.get(i).filter(|part| {
+                    part.len() == 2
+                        && part.as_bytes()[0].is_ascii_alphanumeric()
+                        && part.as_bytes()[1].is_ascii_alphabetic()
+                }) {
+                    let _ = key;
+                    i += 1;
+                    while parts.get(i).is_some_and(|part| is_alphanum(part, 3..=8)) {
+                        i += 1;
+                    }
+                }
+                if i == start {
+                    return false;
+                }
+            }
+            "t" => {
+                // (sep tlang (sep tfield)* | (sep tfield)+); tfield = tkey
+                // (alpha digit) (sep alphanum{3,8})+.
+                let start = i;
+                if parts.get(i).is_some_and(|part| is_alpha(part, 2..=8))
+                    && !uts35_language_id(&parts, &mut i)
+                {
+                    return false;
+                }
+                while let Some(_key) = parts.get(i).filter(|part| {
+                    part.len() == 2
+                        && part.as_bytes()[0].is_ascii_alphabetic()
+                        && part.as_bytes()[1].is_ascii_digit()
+                }) {
+                    i += 1;
+                    let values = i;
+                    while parts.get(i).is_some_and(|part| is_alphanum(part, 3..=8)) {
+                        i += 1;
+                    }
+                    if i == values {
+                        return false;
+                    }
+                }
+                if i == start {
+                    return false;
+                }
+            }
+            _ => {
+                // other_extensions: (sep alphanum{2,8})+.
+                let start = i;
+                while parts.get(i).is_some_and(|part| is_alphanum(part, 2..=8)) {
+                    i += 1;
+                }
+                if i == start {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
 pub(super) fn canonicalize_locale(input: &str) -> Option<LocaleData> {
+    if !is_structurally_valid_language_tag(input) {
+        return None;
+    }
     let grandfathered = match input.to_ascii_lowercase().as_str() {
         "art-lojban" => "jbo",
         "i-ami" => "ami",
@@ -90,6 +224,11 @@ pub(super) fn canonicalize_locale(input: &str) -> Option<LocaleData> {
         if part.eq_ignore_ascii_case("u") {
             i += 1;
             while i < parts.len() {
+                if parts[i].len() == 1 {
+                    // The next singleton ends the Unicode extension; this
+                    // profile does not retain what follows.
+                    break;
+                }
                 let key = parts[i].to_ascii_lowercase();
                 if key.len() != 2 || !key.bytes().all(|b| b.is_ascii_alphanumeric()) {
                     // Unicode attributes are accepted and sorted ahead of keys;

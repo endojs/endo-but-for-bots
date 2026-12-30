@@ -69,6 +69,17 @@ pub use matcher::{
 };
 pub use opcode::{XS_PARSE_REGEXP_METERING, XS_REGEXP_METERING};
 
+/// Whether `code_point` has the Unicode `Soft_Dotted` property, from the same
+/// endpoint set `\p{Soft_Dotted}` matches. String casing reads it for the
+/// Lithuanian `After_Soft_Dotted` context of `SpecialCasing.txt`.
+pub fn is_soft_dotted(code_point: u32) -> bool {
+    let Ok(code_point) = i32::try_from(code_point) else {
+        return false;
+    };
+    unicode_property::lookup("Soft_Dotted", None)
+        .is_some_and(|endpoints| endpoints.partition_point(|&e| e <= code_point) % 2 == 1)
+}
+
 /// The result of compiling and running one pattern: a convenience over
 /// [`compile`] + [`match_regexp`] mirroring what the oracle shim returns,
 /// so a caller (and the parity suite) can compare in one shape.

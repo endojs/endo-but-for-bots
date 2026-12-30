@@ -308,6 +308,18 @@ impl Interp {
                     )?,
                     None => "standard".to_string(),
                 };
+                // InitializePluralRules reads compactDisplay after notation;
+                // the frozen profile keeps no compact plural data, so the
+                // value is only validated.
+                if let Some(opts) = options {
+                    self.intl_get_option_enum(
+                        code,
+                        opts,
+                        "compactDisplay",
+                        &["short", "long"],
+                        "short",
+                    )?;
+                }
                 let mut data = PluralRulesData {
                     locale: resolved,
                     kind,
@@ -2304,6 +2316,9 @@ impl Interp {
             | NativeMethod::ArrayBufferSlice
             | NativeMethod::ArrayBufferTransfer
             | NativeMethod::ArrayBufferTransferToFixedLength
+            | NativeMethod::ArrayBufferTransferToImmutable
+            | NativeMethod::ArrayBufferSliceToImmutable
+            | NativeMethod::ArrayBufferImmutableGetter
             | NativeMethod::ArrayBufferByteLengthGetter
             | NativeMethod::ArrayBufferDetachedGetter
             | NativeMethod::ArrayBufferMaxByteLengthGetter
@@ -2372,10 +2387,24 @@ impl Interp {
             | NativeMethod::AsyncGeneratorThrow => {
                 self.native_async_generator_method(m, code, this, arg0)?
             }
+            NativeMethod::AsyncFromSyncIteratorNext
+            | NativeMethod::AsyncFromSyncIteratorReturn
+            | NativeMethod::AsyncFromSyncIteratorThrow => {
+                let status = match m {
+                    NativeMethod::AsyncFromSyncIteratorNext => GenStatus::Next,
+                    NativeMethod::AsyncFromSyncIteratorReturn => GenStatus::Return,
+                    _ => GenStatus::Throw,
+                };
+                let value = (argc > 0).then_some(arg0);
+                NativeResult::Value(
+                    self.async_from_sync_iterator_method(code, status, this, value)?,
+                )
+            }
             NativeMethod::ArrayIteratorNext
             | NativeMethod::EnumeratorNext
             | NativeMethod::MapIteratorNext
             | NativeMethod::SetIteratorNext
+            | NativeMethod::StringIteratorNext
             | NativeMethod::RegExpStringIteratorNext
             | NativeMethod::IteratorFrom
             | NativeMethod::IteratorConcat
@@ -3987,8 +4016,15 @@ impl Interp {
                     m == NativeMethod::ArrayBufferTransfer,
                 )?
             }
+            NativeMethod::ArrayBufferTransferToImmutable => {
+                self.array_buffer_transfer_to_immutable(code, this, arg0)?
+            }
+            NativeMethod::ArrayBufferSliceToImmutable => {
+                self.array_buffer_slice_to_immutable(code, this, base, argc)?
+            }
             NativeMethod::ArrayBufferByteLengthGetter
             | NativeMethod::ArrayBufferDetachedGetter
+            | NativeMethod::ArrayBufferImmutableGetter
             | NativeMethod::ArrayBufferMaxByteLengthGetter
             | NativeMethod::ArrayBufferResizableGetter => {
                 let buffer = self.array_buffer_ref(this).ok_or_else(|| {
@@ -4003,6 +4039,9 @@ impl Interp {
                 let detached = self.detached_buffers.contains(&buffer);
                 match m {
                     NativeMethod::ArrayBufferDetachedGetter => Slot::boolean(detached),
+                    NativeMethod::ArrayBufferImmutableGetter => {
+                        Slot::boolean(self.immutable_buffers.contains(&buffer))
+                    }
                     // A detached buffer's lengths read 0; the maximum of a
                     // fixed-length buffer is its length.
                     NativeMethod::ArrayBufferByteLengthGetter => {
@@ -4137,6 +4176,11 @@ impl Interp {
                     }
                 };
                 let dv = self.data_views[&inst];
+                // `SetViewValue` refuses an immutable buffer before it reads
+                // either argument.
+                if self.immutable_buffers.contains(&dv.buffer) {
+                    return Err(self.catchable_type_error_msg("immutable buffer".into()));
+                }
                 let delta = TYPED_ARRAY_TYPES[kind as usize].size as u32;
                 let offset = self.to_index_arg(code, arg0)?;
                 let value = self
@@ -5486,20 +5530,31 @@ impl Interp {
     ) -> Result<NativeResult, Step> {
         let _ = (base, argc, code, this, arg0);
         let result: Slot = match m {
-            // `%ArrayIteratorPrototype%.next()`.
+            // `%ArrayIteratorPrototype%.next()`: an Array iterator (kinds 0
+            // to 2) alone, not a String iterator (kind 4), which has no
+            // [[IteratedArrayLike]] slot.
             NativeMethod::ArrayIteratorNext => {
                 let iter = match this.value {
                     Payload::Reference(i)
-                        if self
-                            .iterators
-                            .get(&i)
-                            .is_some_and(|state| state.kind <= 4 && state.kind != 3) =>
+                        if self.iterators.get(&i).is_some_and(|state| state.kind <= 2) =>
                     {
                         i
                     }
                     _ => return Err(self.catchable_type_error_msg("this: not an iterator".into())),
                 };
                 self.array_iterator_next(code, iter)?
+            }
+            // `%StringIteratorPrototype%.next()`: a String iterator alone.
+            NativeMethod::StringIteratorNext => {
+                let iter = match this.value {
+                    Payload::Reference(i)
+                        if self.iterators.get(&i).is_some_and(|state| state.kind == 4) =>
+                    {
+                        i
+                    }
+                    _ => return Err(self.catchable_type_error_msg("this: not an iterator".into())),
+                };
+                self.string_iterator_next(iter)?
             }
             // The for-in enumerator's own `next`, which only an enumerator a
             // program captured (through `%IteratorPrototype%.return`) can
@@ -7450,6 +7505,10 @@ impl Interp {
                         )
                     }
                 };
+                // `DetachArrayBuffer` refuses an immutable buffer.
+                if self.immutable_buffers.contains(&buffer) {
+                    return Err(self.catchable_type_error_msg("immutable buffer".into()));
+                }
                 self.detach_array_buffer(buffer);
                 Slot::undefined()
             }

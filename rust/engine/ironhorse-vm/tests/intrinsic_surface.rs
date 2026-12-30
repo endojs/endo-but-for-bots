@@ -539,3 +539,39 @@ fn the_numeric_constants_are_fixed() {
         ),
     ]);
 }
+
+#[test]
+fn array_and_string_iterators_have_their_own_prototypes() {
+    check(&[
+        (
+            "tags",
+            r#"function tag(o) { var d = Object.getOwnPropertyDescriptor(o, Symbol.toStringTag); return d ? d.value + ':' + d.writable + d.enumerable + d.configurable : 'none'; } [Object.getPrototypeOf([][Symbol.iterator]()), Object.getPrototypeOf(''[Symbol.iterator]())].map(tag).join()"#,
+            r#"Array Iterator:falsefalsetrue,String Iterator:falsefalsetrue"#,
+        ),
+        (
+            "rendered",
+            r#"var ts = Object.prototype.toString; [[].keys(), [].entries(), [][Symbol.iterator](), new Uint8Array(1).values(), 'ab'[Symbol.iterator]()].map(function (o) { return ts.call(o).slice(8, -1); }).join()"#,
+            r#"Array Iterator,Array Iterator,Array Iterator,Array Iterator,String Iterator"#,
+        ),
+        (
+            "apart",
+            r#"var A = Object.getPrototypeOf([][Symbol.iterator]()); var S = Object.getPrototypeOf(''[Symbol.iterator]()); var I = Object.getPrototypeOf(A); [A !== S, I === Object.getPrototypeOf(S), I === Iterator.prototype, A.next !== S.next, S.next.name, S.next.length, Object.getOwnPropertyDescriptor(S, 'next').enumerable].join()"#,
+            r#"true,true,true,true,next,0,false"#,
+        ),
+        (
+            "iterates",
+            r#"var out = []; for (var c of 'a😀b') out.push(c.length); var it = 'xy'[Symbol.iterator](); var S = Object.getPrototypeOf(it); var r1 = S.next.call(it); out.push(r1.value, r1.done, [...'pq'].join('+'), Array.from('rs').join('+')); out.join()"#,
+            r#"1,2,1,x,false,p+q,r+s"#,
+        ),
+        (
+            "brands",
+            r#"var A = Object.getPrototypeOf([][Symbol.iterator]()); var S = Object.getPrototypeOf(''[Symbol.iterator]()); function name(f) { try { f(); return 'none'; } catch (e) { return e.constructor.name; } } [name(function () { S.next.call([1][Symbol.iterator]()); }), name(function () { A.next.call('a'[Symbol.iterator]()); }), name(function () { S.next.call(new Map().keys()); }), name(function () { S.next.call({}); })].join()"#,
+            r#"TypeError,TypeError,TypeError,TypeError"#,
+        ),
+        (
+            "overridden_next",
+            r#"var S = Object.getPrototypeOf(''[Symbol.iterator]()); var A = Object.getPrototypeOf([][Symbol.iterator]()); var saved = S.next; var n = 0; S.next = function () { n++; return { done: true }; }; for (var c of 'abc') {} var arr = []; for (var x of [1, 2]) arr.push(x); S.next = saved; [n, arr.join('+'), A.next !== S.next].join()"#,
+            r#"1,1+2,true"#,
+        ),
+    ]);
+}

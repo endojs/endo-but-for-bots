@@ -103,3 +103,11 @@ authority here. It is therefore classified **infrastructure** (an oracle/host
 exclusion), **not** an Ironhorse engine gap and **not** a failure. This is the
 "specifically justified host-only exclusion" the acceptance bar allows, not a
 case to relabel or fix in the engine.
+
+The spec grade (`../expectations/README.md` § The spec grade) later gave
+the case a verdict of its own, with the oracle out of the vote, and Iron
+Horse now throws the `SyntaxError`: a Script's `BEGIN` checks its top-level
+lexical names against the global object's non-configurable properties
+before anything is hoisted. The oracle-relative row is unchanged, since XS
+still completes the program, so the case stays a skip on that axis and
+passes on the spec grade.

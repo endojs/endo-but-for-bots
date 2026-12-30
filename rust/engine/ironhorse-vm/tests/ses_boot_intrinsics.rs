@@ -304,45 +304,13 @@ const SES_CENSUS: &str = "['lockdown','harden','Compartment']\
 
 /// What a realm frozen before the prologue runs reports, verbatim.
 ///
-/// Named rather than inlined because it is a PROPERTY OF WHICH REPAIR THE
-/// PROLOGUE ATTEMPTS FIRST AGAINST A SEALED SLOT, not of the shim: reorder
-/// `packages/ironhorse-prelude/prelude.js` and this string changes without
-/// anything being wrong. The assertion below says what must not change -- that
-/// the boot forecloses at all -- and this says where it currently does.
-///
-/// Not the prologue's first statement, which is `delete globalThis.harden`:
-/// that one SUCCEEDS even here, because `Machine::new`'s freeze seals the
-/// intrinsic graph and not the start global's own properties.
-///
-/// As of the lazy Iterator helpers, the prologue refuses NOTHING. Its only
-/// other operation against a sealed slot was the `Iterator.prototype` sweep,
-/// which existed because the five lazy helpers halted uncatchably; they are
-/// implemented, so the sweep is gone and the prologue runs to completion even
-/// here. Foreclosure moves one layer later, into the SES bundle -- the third
-/// value this constant has held.
-///
-/// NOT in `repairIntrinsics`, which two earlier revisions of this comment
-/// claimed. `lockdown()` is never reached. The abort happens while the SES
-/// bundle's MODULE GRAPH is still evaluating, at `@endo/immutable-arraybuffer`'s
-/// module-scope install (`packages/immutable-arraybuffer/src/shim.js`, pulled in
-/// unconditionally by `packages/ses/src/lockdown.js`), on its first
-/// `defineProperties` against the frozen `ArrayBuffer.prototype`. Measured:
-/// evaluating the bundle TRUNCATED before its trailing `lockdown({...})` call
-/// still throws this, and `globalThis.lockdown` is still identically the
-/// engine's binding afterwards -- so `ses/src/lockdown-shim.js`, which assigns
-/// that global at module scope, had not finished either. The census asserted
-/// after the failure says the same thing in the other direction, and the two
-/// used to contradict each other.
-///
-/// Two things follow that the message itself does not say. The realm is
-/// foreclosed CLEANLY rather than half-repaired, but by one statement's margin:
-/// that install aborts just before the loop which would have replaced the
-/// TypedArray constructors on the start global, and those writes WOULD have
-/// succeeded, leaving emulated constructors over un-shimmed prototypes. And
-/// this foreclosure point is contingent on the engine not implementing the
-/// Immutable ArrayBuffer proposal -- once `ArrayBuffer.prototype.sliceToImmutable`
-/// exists natively, that install's `if` guard is false, the bundle proceeds
-/// further, and this constant moves again.
+/// The immutable ArrayBuffer install now sees native support and does nothing,
+/// so the module graph reaches `ses/src/lockdown-shim.js` and replaces the
+/// engine's global `lockdown`. The bundle's trailing call then reaches SES's
+/// repair of the already-frozen intrinsic graph and fails on an invalid
+/// descriptor. The assertions below pin that boundary by identity: `lockdown`
+/// is the shim's, `Compartment` is still the engine's, and `harden` remains
+/// absent after the prelude deleted it.
 const FROZEN_REALM_FORECLOSURE: &str = "ERROR: invalid descriptor";
 
 /// `eval_wrapped`'s shape: an engine halt is not catchable, so a `'ok'` here
@@ -503,27 +471,13 @@ fn a_natively_frozen_realm_forecloses_the_ses_shim() {
                 crank(SES_CENSUS).ends_with("frozenObjectProto=true"),
                 "Machine::new freezes the intrinsic graph at construction"
             );
-            // Stash the engine's `Compartment` BEFORE the shim runs, so the
-            // census term below can be read by identity rather than by
-            // `typeof` -- which now says `function` either way.
-            crank("globalThis.__engineCompartment = globalThis.Compartment; 0");
-            // The boot forecloses one layer LATER than the previous revision
-            // of this pin, and the message moved with it.
-            //
-            // That revision caught the prologue being bundled into a strict
-            // module: `delete Iterator.prototype.map` on a frozen intrinsic
-            // had returned false silently under the old sloppy-mode splice,
-            // and strict mode throws, so the prologue stopped at its own sweep
-            // and the bundle never ran.
-            //
-            // The sweep is now gone -- it existed only because the five lazy
-            // Iterator helpers halted uncatchably, and they are implemented --
-            // so the prologue completes and the SES bundle gets to run. It
-            // then aborts inside its own module graph, well before
-            // `lockdown()`; `FROZEN_REALM_FORECLOSURE` names the statement and
-            // the measurement. All three revisions are foreclosure; what moves
-            // is which layer gets there first, which is exactly what that
-            // constant is documented to track.
+            // Stash the engine's bindings BEFORE the shim runs, so the census
+            // terms below can be read by identity rather than by `typeof` --
+            // which says `function` for either implementation.
+            crank(
+                "globalThis.__engineLockdown = globalThis.lockdown; \
+                 globalThis.__engineCompartment = globalThis.Compartment; 0",
+            );
             assert_eq!(
                 crank(&wrapped(&boot)),
                 FROZEN_REALM_FORECLOSURE,
@@ -531,56 +485,34 @@ fn a_natively_frozen_realm_forecloses_the_ses_shim() {
                  if it now succeeds, the repair path has changed and \
                  designs/ironhorse-ses-compartment-equivalence.md must say so"
             );
-            // The message alone would also match an unrelated prologue bug, so
-            // pin the outcome too: the shim installed nothing, and the realm is
-            // left with NO `harden` at all. The prologue's `delete` of the
-            // engine's own succeeded -- see `FROZEN_REALM_FORECLOSURE`, whose
-            // note explains why that one statement works on a frozen realm --
-            // and the `lockdown()` that would have installed the shim's was
-            // never reached. That is the honest report of a half-applied prologue,
-            // and it is why this realm profile is foreclosed rather than
-            // merely degraded: a guest here would have neither hardener.
-            //
-            // `lockdown` is still `function`, and it is the ENGINE's, not the
-            // shim's: `create_hardened_globals` binds one on every realm. A
-            // `typeof` census can say no more than that, and an earlier
-            // revision of this comment read more into it -- that such a realm
-            // "has a native `lockdown()`" and so "the option now exists". It
-            // does not. This is a `Machine::new()` realm, which performs the
-            // whole lockdown operation at construction and sets `locked_down`
-            // while doing it; the guest's first call is therefore refused as a
-            // second one. The name is bound and calling it throws.
-            // `native_lockdown.rs::a_frozen_machine_runs_the_whole_lockdown_at_construction`
-            // pins the refusal together with the reach it costs nothing:
-            // construction already rewired the constructors, so there is no
-            // work the refused call would have done.
+            // The message alone would also match an unrelated repair bug, so
+            // pin the outcome too. The prelude deleted the engine's `harden`;
+            // SES installed its `lockdown` binding, but the failing call never
+            // reached the later `Compartment` replacement or installed a
+            // working hardener. This remains a foreclosed profile.
             assert_eq!(
                 crank(SES_CENSUS),
                 "lockdown=function harden=undefined Compartment=function \
                  hardenTraverses=n/a frozenObjectProto=true"
             );
-            // `Compartment=function` here is the ENGINE's, like `lockdown`
-            // beside it: the shim aborted before installing its own. Identity
-            // says so where `typeof` cannot -- this realm stashed the engine's
-            // binding before the shim ran, and it is still the same object.
             assert_eq!(
-                crank("globalThis.Compartment === globalThis.__engineCompartment"),
-                "true",
-                "the bound Compartment is the ENGINE's; the shim installed nothing"
+                crank(
+                    "[globalThis.lockdown === globalThis.__engineLockdown, \
+                      globalThis.Compartment === globalThis.__engineCompartment].join(' ')"
+                ),
+                "false true",
+                "SES replaced lockdown before its failing call, but did not \
+                 replace the engine's Compartment"
             );
-            // `lockdown=function` above is the weak term: the engine binds one
-            // on every realm, so it is `function` whether the shim ran or not.
-            // CALL it, and the message says whose it is -- the engine's refuses
-            // a machine that locked down at construction, where the shim's
-            // would have said `Already locked down ... (SES_MULTIPLE_INSTANCES)`
-            // had it installed.
+            // The shim binding remains callable, but retries the same repair
+            // against the frozen graph and fails at the same boundary.
             assert_eq!(
                 crank(
                     "try { lockdown(); 'returned' } \
                      catch (e) { e.name + ': ' + e.message }"
                 ),
-                "TypeError: lockdown already called",
-                "the bound lockdown is the ENGINE's, and the machine already ran it"
+                "TypeError: invalid descriptor",
+                "the bound lockdown is SES's incomplete replacement"
             );
         })
         .unwrap()
