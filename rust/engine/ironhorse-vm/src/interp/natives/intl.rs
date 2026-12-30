@@ -520,7 +520,7 @@ impl Interp {
             }
             None => ("en".to_string(), std::collections::BTreeMap::new()),
         };
-        let options = self.intl_get_options_object(options_arg)?;
+        let options = self.intl_coerce_options_to_object(options_arg)?;
         if let Some(opts) = options {
             self.intl_get_option_enum(
                 code,
@@ -1235,7 +1235,7 @@ impl Interp {
             }
             None => ("en".to_string(), std::collections::BTreeMap::new()),
         };
-        let options = self.intl_get_options_object(options_arg)?;
+        let options = self.intl_coerce_options_to_object(options_arg)?;
         if let Some(opts) = options {
             self.intl_get_option_enum(
                 code,

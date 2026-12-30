@@ -740,7 +740,8 @@
       "baseline_blob": "57e8bb699af14a9e94bb7d9e881dedf41b6c9db6",
       "owner": "ironhorse-vm",
       "requirements": [
-        "IH-NATIVE-INPUT-1"
+        "IH-NATIVE-INPUT-1",
+        "IH-NATIVE-OUTCOME-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/natives/uri.rs": {

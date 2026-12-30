@@ -222,7 +222,7 @@ impl Interp {
                         .unwrap_or_else(|| "false".to_string()),
                     ignore_punctuation: false,
                 };
-                if let Payload::Reference(options) = options_arg.value {
+                if let Some(options) = self.intl_coerce_options_to_object(options_arg)? {
                     self.apply_collator_options(code, options, &mut data)?;
                 }
                 let inst = self
@@ -296,7 +296,7 @@ impl Interp {
                 let proto =
                     self.derived_construct_prototype(code, new_target, derived_native_construct)?;
                 let resolved = self.intl_resolve_locale(code, locale_arg)?;
-                let options = self.intl_get_options_object(options_arg)?;
+                let options = self.intl_coerce_options_to_object(options_arg)?;
                 if let Some(opts) = options {
                     self.intl_get_option_enum(
                         code,

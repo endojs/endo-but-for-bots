@@ -8288,8 +8288,6 @@ intl402/DateTimeFormat/constructor-options-calendar-islamic-fallback.js:sloppy
 intl402/DateTimeFormat/constructor-options-calendar-islamic-fallback.js:strict
 intl402/DateTimeFormat/constructor-options-order.js:sloppy
 intl402/DateTimeFormat/constructor-options-order.js:strict
-intl402/DateTimeFormat/constructor-options-toobject.js:sloppy
-intl402/DateTimeFormat/constructor-options-toobject.js:strict
 intl402/DateTimeFormat/date-time-options.js:sloppy
 intl402/DateTimeFormat/date-time-options.js:strict
 intl402/DateTimeFormat/ignore-invalid-unicode-ext-values.js:sloppy
@@ -8906,8 +8904,6 @@ intl402/Locale/proto-from-ctor-realm.js:sloppy
 intl402/Locale/proto-from-ctor-realm.js:strict
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js:sloppy
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js:strict
-intl402/NumberFormat/constructor-options-toobject.js:sloppy
-intl402/NumberFormat/constructor-options-toobject.js:strict
 intl402/NumberFormat/constructor-roundingIncrement-invalid.js:sloppy
 intl402/NumberFormat/constructor-roundingIncrement-invalid.js:strict
 intl402/NumberFormat/currency-digits-nonstandard-notation.js:sloppy
