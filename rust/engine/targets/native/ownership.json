@@ -618,6 +618,13 @@
         "IH-NATIVE-OUTCOME-1"
       ]
     },
+    "rust/engine/ironhorse-vm/src/interp/locale_info.rs": {
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-NATIVE-INPUT-1",
+        "IH-NATIVE-OUTCOME-1"
+      ]
+    },
     "rust/engine/ironhorse-vm/src/interp/metering.rs": {
       "baseline_blob": "facd1cf02db2b6656737c9ff50b52060301cd294",
       "owner": "ironhorse-meter",

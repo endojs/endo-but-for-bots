@@ -142,3 +142,79 @@ fn regular_grandfathered_ids_canonicalize_before_and_after_overrides() {
         "xtg-x-test"
     );
 }
+
+#[test]
+fn locale_information_methods_require_the_internal_slot() {
+    for name in [
+        "getCalendars",
+        "getCollations",
+        "getHourCycles",
+        "getNumberingSystems",
+        "getTimeZones",
+        "getTextInfo",
+        "getWeekInfo",
+    ] {
+        assert_eq!(
+            run(&format!(
+                "var d = Object.getOwnPropertyDescriptor(Intl.Locale.prototype, '{name}');
+                 [d.value.name, d.value.length, d.enumerable, d.configurable, d.writable,
+                  [Intl.Locale.prototype, Object.create(new Intl.Locale('fr')), new Proxy(new Intl.Locale('fr'), {{}})].every(function (v) {{
+                    try {{ d.value.call(v); }} catch (e) {{ return e instanceof TypeError; }}
+                  }})].join()"
+            )),
+            format!("{name},0,false,true,true,true")
+        );
+    }
+}
+
+#[test]
+fn locale_preferences_read_slots_and_return_fresh_results() {
+    assert_eq!(
+        run("var l = new Intl.Locale('fr-CA-u-ca-iso8601-co-emoji-hc-h11-nu-arab');
+             Object.defineProperty(l, 'calendar', {get(){throw 1}});
+             l.getCalendars().push('changed');
+             [l.getCalendars(), l.getCollations(), l.getHourCycles(), l.getNumberingSystems()].join('|')"),
+        "iso8601|emoji|h11|arab"
+    );
+    assert_eq!(
+        run("var l = new Intl.Locale('de');
+             [l.getCollations(), l.getTimeZones(), l.getTextInfo().direction,
+              new Intl.Locale('ar-Latn').getTextInfo().direction,
+              new Intl.Locale('en-Arab').getTextInfo().direction].join('|')"),
+        "emoji,eor,phonebk||ltr|ltr|rtl"
+    );
+    assert_eq!(
+        run("var l = new Intl.Locale('en-US-u-rg-gbzzzz');
+             [l.getTimeZones(), l.getHourCycles(), new Intl.Locale('fr-CA').getHourCycles(),
+              new Intl.Locale('th').getCalendars(), new Intl.Locale('fa').getNumberingSystems()].join('|')"),
+        "America/Los_Angeles,America/New_York|h23|h23|buddhist,gregory|arabext"
+    );
+}
+
+#[test]
+fn week_info_uses_region_precedence_and_keeps_weekend_independent_of_first_day() {
+    assert_eq!(
+        run("['fa-JP-u-sd-inka-rg-afzzzz', 'fa-JP-u-sd-inka', 'fa-u-sd-inka', 'fa', 'fa-u-fw-tue'].map(function(t) {
+              var l = new Intl.Locale(t);
+              l.getWeekInfo().weekend.push(1);
+              var info = l.getWeekInfo();
+              return info.firstDay + ':' + info.weekend.join();
+             }).join('|')"),
+        "6:4,5|7:6,7|7:7|6:5|2:5"
+    );
+}
+
+#[test]
+fn a_bare_region_override_or_subdivision_key_names_no_region() {
+    // A bare `rg` or `sd` key is stored with the type `true`, which must not
+    // be read as the subdivision `tr` + `ue` (Turkey): its first day is
+    // Monday and its hour cycle h23, where the United States has Sunday and
+    // h12.
+    assert_eq!(
+        run("['en-US-u-rg', 'en-US-u-sd', 'en-u-sd', 'en-u-rg', 'en-US-u-rg-true'].map(function(t) {
+              var l = new Intl.Locale(t);
+              return l.getWeekInfo().firstDay + ':' + l.getHourCycles() + ':' + l.getCalendars();
+             }).join('|')"),
+        "7:h12:gregory|7:h12:gregory|7:h12:gregory|7:h12:gregory|7:h12:gregory"
+    );
+}

@@ -2235,6 +2235,7 @@ impl Interp {
             | NativeMethod::LocaleMaximize
             | NativeMethod::LocaleMinimize
             | NativeMethod::LocaleGetter(..)
+            | NativeMethod::LocaleInfo(..)
             | NativeMethod::CollatorResolvedOptions
             | NativeMethod::CollatorCompare
             | NativeMethod::ListFormatFormat
@@ -2759,17 +2760,7 @@ impl Interp {
                         "khmr", "knda", "laoo", "latn", "limb", "mlym", "mong", "mymr", "orya",
                         "tamldec", "telu", "thai", "tibt",
                     ],
-                    "timeZone" => &[
-                        "Africa/Cairo",
-                        "America/Los_Angeles",
-                        "America/New_York",
-                        "Asia/Shanghai",
-                        "Asia/Tokyo",
-                        "Europe/Berlin",
-                        "Europe/London",
-                        "Pacific/Auckland",
-                        "UTC",
-                    ],
+                    "timeZone" => &locale_info::time_zones(None),
                     "unit" => &[
                         "acre",
                         "bit",
@@ -2820,31 +2811,21 @@ impl Interp {
                         ))
                     }
                 };
-                let slots = values
-                    .iter()
-                    .map(|value| self.intl_string(value))
-                    .collect::<Vec<_>>();
-                self.array_from_slots(&slots)
+                self.intl_string_array(values)
             }
             NativeMethod::LocaleToString => {
-                let inst = match this.value {
-                    Payload::Reference(r) if self.locales.contains_key(&r) => r,
-                    _ => {
-                        return Err(self
-                            .catchable_type_error_msg("Intl.Locale: incompatible receiver".into()))
-                    }
-                };
+                let inst = self.locale_receiver(this)?;
                 let tag = self.locales[&inst].tag.clone();
                 self.intl_string(&tag)
             }
+            NativeMethod::LocaleInfo(index) => {
+                let inst = self.locale_receiver(this)?;
+                let (_, lookup) = locale_info::METHODS[index as usize];
+                let info = lookup(&self.locales[&inst]);
+                self.locale_info_result(info)
+            }
             NativeMethod::LocaleGetter(index) => {
-                let inst = match this.value {
-                    Payload::Reference(r) if self.locales.contains_key(&r) => r,
-                    _ => {
-                        return Err(self
-                            .catchable_type_error_msg("Intl.Locale: incompatible receiver".into()))
-                    }
-                };
+                let inst = self.locale_receiver(this)?;
                 match locale_component(&self.locales[&inst], index) {
                     LocaleComponent::Boolean(b) => Slot::boolean(b),
                     LocaleComponent::Text(Some(text)) => self.intl_string(&text),
@@ -2852,13 +2833,7 @@ impl Interp {
                 }
             }
             NativeMethod::LocaleMaximize | NativeMethod::LocaleMinimize => {
-                let inst = match this.value {
-                    Payload::Reference(r) if self.locales.contains_key(&r) => r,
-                    _ => {
-                        return Err(self
-                            .catchable_type_error_msg("Intl.Locale: incompatible receiver".into()))
-                    }
-                };
+                let inst = self.locale_receiver(this)?;
                 let mut locale = self.locales[&inst].clone();
                 if m == NativeMethod::LocaleMaximize {
                     maximize_locale(&mut locale);
