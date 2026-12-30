@@ -190,7 +190,7 @@ impl Interp {
                 let locale = self
                     .intl_first_locale(code, locale_arg)?
                     .unwrap_or_else(|| "en".to_string());
-                let locale = match canonicalize_locale(&locale) {
+                let mut locale = match canonicalize_locale(&locale) {
                     Some(locale) => locale,
                     None => {
                         return Err(
@@ -198,8 +198,15 @@ impl Interp {
                         )
                     }
                 };
+                // ResolveLocale inserts only the Collator's relevant Unicode
+                // keys. Attributes, other extensions and private use belong
+                // to the requested tag, not to the resolved locale.
+                locale.tag.clear();
+                locale
+                    .unicode
+                    .retain(|key, _| matches!(key.as_str(), "co" | "kf" | "kn"));
                 let mut data = CollatorData {
-                    locale: supported_locale(&locale.tag),
+                    locale: supported_locale(&locale_to_tag(&locale)),
                     usage: "sort".to_string(),
                     sensitivity: "variant".to_string(),
                     collation: locale

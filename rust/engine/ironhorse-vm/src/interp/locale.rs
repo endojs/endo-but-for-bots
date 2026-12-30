@@ -178,133 +178,179 @@ pub(super) fn is_structurally_valid_language_tag(input: &str) -> bool {
     true
 }
 
-pub(super) fn canonicalize_locale(input: &str) -> Option<LocaleData> {
-    if !is_structurally_valid_language_tag(input) {
-        return None;
+/// Split an already validated tag at extension singletons. Everything after
+/// "x" belongs to private use, even a subtag spelled "u" or "t".
+fn extensions<'a>(parts: &'a [&'a str]) -> std::collections::BTreeMap<&'a str, &'a [&'a str]> {
+    let mut result = std::collections::BTreeMap::new();
+    let mut i = parts
+        .iter()
+        .position(|s| s.len() == 1)
+        .unwrap_or(parts.len());
+    while i < parts.len() {
+        let singleton = parts[i];
+        i += 1;
+        let start = i;
+        if singleton == "x" {
+            i = parts.len();
+        } else {
+            while i < parts.len() && parts[i].len() != 1 {
+                i += 1;
+            }
+        }
+        result.insert(singleton, &parts[start..i]);
     }
-    let grandfathered = match input.to_ascii_lowercase().as_str() {
-        "art-lojban" => "jbo",
-        "i-ami" => "ami",
-        "i-bnn" => "bnn",
-        "i-hak" => "hak",
-        "i-klingon" => "tlh",
-        "i-lux" => "lb",
-        "i-navajo" => "nv",
-        "i-pwn" => "pwn",
-        "i-tao" => "tao",
-        "i-tay" => "tay",
-        "i-tsu" => "tsu",
-        "no-bok" => "nb",
-        "no-nyn" => "nn",
-        "sgn-be-fr" => "sfb",
-        "sgn-be-nl" => "vgt",
-        "sgn-ch-de" => "sgg",
-        "zh-guoyu" => "cmn",
-        "zh-hakka" => "hak",
-        "zh-min-nan" => "nan",
-        "zh-xiang" => "hsn",
-        _ => input,
-    };
-    if grandfathered.is_empty()
-        || grandfathered.contains('_')
-        || grandfathered.starts_with('-')
-        || grandfathered.ends_with('-')
-        || grandfathered.contains("--")
-    {
-        return None;
+    result
+}
+
+/// UTS 35 aliases for Unicode keyword types. Options and keywords embedded
+/// in the input tag must expose the same value through the component getters.
+pub(super) fn canonical_unicode_type(key: &str, value: &str) -> String {
+    let value = value.to_ascii_lowercase();
+    match (key, value.as_str()) {
+        (_, "") | ("kb" | "kc" | "kh" | "kk" | "kn", "yes") => "true",
+        ("ca", "islamicc") => "islamic-civil",
+        ("ca", "ethiopic-amete-alem") => "ethioaa",
+        ("ks", "primary") => "level1",
+        ("ks", "tertiary") => "level3",
+        ("ms", "imperial") => "uksystem",
+        _ => return value,
     }
-    let parts = grandfathered.split('-').collect::<Vec<_>>();
-    if parts.is_empty() || !valid_language(parts[0]) {
-        return None;
+    .to_string()
+}
+
+fn unicode_keywords(parts: &[&str]) -> std::collections::BTreeMap<String, String> {
+    let mut keywords = std::collections::BTreeMap::new();
+    let mut i = parts.iter().take_while(|part| part.len() > 2).count();
+    while i < parts.len() {
+        let key = parts[i];
+        i += 1;
+        let start = i;
+        while i < parts.len() && parts[i].len() > 2 {
+            i += 1;
+        }
+        // CanonicalizeUnicodeExtension retains the first keyword for each key.
+        keywords
+            .entry(key.to_string())
+            .or_insert_with(|| canonical_unicode_type(key, &parts[start..i].join("-")));
     }
-    let mut language = parts[0].to_ascii_lowercase();
-    language = match language.as_str() {
+    keywords
+}
+
+fn canonical_language(language: &str) -> &str {
+    match language {
         "iw" => "he",
         "in" => "id",
         "ji" => "yi",
         "mo" => "ro",
         other => other,
     }
-    .to_string();
-    let mut script = None;
-    let mut region = None;
-    let mut variants = Vec::new();
-    let mut unicode = std::collections::BTreeMap::new();
-    let mut seen_variants = std::collections::HashSet::new();
-    let mut i = 1;
-    while i < parts.len() {
-        let part = parts[i];
-        if part.eq_ignore_ascii_case("u") {
+}
+
+/// A transformed extension has an optional lowercase language ID followed by
+/// fields keyed by letter-digit. Unlike a Unicode keyword a field needs a value.
+fn transformed_extension(parts: &[&str]) -> String {
+    let mut fields = Vec::new();
+    let mut i = 0;
+    if parts.first().is_some_and(|part| valid_language(part)) {
+        let mut language = vec![canonical_language(parts[0])];
+        i += 1;
+        if parts.get(i).is_some_and(|part| valid_script(part)) {
+            language.push(parts[i]);
             i += 1;
-            while i < parts.len() {
-                if parts[i].len() == 1 {
-                    // The next singleton ends the Unicode extension; this
-                    // profile does not retain what follows.
-                    break;
-                }
-                let key = parts[i].to_ascii_lowercase();
-                if key.len() != 2 || !key.bytes().all(|b| b.is_ascii_alphanumeric()) {
-                    // Unicode attributes are accepted and sorted ahead of keys;
-                    // this compact profile ignores their non-semantic identity.
-                    if (3..=8).contains(&key.len()) {
-                        i += 1;
-                        continue;
-                    }
-                    return None;
-                }
-                if unicode.contains_key(&key) {
-                    return None;
-                }
-                i += 1;
-                let start = i;
-                while i < parts.len() && (3..=8).contains(&parts[i].len()) {
-                    i += 1;
-                }
-                let mut value = if start == i {
-                    "true".to_string()
-                } else {
-                    parts[start..i].join("-").to_ascii_lowercase()
-                };
-                value = match (key.as_str(), value.as_str()) {
-                    ("ca", "islamicc") => "islamic-civil".to_string(),
-                    (_, "yes") => "true".to_string(),
-                    _ => value,
-                };
-                unicode.insert(key, value);
-            }
-            break;
-        } else if part.len() == 1 {
-            // This profile stops at a non-Unicode extension singleton;
-            // the suffix is not retained in LocaleData.
-            break;
-        } else if script.is_none() && valid_script(part) {
-            script = Some(titlecase_ascii(part));
-        } else if region.is_none() && valid_region(part) {
-            region = Some(part.to_ascii_uppercase());
-        } else if ((5..=8).contains(&part.len())
-            || (part.len() == 4 && part.as_bytes()[0].is_ascii_digit()))
-            && part.bytes().all(|b| b.is_ascii_alphanumeric())
-        {
-            let variant = part.to_ascii_lowercase();
-            if !seen_variants.insert(variant.clone()) {
-                return None;
-            }
-            variants.push(variant);
-        } else {
-            return None;
         }
+        if parts.get(i).is_some_and(|part| valid_region(part)) {
+            language.push(parts[i]);
+            i += 1;
+        }
+        let start = i;
+        while i < parts.len() && parts[i].len() > 2 {
+            i += 1;
+        }
+        let mut variants = parts[start..i].to_vec();
+        variants.sort_unstable();
+        language.extend(variants);
+        fields.push(language.join("-"));
+    }
+    let start = fields.len();
+    while i < parts.len() {
+        let key = parts[i];
+        i += 1;
+        let first = i;
+        while i < parts.len() && parts[i].len() > 2 {
+            i += 1;
+        }
+        let value = parts[first..i].join("-");
+        let value = match (key, value.as_str()) {
+            ("d0", "name") => "charname",
+            ("m0", "names") => "prprname",
+            (_, other) => other,
+        };
+        fields.push(format!("{key}-{value}"));
+    }
+    fields[start..].sort_unstable();
+    fields.join("-")
+}
+
+pub(super) fn canonicalize_locale(input: &str) -> Option<LocaleData> {
+    if !is_structurally_valid_language_tag(input) {
+        return None;
+    }
+    let tag = input.to_ascii_lowercase();
+    let parts = tag.split('-').collect::<Vec<_>>();
+    let language = parts[0];
+    let mut i = 1;
+    let script = parts.get(i).filter(|part| valid_script(part)).map(|part| {
+        i += 1;
+        titlecase_ascii(part)
+    });
+    let region = parts.get(i).filter(|part| valid_region(part)).map(|part| {
+        i += 1;
+        part.to_ascii_uppercase()
+    });
+    let mut variants = Vec::new();
+    while i < parts.len() && parts[i].len() > 1 {
+        variants.push(parts[i].to_string());
         i += 1;
     }
+    variants.sort_unstable();
+
+    let unicode = unicode_keywords(extensions(&parts).get("u").copied().unwrap_or_default());
     let mut locale = LocaleData {
-        tag: String::new(),
-        language,
+        language: language.to_string(),
         script,
         region,
         variants,
         unicode,
+        tag,
     };
+    canonicalize_base(&mut locale);
     locale.tag = locale_to_tag(&locale);
     Some(locale)
+}
+
+/// Canonicalize the language ID both before and after UpdateLanguageId.
+/// Options may themselves produce an alias, including a language-variant pair.
+pub(super) fn canonicalize_base(locale: &mut LocaleData) {
+    let language = canonical_language(&locale.language);
+    if language != locale.language {
+        locale.language = language.to_string();
+    }
+    // Regular grandfathered identifiers that pass the structural check.
+    // Match the language ID separately so extensions survive replacement.
+    if locale.script.is_none() && locale.region.is_none() && locale.variants.len() == 1 {
+        let replacement = match (locale.language.as_str(), locale.variants[0].as_str()) {
+            ("art", "lojban") => Some("jbo"),
+            ("cel", "gaulish") => Some("xtg"),
+            ("zh", "guoyu") => Some("zh"),
+            ("zh", "hakka") => Some("hak"),
+            ("zh", "xiang") => Some("hsn"),
+            _ => None,
+        };
+        if let Some(alias) = replacement {
+            locale.language = alias.to_string();
+            locale.variants.clear();
+        }
+    }
 }
 
 /// The component accessors of `%Intl.Locale.prototype%`, in boot order.
@@ -331,7 +377,15 @@ pub(super) enum LocaleComponent {
 }
 
 pub(super) fn locale_component(locale: &LocaleData, index: u8) -> LocaleComponent {
-    let unicode = |key: &str| locale.unicode.get(key).cloned();
+    let unicode = |key: &str| {
+        locale.unicode.get(key).map(|value| {
+            if value == "true" {
+                String::new()
+            } else {
+                value.clone()
+            }
+        })
+    };
     LocaleComponent::Text(match LOCALE_GETTERS[index as usize] {
         "baseName" => Some(locale_base_name(locale)),
         "calendar" => unicode("ca"),
@@ -361,18 +415,45 @@ pub(super) fn locale_base_name(locale: &LocaleData) -> String {
     parts.join("-")
 }
 
+/// Rebuild the base and the Unicode keywords from their component slots.
+/// Other extensions and Unicode attributes have no override slots. Keep them
+/// from the original tag through construction, maximize and minimize.
 pub(super) fn locale_to_tag(locale: &LocaleData) -> String {
+    let parts = locale.tag.split('-').collect::<Vec<_>>();
+    let mut suffixes = extensions(&parts);
     let mut tag = locale_base_name(locale);
-    if !locale.unicode.is_empty() {
-        tag.push_str("-u");
-        for (key, value) in &locale.unicode {
-            tag.push('-');
-            tag.push_str(key);
-            if value != "true" {
-                tag.push('-');
-                tag.push_str(value);
-            }
+    let private = suffixes.remove("x");
+    let mut unicode = suffixes
+        .remove("u")
+        .unwrap_or_default()
+        .iter()
+        .take_while(|part| part.len() > 2)
+        .copied()
+        .collect::<Vec<_>>();
+    unicode.sort_unstable();
+    unicode.dedup();
+    for (key, value) in &locale.unicode {
+        unicode.push(key);
+        if value != "true" {
+            unicode.push(value);
         }
+    }
+    if !unicode.is_empty() {
+        suffixes.insert("u", &unicode);
+    }
+    for (key, subtags) in suffixes {
+        tag.push('-');
+        tag.push_str(key);
+        tag.push('-');
+        if key == "t" {
+            tag.push_str(&transformed_extension(subtags));
+        } else {
+            tag.push_str(&subtags.join("-"));
+        }
+    }
+    if let Some(subtags) = private {
+        tag.push_str("-x-");
+        tag.push_str(&subtags.join("-"));
     }
     tag
 }

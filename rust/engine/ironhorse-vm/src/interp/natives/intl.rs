@@ -181,6 +181,8 @@ impl Interp {
                 self.catchable_range_error_msg("Intl.Locale: invalid variants option".into())
             })?;
         }
+        locale::canonicalize_base(locale);
+
         // GetOption can run user code. Validate each value before reading
         // the next, including numeric between caseFirst and numberingSystem.
         for (option, key) in [
@@ -223,7 +225,7 @@ impl Interp {
             }
             locale
                 .unicode
-                .insert(key.to_string(), value.to_ascii_lowercase());
+                .insert(key.to_string(), locale::canonical_unicode_type(key, value));
         }
         Ok(())
     }

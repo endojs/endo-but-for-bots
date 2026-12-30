@@ -92,3 +92,53 @@ fn a_redefined_accessor_is_what_a_read_sees() {
         "undefined"
     );
 }
+
+#[test]
+fn options_preserve_attributes_other_extensions_and_private_use() {
+    assert_eq!(
+        run("new Intl.Locale('en-U-ZZZ-aaa-ca-buddhist-A-foo-X-U-ca-bad', { calendar: 'gregory' }).toString()"),
+        "en-a-foo-u-aaa-zzz-ca-gregory-x-u-ca-bad"
+    );
+    assert_eq!(
+        run("new Intl.Locale('en-x-u-ca-gregory', { region: 'GB' }).toString()"),
+        "en-GB-x-u-ca-gregory"
+    );
+}
+
+#[test]
+fn unicode_keywords_keep_the_first_value_and_canonicalize_overrides() {
+    assert_eq!(
+        run(
+            "var l = new Intl.Locale('en-u-ca-buddhist-ca-gregory-kn-yes');
+             [l.calendar, l.numeric, l.toString()].join()"
+        ),
+        "buddhist,true,en-u-ca-buddhist-kn"
+    );
+    assert_eq!(
+        run(
+            "var l = new Intl.Locale('en-u-ca-gregory', { calendar: 'ISLAMICC' });
+             [l.calendar, l.toString()].join()"
+        ),
+        "islamic-civil,en-u-ca-islamic-civil"
+    );
+}
+
+#[test]
+fn canonical_locale_lists_keep_distinct_extensions_and_sort_subtags() {
+    assert_eq!(
+        run("Intl.getCanonicalLocales(['en', 'en-x-a', 'EN-X-A', 'sl-rozaj-biske-1994-t-EN-us-m0-din-k0-qwerty']).join()"),
+        "en,en-x-a,sl-1994-biske-rozaj-t-en-us-k0-qwerty-m0-din"
+    );
+}
+
+#[test]
+fn regular_grandfathered_ids_canonicalize_before_and_after_overrides() {
+    assert_eq!(
+        run("new Intl.Locale('cel-gaulish-u-nu-latn', {language:'fr'}).toString()"),
+        "fr-u-nu-latn"
+    );
+    assert_eq!(
+        run("new Intl.Locale('cel-x-test', {variants:'gaulish'}).toString()"),
+        "xtg-x-test"
+    );
+}

@@ -51,6 +51,11 @@ fn collator_options_and_compare_are_oracle_exact() {
         ),
         ("new Intl.Collator('de').resolvedOptions().locale", "de"),
         (
+            "var c = new Intl.Collator('de-u-attr-co-phonebk-x-note').resolvedOptions();
+             [c.locale, c.collation].join()",
+            "de-u-co-phonebk,phonebk",
+        ),
+        (
             "new Intl.Collator('en', {numeric:true}).resolvedOptions().numeric",
             "true",
         ),
@@ -220,7 +225,9 @@ fn structurally_invalid_language_tags_are_range_errors() {
         ("EN-latn-us-u-kn-true", "en-Latn-US-u-kn"),
         ("art-lojban", "jbo"),
         ("de-1996", "de-1996"),
-        ("sl-rozaj-biske-1994", "sl-rozaj-biske-1994"),
+        // IsStructurallyValidLanguageTag accepts the input order.
+        // CanonicalizeUnicodeLocaleId sorts variants (test262 canonicalized-tags.js).
+        ("sl-rozaj-biske-1994", "sl-1994-biske-rozaj"),
     ] {
         let run = dual_run(&format!("Intl.getCanonicalLocales({tag:?})[0]"))
             .expect("the XS oracle machine must start");
