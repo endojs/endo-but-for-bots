@@ -1,5 +1,4 @@
 // @ts-check
-/* global globalThis */
 
 // Establish a perimeter:
 // eslint-disable-next-line import/order
@@ -10,10 +9,13 @@ import os from 'os';
 import path from 'path';
 import fs from 'fs';
 import url from 'url';
-import { E, Far } from '@endo/far';
+import { E } from '@endo/eventual-send';
+import { Far } from '@endo/pass-style';
 import { makeExo } from '@endo/exo';
 import { bytesReaderFromIterator } from '@endo/exo-stream/bytes-reader-from-iterator.js';
 import { iterateBytesReader } from '@endo/exo-stream/iterate-bytes-reader.js';
+import { iterateBytesWriter } from '@endo/exo-stream/iterate-bytes-writer.js';
+import { mountAsFilesystem } from '@endo/platform/fs/extended/from-mount.js';
 import {
   DirectoryInterface as PlatformDirectoryInterface,
   FileInterface as PlatformFileInterface,
@@ -21,10 +23,12 @@ import {
   checkinTree,
 } from '@endo/platform/fs/lite';
 
-import { makeFilePowers } from '../src/daemon-node-powers.js';
-import { makeXsFilePowers } from '../src/bus-daemon-rust-xs-powers.js';
+import { makeFilePowers } from '../src/manager-node-powers.js';
+import { makeXsFilePowers } from '../src/bus-manager-rust-xs-powers.js';
 import { makeMount } from '../src/mount.js';
 import { makeMemoryStore } from './_mount-test-helpers.js';
+
+/** @import { EndoMountFile, ReadableBlobView, ReadableTreeView } from '../src/types.js' */
 
 /**
  * Conformance test asserting that `EndoMount` is a daemon-local
@@ -117,21 +121,31 @@ const PLATFORM_FILE_METHODS = [
 ];
 
 /** Method names the platform `ReadableTree` contract requires. */
-const PLATFORM_READABLE_TREE_METHODS = ['has', 'list', 'lookup', 'help'];
+const PLATFORM_READABLE_TREE_METHODS = [
+  'has',
+  'list',
+  'listTree',
+  'lookup',
+  'help',
+];
 
 /**
  * Method names the rich `ReadableBlob` view exposes: the whole-value surface
- * plus the `BlobRef` range-I/O surface (`getInfo` / `fetch`). The mount-file
- * `readOnly()` view is a write-disabled face over a live file, so it carries
- * the range methods too. See designs/fs-interface-consolidation.md § C4.
+ * plus named digest, size, bytes, and attenuation methods,
+ * designs/readableblob-range-attenuation.md). The mount-file `readOnly()` view
+ * is a write-disabled face over a live file, so it carries the range methods
+ * too. See designs/fs-interface-consolidation.md § C4.
  */
 const PLATFORM_READABLE_BLOB_METHODS = [
   'streamBase64',
   'text',
   'json',
   'help',
-  'getInfo',
-  'fetch',
+  'sha256',
+  'size',
+  'bytes',
+  'byteRange',
+  'textRange',
 ];
 
 /**
@@ -160,10 +174,46 @@ const makeConfiguredMount = t => {
   return { mount, rootPath };
 };
 
+test('projected Mount writes and resizes large screenshots through standard byte streams', async t => {
+  const { mount, rootPath } = makeConfiguredMount(t);
+  const filesystem = mountAsFilesystem(mount);
+  const root = await E(filesystem).root();
+  const file = await E(root).create('scene.png', {});
+  t.teardown(() => E(file).close());
+  const content = Uint8Array.from(
+    { length: 338_000 },
+    (_, index) => index % 251,
+  );
+  const writer = iterateBytesWriter(await E(file).write(0n));
+  await writer.next(content);
+  await writer.return();
+  t.deepEqual(
+    new Uint8Array(fs.readFileSync(path.join(rootPath, 'scene.png'))),
+    content,
+  );
+  const patch = Uint8Array.of(255, 254, 253);
+  const patchWriter = iterateBytesWriter(await E(file).write(80_000n));
+  await patchWriter.next(patch);
+  await patchWriter.return();
+  content.set(patch, 80_000);
+  await E(file).truncate(500_000n);
+  const grown = new Uint8Array(
+    fs.readFileSync(path.join(rootPath, 'scene.png')),
+  );
+  t.deepEqual(grown.subarray(0, content.length), content);
+  t.is(grown.length, 500_000);
+  t.true(grown.subarray(content.length).every(byte => byte === 0));
+  // Follow-up I/O on the same handle remains valid after crossing many frames.
+  const reader = iterateBytesReader(await E(file).read(79_999n, 5n));
+  const chunks = [];
+  for await (const chunk of reader) chunks.push(...chunk);
+  t.deepEqual(chunks, [...content.subarray(79_999, 80_004)]);
+});
+
 test('EndoMount exposes every method on PlatformDirectoryInterface', async t => {
   const { mount } = makeConfiguredMount(t);
   // eslint-disable-next-line no-underscore-dangle
-  const methods = await E(mount).__getMethodNames__();
+  const methods = await E(/** @type {any} */ (mount)).__getMethodNames__();
   for (const name of PLATFORM_DIRECTORY_METHODS) {
     t.true(
       methods.includes(name),
@@ -186,6 +236,7 @@ test('EndoMount exposes every method on PlatformDirectoryInterface', async t => 
  */
 const ENDOMOUNT_EXTENSIONS = [
   'entry',
+  'kind',
   'stat',
   'readText',
   'maybeReadText',
@@ -193,16 +244,36 @@ const ENDOMOUNT_EXTENSIONS = [
   'makeFile',
   'subView',
   'maybeLookup',
+  // Recursive glob search, delegated to the @endo/platform search engine.
+  'glob',
+  // Content search, delegated to the @endo/platform search engine. `paths`
+  // (a glob result) is an independent argument, so glob and grep compose
+  // without grep owning glob.
+  'grep',
+  // Fused glob+grep composition. Reference impl composes the delegated
+  // glob/grep surface; a native powers layer may push it down as one call.
+  'glorp',
   // Declared as part of the name-hub contract but throws ENOSYS until a
   // filesystem watcher is wired (filesystem-watchers.md) — see § C1.
   'followNameChanges',
 ];
 
 /**
- * Mount-specific extensions beyond the platform File contract. `getInfo` /
- * `fetch` are the rich `BlobRef` range-I/O surface over the live file (§ C4).
+ * Mount-specific extensions beyond the platform File contract. Named digest,
+ * size, bytes, and attenuation methods expose the live file;
+ * (designs/readableblob-range-attenuation.md), each returning a read-only
+ * `ReadableBlob` view over the selected interval of the live file.
  */
-const ENDOMOUNTFILE_EXTENSIONS = ['stat', 'getInfo', 'fetch'];
+const ENDOMOUNTFILE_EXTENSIONS = [
+  'stat',
+  'sha256',
+  'size',
+  'bytes',
+  'byteRange',
+  'textRange',
+  'kind',
+  'list',
+];
 
 test('EndoMount diverges from PlatformDirectoryInterface by named extensions only', async t => {
   // The divergence is deliberate and named: callers who hold a plain
@@ -213,10 +284,15 @@ test('EndoMount diverges from PlatformDirectoryInterface by named extensions onl
   // change that grows the divergence is forced to update both this
   // list and the design document.
   const { mount } = makeConfiguredMount(t);
-  // eslint-disable-next-line no-underscore-dangle
-  const methods = (await E(mount).__getMethodNames__()).filter(
-    name => !name.startsWith('__'),
-  );
+  /* eslint-disable no-underscore-dangle */
+  const methods = (
+    await E(
+      /** @type {{ __getMethodNames__: () => Promise<string[]> }} */ (
+        /** @type {unknown} */ (mount)
+      ),
+    ).__getMethodNames__()
+  ).filter(name => !name.startsWith('__'));
+  /* eslint-enable no-underscore-dangle */
   const platform = new Set(PLATFORM_DIRECTORY_METHODS);
   const actualExtensions = methods.filter(name => !platform.has(name)).sort();
   t.deepEqual(
@@ -232,11 +308,11 @@ test('EndoMountFile diverges from PlatformFileInterface by named extensions only
   // (`help` is now part of the platform File contract, not an extension.)
   const { mount, rootPath } = makeConfiguredMount(t);
   fs.writeFileSync(path.join(rootPath, 'a.txt'), 'x');
-  const file = await E(mount).lookup('a.txt');
-  // eslint-disable-next-line no-underscore-dangle
-  const methods = (await E(file).__getMethodNames__()).filter(
-    name => !name.startsWith('__'),
-  );
+  const file = /** @type {EndoMountFile} */ (await E(mount).lookup('a.txt'));
+  const methods = // eslint-disable-next-line no-underscore-dangle
+    (await E(/** @type {any} */ (file)).__getMethodNames__()).filter(
+      name => !name.startsWith('__'),
+    );
   const platform = new Set(PLATFORM_FILE_METHODS);
   const actualExtensions = methods.filter(name => !platform.has(name)).sort();
   t.deepEqual(
@@ -251,7 +327,7 @@ test('EndoMount.makeDirectory returns a sub-mount (Directory.makeDirectory shape
   const sub = await E(mount).makeDirectory(['sub']);
   // The return value must be a Directory-shaped capability — a mount.
   // eslint-disable-next-line no-underscore-dangle
-  const subMethods = await E(sub).__getMethodNames__();
+  const subMethods = await E(/** @type {any} */ (sub)).__getMethodNames__();
   for (const name of PLATFORM_DIRECTORY_METHODS) {
     t.true(
       subMethods.includes(name),
@@ -271,14 +347,43 @@ test('EndoMount.makeDirectory returns a sub-mount (Directory.makeDirectory shape
   );
 });
 
-test('EndoMount.entry accepts slash-joined string selectors', async t => {
+test('EndoMount.entry treats a string as one path segment', async t => {
   const { mount } = makeConfiguredMount(t);
-  const entry = await E(mount).entry('a/b/../c.txt');
-  t.deepEqual(await E(entry).segments(), ['a', 'c.txt']);
-  t.is(await E(entry).displayPath(), 'a/c.txt');
+  const entryFromString = await E(mount).entry('c.txt');
+  const entryFromArray = await E(mount).entry(['c.txt']);
+  t.deepEqual(
+    await E(entryFromString).segments(),
+    await E(entryFromArray).segments(),
+  );
+  t.is(await E(entryFromString).displayPath(), 'c.txt');
 
-  await E(mount).writeText(entry, 'via-entry');
-  t.is(await E(mount).readText(['a', 'c.txt']), 'via-entry');
+  await E(mount).writeText(entryFromString, 'via-entry');
+  t.is(await E(mount).readText(['c.txt']), 'via-entry');
+
+  await t.throwsAsync(() => E(mount).entry('a/c.txt'), {
+    message: /must not contain/,
+  });
+});
+
+test('EndoMount.readOnly listTree recursively lists a sub-tree', async t => {
+  const { mount } = makeConfiguredMount(t);
+  await E(mount).writeText(['top.txt'], 'top');
+  await E(mount).makeDirectory(['sub']);
+  await E(mount).writeText(['sub', 'leaf.txt'], 'leaf');
+  await E(mount).makeDirectory(['sub', 'nested']);
+  await E(mount).writeText(['sub', 'nested', 'deep.txt'], 'deep');
+
+  const view = await E(mount).readOnly();
+  t.deepEqual(await E(view).listTree([]), [
+    { path: ['sub'], type: 'directory' },
+    { path: ['sub', 'leaf.txt'], type: 'file' },
+    { path: ['sub', 'nested'], type: 'directory' },
+    { path: ['sub', 'nested', 'deep.txt'], type: 'file' },
+    { path: ['top.txt'], type: 'file' },
+  ]);
+  t.deepEqual(await E(view).listTree('sub', { ignore: ['nested'] }), [
+    { path: ['leaf.txt'], type: 'file' },
+  ]);
 });
 
 test('EndoMount.write accepts a ReadableBlob and materializes bytes', async t => {
@@ -315,6 +420,9 @@ test('EndoMount.write accepts a ReadableTree and materializes recursively', asyn
     async list() {
       return harden(['a.txt', 'b']);
     },
+    async listTree() {
+      return harden([]);
+    },
     async lookup(pathArg) {
       const segments = typeof pathArg === 'string' ? [pathArg] : pathArg;
       if (segments.length === 1 && segments[0] === 'a.txt') {
@@ -329,6 +437,9 @@ test('EndoMount.write accepts a ReadableTree and materializes recursively', asyn
           },
           async list() {
             return harden(['c.txt']);
+          },
+          async listTree() {
+            return harden([]);
           },
           async lookup(innerArg) {
             const innerSegments =
@@ -368,6 +479,9 @@ test('EndoMount.write rejects traversal-like ReadableTree child names', async t 
       async list() {
         return harden([name]);
       },
+      async listTree() {
+        return harden([]);
+      },
       async lookup() {
         return blob;
       },
@@ -405,7 +519,7 @@ test('EndoMount.readOnly() returns a structural ReadableTree view', async t => {
   await E(mount).writeText(['file.txt'], 'data');
   const view = await E(mount).readOnly();
   // eslint-disable-next-line no-underscore-dangle
-  const methods = await E(view).__getMethodNames__();
+  const methods = await E(/** @type {any} */ (view)).__getMethodNames__();
   t.deepEqual(
     methods.filter(name => !name.startsWith('__')).sort(),
     [...PLATFORM_READABLE_TREE_METHODS].sort(),
@@ -421,16 +535,20 @@ test('EndoMount.readOnly().lookup recursively returns structural views', async t
   await E(mount).makeDirectory(['sub']);
   await E(mount).writeText(['sub', 'leaf.txt'], 'leaf-data');
   const view = await E(mount).readOnly();
-  const subView = await E(view).lookup('sub');
+  const subView = /** @type {ReadableTreeView} */ (await E(view).lookup('sub'));
   // eslint-disable-next-line no-underscore-dangle
-  const subMethods = await E(subView).__getMethodNames__();
+  const subMethods = await E(/** @type {any} */ (subView)).__getMethodNames__();
   t.deepEqual(
     subMethods.filter(name => !name.startsWith('__')).sort(),
     [...PLATFORM_READABLE_TREE_METHODS].sort(),
   );
-  const leafView = await E(view).lookup(['sub', 'leaf.txt']);
+  const leafView = /** @type {ReadableBlobView} */ (
+    await E(view).lookup(['sub', 'leaf.txt'])
+  );
   // eslint-disable-next-line no-underscore-dangle
-  const leafMethods = await E(leafView).__getMethodNames__();
+  const leafMethods = await E(
+    /** @type {any} */ (leafView),
+  ).__getMethodNames__();
   t.deepEqual(
     leafMethods.filter(name => !name.startsWith('__')).sort(),
     [...PLATFORM_READABLE_BLOB_METHODS].sort(),
@@ -441,9 +559,9 @@ test('EndoMount.readOnly().lookup recursively returns structural views', async t
 test('EndoMountFile exposes every method on PlatformFileInterface', async t => {
   const { mount } = makeConfiguredMount(t);
   await E(mount).writeText(['file.txt'], 'data');
-  const file = await E(mount).lookup('file.txt');
+  const file = /** @type {EndoMountFile} */ (await E(mount).lookup('file.txt'));
   // eslint-disable-next-line no-underscore-dangle
-  const methods = await E(file).__getMethodNames__();
+  const methods = await E(/** @type {any} */ (file)).__getMethodNames__();
   for (const name of PLATFORM_FILE_METHODS) {
     t.true(
       methods.includes(name),
@@ -455,10 +573,10 @@ test('EndoMountFile exposes every method on PlatformFileInterface', async t => {
 test('EndoMountFile.readOnly() returns a structural ReadableBlob view', async t => {
   const { mount } = makeConfiguredMount(t);
   await E(mount).writeText(['file.txt'], 'rb-data');
-  const file = await E(mount).lookup('file.txt');
+  const file = /** @type {EndoMountFile} */ (await E(mount).lookup('file.txt'));
   const view = await E(file).readOnly();
   // eslint-disable-next-line no-underscore-dangle
-  const methods = await E(view).__getMethodNames__();
+  const methods = await E(/** @type {any} */ (view)).__getMethodNames__();
   t.deepEqual(
     methods.filter(name => !name.startsWith('__')).sort(),
     [...PLATFORM_READABLE_BLOB_METHODS].sort(),
@@ -485,7 +603,7 @@ test('EndoMountFile json and streamBase64 re-check confinement on use', async t 
   const fileName = 'confined.json';
   const mountFile = path.join(rootPath, fileName);
   await E(mount).writeText([fileName], '{"ok":true}');
-  const file = await E(mount).lookup(fileName);
+  const file = /** @type {EndoMountFile} */ (await E(mount).lookup(fileName));
 
   fs.rmSync(mountFile);
   fs.symlinkSync(outsideFile, mountFile);
@@ -505,17 +623,12 @@ test('EndoMount.snapshot returns a SnapshotTree-shaped capability', async t => {
   await E(mount).writeText(['s.txt'], 'snap');
   const snapshot = await E(mount).snapshot();
   // eslint-disable-next-line no-underscore-dangle
-  const methods = await E(snapshot).__getMethodNames__();
+  const methods = await E(/** @type {any} */ (snapshot)).__getMethodNames__();
   t.true(methods.includes('has'));
   t.true(methods.includes('list'));
   t.true(methods.includes('lookup'));
   t.true(methods.includes('sha256'));
-  // The tree also carries the uniform `getInfo()` identity accessor. (Its
-  // *value* behavior is exercised against a real content store in
-  // content-store-gc.test.js and at the platform layer in snapshot-hash.test.js;
-  // this mount mock fabricates non-hex content ids, so only existence is
-  // asserted here.)
-  t.true(methods.includes('getInfo'));
+  t.true(methods.includes('size'));
 });
 
 // --- XS file-powers / Node file-powers contract conformance ---

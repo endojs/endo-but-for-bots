@@ -1,0 +1,19 @@
+# engine=ironhorse features=default corpus=built-ins/SharedArrayBuffer/prototype/growable tip=be13516fb6441b950ba8a3df97eb34062c186972
+built-ins/SharedArrayBuffer/prototype/growable/invoked-as-accessor.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/growable/invoked-as-accessor.js strict pass
+built-ins/SharedArrayBuffer/prototype/growable/invoked-as-func.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/growable/invoked-as-func.js strict pass
+built-ins/SharedArrayBuffer/prototype/growable/length.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/growable/length.js strict pass
+built-ins/SharedArrayBuffer/prototype/growable/name.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/growable/name.js strict pass
+built-ins/SharedArrayBuffer/prototype/growable/prop-desc.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/growable/prop-desc.js strict pass
+built-ins/SharedArrayBuffer/prototype/growable/return-growable.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/growable/return-growable.js strict pass
+built-ins/SharedArrayBuffer/prototype/growable/this-has-no-arraybufferdata-internal.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/growable/this-has-no-arraybufferdata-internal.js strict pass
+built-ins/SharedArrayBuffer/prototype/growable/this-is-arraybuffer.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/growable/this-is-arraybuffer.js strict pass
+built-ins/SharedArrayBuffer/prototype/growable/this-is-not-object.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/growable/this-is-not-object.js strict pass

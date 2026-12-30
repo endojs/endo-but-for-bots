@@ -19,49 +19,52 @@
   },
   "type": "module",
   "main": "./src/index.js",
-  "types": "./types.d.ts",
+  "types": "./src/index.d.ts",
   "exports": {
     ".": {
-      "types": "./types.d.ts",
+      "types": "./src/index.d.ts",
       "default": "./src/index.js"
     },
     "./src/native-git-backend.js": {
-      "types": "./types.d.ts",
+      "types": "./src/native-git-backend.d.ts",
       "default": "./src/native-git-backend.js"
     },
     "./package.json": "./package.json"
   },
   "scripts": {
     "build": "exit 0",
-    "test": "exit 0",
-    "lint": "yarn lint:eslint",
+    "test": "ava",
+    "lint": "yarn lint:types && yarn lint:eslint",
     "lint-fix": "yarn lint:eslint --fix",
-    "lint:eslint": "eslint '**/*.js'"
+    "lint:eslint": "eslint '**/*.js'",
+    "lint:types": "tsc"
   },
   "dependencies": {
     "@endo/base64": "workspace:^",
+    "@endo/bytes": "workspace:^",
     "@endo/errors": "workspace:^",
     "@endo/exo": "workspace:^",
     "@endo/exo-git": "workspace:^",
     "@endo/exo-stream": "workspace:^",
     "@endo/harden": "workspace:^",
+    "@endo/hex": "workspace:^",
     "@endo/platform": "workspace:^",
-    "@endo/stream": "workspace:^"
+    "@endo/sha256": "workspace:^",
+    "@endo/stream": "workspace:^",
+    "@endo/utf8": "workspace:^"
   },
   "devDependencies": {
+    "@endo/eventual-send": "workspace:^",
     "@endo/init": "workspace:^",
+    "@endo/ses-ava": "workspace:^",
     "ava": "catalog:dev",
-    "eslint": "catalog:dev"
+    "eslint": "catalog:dev",
+    "typescript": "catalog:dev"
   },
   "ava": {
     "files": [
       "test/**/*.test.js"
     ],
     "timeout": "60s"
-  },
-  "eslintConfig": {
-    "extends": [
-      "plugin:@endo/internal"
-    ]
   }
 }

@@ -1,7 +1,10 @@
 import harden from '@endo/harden';
+import { objectMap } from '@endo/common/object-map.js';
 import { getEnvironmentOption as getenv } from '@endo/env-options';
 import { Fail, q } from '@endo/errors';
+import { memoize } from '@endo/memoize';
 import { getTag, passStyleOf, nameForPassableSymbol } from '@endo/pass-style';
+import { compareBytes } from '@endo/bytes/compare.js';
 import {
   passStylePrefixes,
   recordNames,
@@ -9,7 +12,7 @@ import {
 } from './encodePassable.js';
 
 /**
- * @import {Passable, PassStyle} from '@endo/pass-style'
+ * @import {Atom, Passable, PassStyle} from '@endo/pass-style'
  * @import {FullCompare, PartialCompare, PartialComparison, RankCompare, RankComparison, RankCover} from './types.js'
  */
 
@@ -64,7 +67,7 @@ harden(trivialComparator);
 
 // Apparently eslint confused about whether the function can ever exit
 // without an explicit return.
-// eslint-disable-next-line jsdoc/require-returns-check
+
 /**
  * @param {string} left
  * @param {string} right
@@ -117,6 +120,7 @@ harden(compareNumerics);
 
 /**
  * @typedef {Record<PassStyle, { index: number, cover: RankCover }>} PassStyleRanksRecord
+ * @typedef {PassStyleRanksRecord & { '*': { cover: RankCover } }} StaticRanksRecord
  */
 
 const passStyleRanks = /** @type {PassStyleRanksRecord} */ (
@@ -157,9 +161,41 @@ harden(passStyleRanks);
  *
  * @param {PassStyle} passStyle
  * @returns {RankCover}
+ * @deprecated Coverage depends upon format; use {@link provideStaticRanks}
+ *   instead.
  */
 export const getPassStyleCover = passStyle => passStyleRanks[passStyle].cover;
 harden(getPassStyleCover);
+
+// Use singleton null as a sentinel for detecting an encodePassable output
+// prefix (e.g., the "~" that starts compactOrdered output).
+const { null: nullTypePrefix } = passStylePrefixes;
+nullTypePrefix.length === 1 ||
+  Fail`internal: null pass style prefix must be a single character, not ${q(nullTypePrefix)}`;
+
+export const provideStaticRanks = memoize(
+  /** @type {(encodePassable: ((p: Atom) => string)) => StaticRanksRecord} */
+  encodePassable => {
+    const encodedNull = encodePassable(null);
+    encodedNull.endsWith(nullTypePrefix) ||
+      Fail`expected null encoding ${q(nullTypePrefix)} not found in ${q(encodedNull)}`;
+    const prefix = encodedNull.slice(0, -nullTypePrefix.length);
+    return harden({
+      __proto__: null,
+      ...objectMap(passStyleRanks, ({ index, cover }) => {
+        const [lower, upper] = cover;
+        const prefixedCover = /** @type {RankCover} */ ([
+          `${prefix}${lower}`,
+          `${prefix}${upper}`,
+        ]);
+        return { index, cover: prefixedCover };
+      }),
+      // The full upper bound ends with `{` because `|` is reserved to exceed
+      // all pass style prefixes; @see {@link passStylePrefixes}.
+      '*': { cover: [prefix, `${prefix}{`] },
+    });
+  },
+);
 
 /**
  * @type {WeakMap<RankCompare,WeakSet<Passable[]>>}
@@ -194,6 +230,7 @@ export const makeComparatorKit = (compareRemotables = (_x, _y) => NaN) => {
         passStyleRanks[rightStyle].index,
       );
     }
+
     /* eslint-disable @endo/restrict-comparison-operands --
      * We know `left` and `right` are comparable.
      */
@@ -294,26 +331,23 @@ export const makeComparatorKit = (compareRemotables = (_x, _y) => NaN) => {
           return 1;
         }
 
-        // Account for gaps in the @endo/immutable-arraybuffer shim.
-        const leftArray =
-          Object.getPrototypeOf(left) === ArrayBuffer.prototype
-            ? new Uint8Array(left)
-            : new Uint8Array(left.slice(0));
-        const rightArray =
-          Object.getPrototypeOf(right) === ArrayBuffer.prototype
-            ? new Uint8Array(right)
-            : new Uint8Array(right.slice(0));
-        for (let i = 0; i < leftLen; i += 1) {
-          const leftByte = leftArray[i];
-          const rightByte = rightArray[i];
-          if (leftByte < rightByte) {
-            return -1;
-          }
-          if (leftByte > rightByte) {
-            return 1;
-          }
-        }
-        return 0;
+        // The byteArray pass style is a frozen Uint8Array backed by an
+        // immutable ArrayBuffer. On the emulated
+        // `@endo/immutable-arraybuffer` path the wrapper is a plain object
+        // with no integer-indexed own properties, so a direct `array[i]`
+        // read returns `undefined` rather than the byte: emulated frozen
+        // Uint8Arrays do not have integer-index behavior. `compareBytes`
+        // (and any other byte reader) needs genuine integer-indexable
+        // Uint8Arrays, so first copy each wrapper into a fresh mutable
+        // Uint8Array via `slice`, which the shim amplifies (and which is a
+        // genuine no-amplification copy on the native path). `slice(0)`
+        // honors the wrapper's own [0, length) window regardless of any
+        // `byteOffset`. The lengths are already known equal here, so the
+        // lexicographic `compareBytes` agrees with the shortlex order the
+        // length pre-check established. See `@endo/bytes/compare.js`.
+        const leftArray = /** @type {Uint8Array} */ (left).slice(0);
+        const rightArray = /** @type {Uint8Array} */ (right).slice(0);
+        return compareBytes(leftArray, rightArray);
       }
       case 'tagged': {
         // Lexicographic by `[Symbol.toStringTag]` then `.payload`.
@@ -501,7 +535,11 @@ export const getIndexCover = (
 };
 harden(getIndexCover);
 
-/** @type {RankCover} */
+/**
+ * @type {RankCover}
+ * @deprecated Coverage depends upon format; use
+ *   `provideStaticRanks(encodePassable)['*'].cover` instead.
+ */
 export const FullRankCover = harden(['', '{']);
 
 /**
@@ -559,6 +597,7 @@ export const unionRankCovers = (
   covers,
   compare = compareRankRemotablesTied,
 ) => {
+  covers.length > 0 || Fail`Cannot union empty covers`;
   /**
    * @param {RankCover} a
    * @param {RankCover} b
@@ -568,7 +607,7 @@ export const unionRankCovers = (
     minRank(compare, leftA, leftB),
     maxRank(compare, rightA, rightB),
   ];
-  return covers.reduce(unionRankCoverPair, ['{', '']);
+  return covers.reduce(unionRankCoverPair);
 };
 harden(unionRankCovers);
 
@@ -582,6 +621,7 @@ export const intersectRankCovers = (
   covers,
   compare = compareRankRemotablesTied,
 ) => {
+  covers.length > 0 || Fail`Cannot intersect empty covers`;
   /**
    * @param {RankCover} a
    * @param {RankCover} b
@@ -591,7 +631,7 @@ export const intersectRankCovers = (
     maxRank(compare, leftA, leftB),
     minRank(compare, rightA, rightB),
   ];
-  return covers.reduce(intersectRankCoverPair, ['', '{']);
+  return covers.reduce(intersectRankCoverPair);
 };
 harden(intersectRankCovers);
 

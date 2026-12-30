@@ -1,12 +1,12 @@
 // @ts-check
 
 import harden from '@endo/harden';
-import { E } from '@endo/far';
+import { E } from '@endo/eventual-send';
 import { iterateReader } from '@endo/exo-stream/iterate-reader.js';
 import { h, createContext } from 'preact';
 import { useContext, useEffect, useReducer, useState } from 'preact/hooks';
 
-/** @import { ERef } from '@endo/far' */
+/** @import { ERef } from '@endo/eventual-send' */
 
 // Network peers view, migrated from imperative DOM (raw HTML strings /
 // createElement) to a PURE Preact component. This package does NO rendering of
@@ -384,6 +384,9 @@ export const PeersView = ({ powers, onProfileChange }) => {
           /** @type {Parameters<typeof iterateReader>[0]} */ (
             /** @type {unknown} */ (E(host).followPeerChanges())
           ),
+          // Prefetch a window of changes so a burst does not cost a round-trip
+          // acknowledgement each, matching the other follow views.
+          { buffer: 64 },
         );
         // The change payload itself is unused; any change triggers a reload.
         // eslint-disable-next-line no-unused-vars

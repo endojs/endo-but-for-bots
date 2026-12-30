@@ -1,0 +1,53 @@
+# engine=ironhorse features=default corpus=staging/sm/Iterator/prototype tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Iterator/prototype/generator-methods-throw-on-iterator-helpers.js sloppy pass
+staging/sm/Iterator/prototype/generator-methods-throw-on-iterator-helpers.js strict pass
+staging/sm/Iterator/prototype/iterator-helper-methods-throw-on-generators.js sloppy pass
+staging/sm/Iterator/prototype/iterator-helper-methods-throw-on-generators.js strict pass
+staging/sm/Iterator/prototype/iterator-helpers-from-other-global.js sloppy skip:shared-positive-test-failure
+staging/sm/Iterator/prototype/iterator-helpers-from-other-global.js strict skip:shared-positive-test-failure
+staging/sm/Iterator/prototype/lazy-methods-from-other-global.js sloppy skip:shared-positive-test-failure
+staging/sm/Iterator/prototype/lazy-methods-from-other-global.js strict skip:shared-positive-test-failure
+staging/sm/Iterator/prototype/lazy-methods-handle-empty-iterators.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-handle-empty-iterators.js strict pass
+staging/sm/Iterator/prototype/lazy-methods-interleaved.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-interleaved.js strict pass
+staging/sm/Iterator/prototype/lazy-methods-iterator-closed-on-call-throws.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-iterator-closed-on-call-throws.js strict pass
+staging/sm/Iterator/prototype/lazy-methods-iterator-closed-on-yield-throws.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-iterator-closed-on-yield-throws.js strict pass
+staging/sm/Iterator/prototype/lazy-methods-iterator-not-closed-on-next-throws.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/Iterator/prototype/lazy-methods-iterator-not-closed-on-next-throws.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/Iterator/prototype/lazy-methods-iterator-not-closed-on-value-throws.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/Iterator/prototype/lazy-methods-iterator-not-closed-on-value-throws.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/Iterator/prototype/lazy-methods-iterator-returns-done-generator-finishes.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-iterator-returns-done-generator-finishes.js strict pass
+staging/sm/Iterator/prototype/lazy-methods-multiple-return-close-iterator-once.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-multiple-return-close-iterator-once.js strict pass
+staging/sm/Iterator/prototype/lazy-methods-pass-through-lastValue.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-pass-through-lastValue.js strict pass
+staging/sm/Iterator/prototype/lazy-methods-pass-value-through-chain.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-pass-value-through-chain.js strict pass
+staging/sm/Iterator/prototype/lazy-methods-proxy-accesses.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-proxy-accesses.js strict pass
+staging/sm/Iterator/prototype/lazy-methods-reentry-not-close-iterator.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-reentry-not-close-iterator.js strict pass
+staging/sm/Iterator/prototype/lazy-methods-return-closes-iterator.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-return-closes-iterator.js strict pass
+staging/sm/Iterator/prototype/lazy-methods-return-new-iterator-result.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-return-new-iterator-result.js strict pass
+staging/sm/Iterator/prototype/lazy-methods-throw-eagerly-on-next-non-callable.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-throw-eagerly-on-next-non-callable.js strict pass
+staging/sm/Iterator/prototype/lazy-methods-throw-eagerly-on-non-callable.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-throw-eagerly-on-non-callable.js strict pass
+staging/sm/Iterator/prototype/lazy-methods-throw-eagerly-on-non-iterator.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-throw-eagerly-on-non-iterator.js strict pass
+staging/sm/Iterator/prototype/lazy-methods-throw-next-done-throws.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/Iterator/prototype/lazy-methods-throw-next-done-throws.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/Iterator/prototype/lazy-methods-throw-next-not-object.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/Iterator/prototype/lazy-methods-throw-next-not-object.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/Iterator/prototype/lazy-methods-throw-on-reentry.js sloppy pass
+staging/sm/Iterator/prototype/lazy-methods-throw-on-reentry.js strict pass
+staging/sm/Iterator/prototype/take-drop-throw-eagerly-on-negative.js sloppy pass
+staging/sm/Iterator/prototype/take-drop-throw-eagerly-on-negative.js strict pass
+staging/sm/Iterator/prototype/take-drop-throw-eagerly-on-non-integer.js sloppy pass
+staging/sm/Iterator/prototype/take-drop-throw-eagerly-on-non-integer.js strict pass

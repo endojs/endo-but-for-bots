@@ -1,14 +1,13 @@
 // @ts-nocheck - Component test with happy-dom
-/* global globalThis */
 
 import '@endo/init/debug.js';
 
 import test from 'ava';
-import { E } from '@endo/far';
+import { E } from '@endo/eventual-send';
 import { iterateReader } from '@endo/exo-stream/iterate-reader.js';
+import { tokenAutocompleteComponent } from '@endo/spaces-util/token-autocomplete.js';
 import { makeMockPowers } from '../helpers/mock-powers.js';
 import { createDOM, createInputElements, tick } from '../helpers/dom-setup.js';
-import { tokenAutocompleteComponent } from '../../token-autocomplete.js';
 
 // Confined-conversion coverage for token-autocomplete: the dropdown body is now
 // rendered through `renderConfined` into the host-provided `$menu`. These tests

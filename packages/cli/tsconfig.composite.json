@@ -48,10 +48,16 @@
       "path": "../patterns/tsconfig.composite.json"
     },
     {
+      "path": "../platform/tsconfig.composite.json"
+    },
+    {
       "path": "../promise-kit/tsconfig.composite.json"
     },
     {
       "path": "../stream-node/tsconfig.composite.json"
+    },
+    {
+      "path": "../utf8/tsconfig.composite.json"
     },
     {
       "path": "../where/tsconfig.composite.json"

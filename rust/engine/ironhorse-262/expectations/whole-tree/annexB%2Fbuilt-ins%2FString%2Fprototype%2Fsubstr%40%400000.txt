@@ -1,0 +1,31 @@
+# engine=ironhorse features=default corpus=annexB/built-ins/String/prototype/substr tip=be13516fb6441b950ba8a3df97eb34062c186972
+annexB/built-ins/String/prototype/substr/B.2.3.js sloppy pass
+annexB/built-ins/String/prototype/substr/B.2.3.js strict pass
+annexB/built-ins/String/prototype/substr/length-falsey.js sloppy pass
+annexB/built-ins/String/prototype/substr/length-falsey.js strict pass
+annexB/built-ins/String/prototype/substr/length-negative.js sloppy pass
+annexB/built-ins/String/prototype/substr/length-negative.js strict pass
+annexB/built-ins/String/prototype/substr/length-positive.js sloppy pass
+annexB/built-ins/String/prototype/substr/length-positive.js strict pass
+annexB/built-ins/String/prototype/substr/length-to-int-err.js sloppy pass
+annexB/built-ins/String/prototype/substr/length-to-int-err.js strict pass
+annexB/built-ins/String/prototype/substr/length-undef.js sloppy pass
+annexB/built-ins/String/prototype/substr/length-undef.js strict pass
+annexB/built-ins/String/prototype/substr/length.js sloppy pass
+annexB/built-ins/String/prototype/substr/length.js strict pass
+annexB/built-ins/String/prototype/substr/name.js sloppy pass
+annexB/built-ins/String/prototype/substr/name.js strict pass
+annexB/built-ins/String/prototype/substr/not-a-constructor.js sloppy pass
+annexB/built-ins/String/prototype/substr/not-a-constructor.js strict pass
+annexB/built-ins/String/prototype/substr/start-and-length-as-numbers.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: \"a\".substr(0, Infinity) Expected SameValue(«\"\"», «\"a\"») to be true"
+annexB/built-ins/String/prototype/substr/start-and-length-as-numbers.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: \"a\".substr(0, Infinity) Expected SameValue(«\"\"», «\"a\"») to be true"
+annexB/built-ins/String/prototype/substr/start-negative.js sloppy pass
+annexB/built-ins/String/prototype/substr/start-negative.js strict pass
+annexB/built-ins/String/prototype/substr/start-to-int-err.js sloppy pass
+annexB/built-ins/String/prototype/substr/start-to-int-err.js strict pass
+annexB/built-ins/String/prototype/substr/surrogate-pairs.js sloppy pass
+annexB/built-ins/String/prototype/substr/surrogate-pairs.js strict pass
+annexB/built-ins/String/prototype/substr/this-non-obj-coerce.js sloppy pass
+annexB/built-ins/String/prototype/substr/this-non-obj-coerce.js strict pass
+annexB/built-ins/String/prototype/substr/this-to-str-err.js sloppy pass
+annexB/built-ins/String/prototype/substr/this-to-str-err.js strict pass

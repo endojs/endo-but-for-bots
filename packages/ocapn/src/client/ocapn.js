@@ -1,7 +1,7 @@
 // @ts-check
 
 /**
- * @import { RemoteKit, Settler } from '@endo/eventual-send'
+ * @import { FarRef, RemoteKit, Settler } from '@endo/eventual-send'
  * @import { Slot } from '../captp/types.js'
  * @import { ReferenceKit, TakeNextRemoteAnswer, RemoteKitHandler } from './ref-kit.js'
  * @import { OcapnTable } from '../captp/ocapn-tables.js'
@@ -11,11 +11,12 @@
  * @import { OcapnReader } from '../codec-interface.js'
  * @import { OcapnCodec } from '../codec-interface.js'
  * @import { SturdyRefTracker } from './sturdyrefs.js'
- * @import { Connection, InternalSession, LocationId, Logger, SessionId, SwissNum } from './types.js'
+ * @import { Connection, InternalSession, LocationId, Logger, OcapnBootstrap, ProvideImport, SessionId, SwissNum } from './types.js'
  * @import { OcapnPublicKey, Cryptography } from '../cryptography.js'
  */
 
 import harden from '@endo/harden';
+
 import { ZERO_N } from '@endo/nat';
 import { E, HandledPromise } from '@endo/eventual-send';
 import { Far } from '@endo/marshal';
@@ -29,13 +30,25 @@ import { makePassableCodecs } from '../codecs/passable.js';
 import { makeOcapnOperationsCodecs } from '../codecs/operations.js';
 import { getSelectorName, makeSelector } from '../selector.js';
 import { locationToLocationId, toHex } from './util.js';
-import { randomGiftId } from '../cryptography.js';
 import { compareImmutableArrayBuffers } from '../bytewise-compare.js';
 import { ocapnPassStyleOf } from '../codecs/ocapn-pass-style.js';
 import { makeOcapnTable } from '../captp/ocapn-tables.js';
 import { makeSlot, parseSlot } from '../captp/pairwise.js';
 import { makeReferenceKit } from './ref-kit.js';
 import { makeGrantDetails } from './grant-tracker.js';
+import { makeGcBatcher } from '../codecs/gc-batch.js';
+
+const gcBatching = true;
+
+/**
+ * The message a durable-session embedder's peer sees when a host answer it was
+ * awaiting is broken because the process that owed it died. Only the message
+ * crosses the wire (`desc:error` carries one field), so a peer that wants to
+ * retry exactly that case has to compare against this text; export it once so
+ * no one respells it.
+ */
+export const PENDING_ANSWER_ABORTED_MESSAGE =
+  'session resumed after restart; pending answer aborted';
 
 /**
  * @typedef {any} LocalResolver
@@ -62,6 +75,7 @@ const sink = harden(() => {});
  * @property {Logger} logger
  * @property {(message: any) => void} rawDispatch
  * @property {(reason?: any) => void} onReject
+ * @property {(error: Error) => void} onSendError
  * @property {(message: any) => void} rawSend
  * @property {() => void} clearPendingRefCounts
  * @property {() => void} commitSentRefCounts
@@ -82,9 +96,10 @@ const sink = harden(() => {});
  * @param {MakeOcapnCommsKitOptions} opts
  * @returns {OcapnCommsKit}
  */
-const makeOcapnCommsKit = ({
+export const makeOcapnCommsKit = ({
   logger,
   onReject,
+  onSendError,
   rawDispatch,
   rawSend,
   clearPendingRefCounts,
@@ -139,7 +154,7 @@ const makeOcapnCommsKit = ({
   /**
    * @param {Record<string, any>} message
    */
-  const send = message => {
+  const sendNow = message => {
     // Don't throw here if unplugged, just don't send.
     if (didUnplug()) {
       logger.info(`Unplugged, not sending message:`, message);
@@ -152,7 +167,7 @@ const makeOcapnCommsKit = ({
     for (const observer of messageObservers) {
       try {
         observer('send', message);
-      } catch (err) {
+      } catch (_err) {
         // Ignore observer errors
       }
     }
@@ -170,6 +185,30 @@ const makeOcapnCommsKit = ({
       logger.info('Error in send', error);
       clearPendingRefCounts();
       throw error;
+    }
+  };
+
+  const gcBatch = makeGcBatcher(sendNow);
+  let gcFlushScheduled = false;
+  /** @param {Record<string, any>} message */
+  const send = message => {
+    if (!gcBatching) {
+      sendNow(message);
+      return;
+    }
+    gcBatch.send(message);
+    if (gcBatch.hasPending() && !gcFlushScheduled) {
+      gcFlushScheduled = true;
+      void Promise.resolve()
+        .then(() => {
+          gcFlushScheduled = false;
+          gcBatch.flush();
+        })
+        .catch(error => {
+          // A GC write failure must close the session, not silently lose deltas
+          // or retry a possibly accepted decrement with a fresh identity.
+          onSendError(error);
+        });
     }
   };
 
@@ -230,6 +269,7 @@ const makeOcapnCommsKit = ({
     subscribeMessages,
   });
 };
+harden(makeOcapnCommsKit);
 
 /**
  * @typedef {(handler: RemoteKitHandler) => RemoteKit} MakeRemoteKitForHandler
@@ -526,7 +566,7 @@ const makeBootstrapObject = (
       return object;
     },
     /**
-     * @param {ArrayBufferLike} giftId
+     * @param {Uint8Array} giftId
      * @param {any} gift
      */
     'deposit-gift': (giftId, gift) => {
@@ -671,11 +711,26 @@ const makeBootstrapObject = (
  */
 
 /**
+ * @template [Bootstrap=OcapnBootstrap]
  * @typedef {object} Ocapn
  * @property {((reason?: Error) => void)} abort
  * @property {((data: Uint8Array) => void)} dispatchMessageData
- * @property {() => object} getRemoteBootstrap
+ * @property {() => FarRef<Bootstrap>} getRemoteBootstrap
  * @property {ReferenceKit} referenceKit
+ * @property {(position: bigint, value: object) => void} restoreExport
+ *   re-seat a local export at a recorded position (session resumption)
+ * @property {(record: { resolverPosition: bigint, target: { kind: 'promise' | 'answer', position: bigint } }) => void} restorePendingResolver
+ *   re-attach a persisted resolver obligation after a restart: promise
+ *   targets re-subscribe the peer's resolver to the restored promise
+ *   export; answer targets reject (the answering computation died with
+ *   the previous process — at-most-once, never a hang)
+ * @property {ProvideImport} provideImport
+ *   materialize (or find) this session's import at a peer export
+ *   position (session resumption; re-links references that cross
+ *   sessions)
+ * @property {(minimum: bigint) => void} advanceAnswerPosition
+ *   skip the question counter past answer positions a previous
+ *   process could have used (session resumption)
  * @property {(message: any) => Uint8Array} writeOcapnMessage
  * @property {OcapnDebug} [_debug] - **EXPERIMENTAL**: Internal APIs for testing. Only present when `debugMode` is true.
  */
@@ -697,6 +752,18 @@ const makeBootstrapObject = (
  * @param {string} [ourIdLabel]
  * @param {boolean} [enableImportCollection] - If true, imports are tracked with WeakRefs and GC'd when unreachable. Default: true.
  * @param {boolean} [debugMode] - **EXPERIMENTAL**: If true, exposes `_debug` object with internal APIs for testing. Default: false.
+ * @param {{
+ *   onExport?: (slot: Slot, value: object) => void,
+ *   onExportReleased?: (slot: Slot) => void,
+ *   onImport?: (slot: Slot, value: object) => void,
+ *   onPendingResolver?: (resolverSlot: Slot, target: { kind: 'promise' | 'answer', position: bigint }) => void,
+ *   onResolverSettled?: (resolverSlot: Slot) => void,
+ * }} [sessionHooks]
+ *   optional per-session observation hooks for durable-session
+ *   embedders: export- and import-slot assignment, an export the peer has
+ *   fully released (its record can be dropped), resolver
+ *   obligations taken on (with the durable name of their target), and
+ *   resolver obligations settled (record can be dropped)
  * @returns {Ocapn}
  */
 export const makeOcapn = (
@@ -716,6 +783,7 @@ export const makeOcapn = (
   ourIdLabel = 'OCapN',
   enableImportCollection = true,
   debugMode = false,
+  sessionHooks = undefined,
 ) => {
   const onReject = reason => {
     logger.info(`onReject`, reason);
@@ -724,7 +792,14 @@ export const makeOcapn = (
   /**
    * @param {Error} [reason]
    */
+  let aborted = false;
   const abort = reason => {
+    // A session may be aborted from several paths (a received op:abort, a
+    // decode error, the socket's close event); only the first one counts.
+    if (aborted) {
+      return;
+    }
+    aborted = true;
     logger.info(`client received abort`, reason);
     const disconnectError = harden(
       reason
@@ -780,7 +855,51 @@ export const makeOcapn = (
     }
   };
 
-  const fulfillRemoteResolverWithPromise = (resolveMeDesc, promise) => {
+  /**
+   * @param {any} resolveMeDesc the peer's resolver presence
+   * @param {Promise<unknown>} promise
+   * @param {{ kind: 'promise' | 'answer', position: bigint } | undefined} [pendingTarget]
+   *   when the obligation should be observable by a durable-session
+   *   embedder: the durable name of what the resolver is waiting on (a
+   *   local promise export position, or a local answer position)
+   */
+  const fulfillRemoteResolverWithPromise = (
+    resolveMeDesc,
+    promise,
+    pendingTarget = undefined,
+  ) => {
+    // Let a durable-session embedder record the resolver obligation so
+    // a restarted process can re-attach (promise targets) or reject
+    // (answer targets) instead of leaving the peer hanging.
+    // eslint-disable-next-line no-use-before-define
+    const resolverSlot = ocapnTable.getSlotForValue(resolveMeDesc);
+    const observed =
+      pendingTarget !== undefined &&
+      resolverSlot !== undefined &&
+      sessionHooks !== undefined &&
+      sessionHooks.onPendingResolver !== undefined;
+    if (observed) {
+      try {
+        /** @type {NonNullable<NonNullable<typeof sessionHooks>['onPendingResolver']>} */ (
+          sessionHooks.onPendingResolver
+        )(resolverSlot, pendingTarget);
+      } catch (err) {
+        logger.error(`sessionHooks.onPendingResolver failed`, err);
+      }
+    }
+    const settled = () => {
+      if (
+        observed &&
+        sessionHooks !== undefined &&
+        sessionHooks.onResolverSettled !== undefined
+      ) {
+        try {
+          sessionHooks.onResolverSettled(resolverSlot);
+        } catch (err) {
+          logger.error(`sessionHooks.onResolverSettled failed`, err);
+        }
+      }
+    };
     // Use E.sendOnly since we don't need a response from fulfill/break
     // calls. This emits op:deliver with both `answerPosition` and
     // `resolveMeDesc` set to `false` (the post-fold replacement for
@@ -788,9 +907,11 @@ export const makeOcapn = (
     Promise.resolve(promise).then(
       val => {
         E.sendOnly(resolveMeDesc).fulfill(val);
+        settled();
       },
       reason => {
         E.sendOnly(resolveMeDesc).break(reason);
+        settled();
       },
     );
   };
@@ -811,7 +932,13 @@ export const makeOcapn = (
       }
 
       if (resolveMeDesc !== false) {
-        fulfillRemoteResolverWithPromise(resolveMeDesc, deliverPromise);
+        fulfillRemoteResolverWithPromise(
+          resolveMeDesc,
+          deliverPromise,
+          answerPosition !== false
+            ? { kind: 'answer', position: answerPosition }
+            : undefined,
+        );
       } else {
         // Fire-and-forget delivery (the folded `op:deliver-only`
         // case): there's no resolver to break, so surface any
@@ -831,7 +958,24 @@ export const makeOcapn = (
       if (!(listenTarget instanceof Promise)) {
         throw Error(`OCapN: Expected a promise, got ${listenTarget}`);
       }
-      fulfillRemoteResolverWithPromise(resolveMeDesc, listenTarget);
+      // When the listen target is one of our own promise exports, its
+      // position is a durable name a restarted process can re-attach
+      // to; record it for durable-session embedders.
+      // eslint-disable-next-line no-use-before-define
+      const targetSlot = ocapnTable.getSlotForValue(listenTarget);
+      /** @type {{ kind: 'promise', position: bigint } | undefined} */
+      let pendingTarget;
+      if (targetSlot !== undefined) {
+        const { type, isLocal, position } = parseSlot(targetSlot);
+        if (type === 'p' && isLocal) {
+          pendingTarget = { kind: 'promise', position };
+        }
+      }
+      fulfillRemoteResolverWithPromise(
+        resolveMeDesc,
+        listenTarget,
+        pendingTarget,
+      );
     },
     'op:get': message => {
       const { receiverDesc, fieldName, answerPosition } = message;
@@ -959,6 +1103,19 @@ export const makeOcapn = (
         if (slot !== undefined) {
           // eslint-disable-next-line no-use-before-define
           ocapnTable.dropSlot(slot, Number(wireDelta));
+          // A durable-session embedder records exports so a restart can
+          // re-seat them; one the peer no longer holds needs no record.
+          if (
+            sessionHooks !== undefined &&
+            sessionHooks.onExportReleased !== undefined &&
+            ocapnTable.getSlotForValue(value) === undefined
+          ) {
+            try {
+              sessionHooks.onExportReleased(slot);
+            } catch (err) {
+              logger.error(`sessionHooks.onExportReleased failed`, err);
+            }
+          }
         }
       }
     },
@@ -998,6 +1155,7 @@ export const makeOcapn = (
   } = makeOcapnCommsKit({
     logger,
     onReject,
+    onSendError: abort,
     rawDispatch: dispatchMessage,
     // eslint-disable-next-line no-use-before-define
     rawSend: serializeAndSendMessage,
@@ -1048,10 +1206,26 @@ export const makeOcapn = (
     if (!isLocal && type === 'p') {
       eagerlySubscribeToRemotePromise(val);
     }
+    if (sessionHooks && sessionHooks.onImport) {
+      try {
+        sessionHooks.onImport(slot, val);
+      } catch (err) {
+        // Observation must not break the import path.
+        logger.error(`sessionHooks.onImport failed`, err);
+      }
+    }
   };
 
   const exportHook = (val, slot) => {
     logger.info(`exported`, slot, val);
+    if (sessionHooks && sessionHooks.onExport) {
+      try {
+        sessionHooks.onExport(slot, val);
+      } catch (err) {
+        // Observation must not break the export path.
+        logger.error(`sessionHooks.onExport failed`, err);
+      }
+    }
   };
 
   const slotCollectedHook = (slot, refcount) => {
@@ -1070,6 +1244,16 @@ export const makeOcapn = (
     }
 
     if (type === 'o' || type === 'p') {
+      // An object or promise slot can be collected with no committed
+      // refcount — e.g. its pending refcount was cleared by an aborted
+      // delivery, or the session's tables were reset before the
+      // FinalizationRegistry ran. The peer has nothing to decrement,
+      // and a zero wire delta is not encodable (`wireDeltas` is a
+      // positive-integer list). Answers below are unaffected: they are
+      // not refcounted and their gc message carries positions only.
+      if (refcount === 0) {
+        return;
+      }
       // Remote object or promise: tell peer to decrement export
       // refcount. Wrap in a one-element list because OCapN batches
       // these into `op:gc-exports` (plural, list payload) per the
@@ -1172,7 +1356,7 @@ export const makeOcapn = (
       peer: { publicKey: receiverPublicKeyForGifter },
     } = gifterReceiverSession;
     const gifterSideId = gifterExporterSession.self.keyPair.publicKey.id;
-    const giftId = randomGiftId();
+    const giftId = cryptography.randomGiftId();
     const signedHandoffGive = cryptography.makeSignedHandoffGive(
       receiverPublicKeyForGifter,
       exporterLocation,
@@ -1240,12 +1424,16 @@ export const makeOcapn = (
         ocapnTable.clearPendingRefCounts();
         // Best-effort diagnostic: try to render the bytes as generic syrup
         // for the log. If they can't even be decoded as syrup (e.g. junk
-        // bytes), don't let the diagnostic itself mask the original error
-        // or skip the connection.end() cleanup below.
+        // bytes), don't let the diagnostic itself mask the original error.
+        // The caller aborts the session, sending op:abort to the peer
+        // before it ends the connection.
         const problematicBytes = data.slice(start);
         logger.error(`Message decode error:`);
-        logger.error(codec.diagnose(problematicBytes));
-        connection.end();
+        try {
+          logger.error(codec.diagnose(problematicBytes));
+        } catch (diagnoseError) {
+          logger.error(`Unable to diagnose message bytes:`, diagnoseError);
+        }
         throw err;
       }
       dispatch(message);
@@ -1277,6 +1465,32 @@ export const makeOcapn = (
     getRemoteBootstrap,
     writeOcapnMessage,
     referenceKit,
+    restoreExport: (position, value) =>
+      referenceKit.restoreLocalExport(position, value),
+    provideImport: ({ type, position }) =>
+      type === 'p'
+        ? referenceKit.provideRemotePromiseValue(position)
+        : referenceKit.provideRemoteObjectValue(position),
+    advanceAnswerPosition: minimum =>
+      referenceKit.advanceAnswerPosition(minimum),
+    restorePendingResolver: ({ resolverPosition, target }) => {
+      const resolver =
+        referenceKit.provideRemoteResolverValue(resolverPosition);
+      if (target.kind === 'promise') {
+        const promise = referenceKit.provideLocalExportValue(target.position);
+        fulfillRemoteResolverWithPromise(
+          resolver,
+          /** @type {Promise<unknown>} */ (promise),
+          target,
+        );
+      } else {
+        // The computation that owed this answer died with the
+        // previous process: reject rather than hang or re-execute.
+        E.sendOnly(resolver).break(
+          harden(Error(PENDING_ANSWER_ABORTED_MESSAGE)),
+        );
+      }
+    },
   };
   if (debugMode) {
     // eslint-disable-next-line no-underscore-dangle

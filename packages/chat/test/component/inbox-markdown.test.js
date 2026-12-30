@@ -1,18 +1,16 @@
 // @ts-nocheck - Component test with happy-dom
 
-/* global globalThis */
-
 import '@endo/init/debug.js';
 
 import test from 'ava';
-import { Far } from '@endo/far';
+import { Far } from '@endo/pass-style';
 import { readerFromIterator } from '@endo/exo-stream/reader-from-iterator.js';
 import { makePromiseKit } from '@endo/promise-kit';
-import { createDOM, tick } from '../helpers/dom-setup.js';
+import { markdownToVnodes } from '@endo/spaces-util/markdown-vnodes.js';
+import { prepareTextWithPlaceholders } from '@endo/spaces-util/markdown-render.js';
+import { idFromLocator } from '@endo/spaces-util/locator.js';
 import { inboxComponent } from '../../inbox-component.js';
-import { markdownToVnodes } from '../../markdown-vnodes.js';
-import { prepareTextWithPlaceholders } from '../../markdown-render.js';
-import { idFromLocator } from '../../locator.js';
+import { createDOM, tick } from '../helpers/dom-setup.js';
 
 const { document: testDocument } = createDOM();
 

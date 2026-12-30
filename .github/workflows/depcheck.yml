@@ -1,19 +1,19 @@
 name: Test project mutual dependency versions
 
-# run CI on pushes to master, and on all PRs (even the ones that target other
-# branches)
+# run CI on pushes to the repository trunks, and on all PRs (even the ones that
+# target other branches)
 
 on:
   push:
-    branches: [master]
+    branches: [master, llm]
   pull_request:
 
 permissions:
   contents: read
 
-# Defense in depth against npm lifecycle scripts. This workflow does not run
-# a package install, but this block documents the posture and future-proofs
-# against additions. See designs/ci-no-npm-lifecycle.md.
+# Defense in depth against npm lifecycle scripts. The cycle check installs
+# packages (with `--mode=skip-build`) so that Yarn can order the workspaces.
+# See designs/ci-no-npm-lifecycle.md.
 env:
   YARN_ENABLE_SCRIPTS: 'false'
   npm_config_ignore_scripts: 'true'
@@ -24,10 +24,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    uses: $/.github/workflows/ci-changes.yml
+
   build:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['depcheck']) }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Require successful change detection
+        if: needs.changes.result != 'success'
+        run: exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: 'true'
           persist-credentials: false
@@ -35,14 +44,14 @@ jobs:
       # without this, setup-node errors on mismatched yarn versions
       - run: corepack enable
 
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22.x
-      - name: Install graphviz
-        run: sudo apt install -y graphviz
+          node-version-file: .node-version
+      - name: Install dependencies
+        run: yarn install --immutable --mode=skip-build
 
       - name: Check for cycles
-        run: scripts/check-dependency-cycles.sh 0
+        run: scripts/check-dependency-cycles.sh
 
         # Under Yarn "classic" this job also checked for mismatchedWorkspaceDependencies
         # (https://github.com/yarnpkg/yarn/blob/158d96dce95313d9a00218302631cd263877d164/src/cli/commands/workspaces.js#L49)

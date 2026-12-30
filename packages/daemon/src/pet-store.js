@@ -1,9 +1,15 @@
 // @ts-check
 
 import harden from '@endo/harden';
+
+import {
+  cancelPendingIterator,
+  makeCancelableIterator,
+} from './cancelable-iterator.js';
 import { makeChangeTopic } from './pubsub.js';
 import { parseId, assertValidId } from './formula-identifier.js';
 import { makeBidirectionalMultimap } from './multimap.js';
+
 /** @import { BidirectionalMultimap, DaemonDatabase, IdChangesTopic, Name, NameChangesTopic, PetName, PetStore, PetStoreIdNameChange, PetStoreNameChange, PetStorePowers } from './types.js' */
 
 /**
@@ -98,26 +104,23 @@ export const makePetStoreMaker = daemonDb => {
       assertValidName(petName);
       assertValidId(formulaIdentifier);
 
-      if (idsToPetNames.hasValue(petName)) {
-        const oldFormulaIdentifier = idsToPetNames.getKey(petName);
-        if (oldFormulaIdentifier === formulaIdentifier) {
-          return;
-        }
+      const oldFormulaIdentifier = idsToPetNames.getKey(petName);
+      if (oldFormulaIdentifier === formulaIdentifier) return;
 
-        if (oldFormulaIdentifier !== undefined) {
-          // Perform cleanup on the overwritten pet name.
-          idsToPetNames.delete(oldFormulaIdentifier, petName);
-          publishNameRemoval(oldFormulaIdentifier, petName);
-        }
-      }
-
-      idsToPetNames.add(formulaIdentifier, petName);
+      // Publish only after persistence succeeds. Otherwise a failed write
+      // poisons the identical-ID fast path: a retry appears successful without
+      // writing the edge, and session revision recovery may drop its intent.
       daemonDb.writePetStoreEntry(
         storeNumber,
         storeType,
         petName,
         formulaIdentifier,
       );
+      if (oldFormulaIdentifier !== undefined) {
+        idsToPetNames.delete(oldFormulaIdentifier, petName);
+        publishNameRemoval(oldFormulaIdentifier, petName);
+      }
+      idsToPetNames.add(formulaIdentifier, petName);
       publishNameAddition(formulaIdentifier, petName);
     };
 
@@ -129,20 +132,32 @@ export const makePetStoreMaker = daemonDb => {
     };
 
     /** @type {PetStore['followNameChanges']} */
-    const followNameChanges = async function* currentAndSubsequentNames() {
-      const subscription = nameChangesTopic.subscribe();
-      for (const name of idsToPetNames.getAll().sort()) {
-        const idRecord = parseId(
-          /** @type {string} */ (idsToPetNames.getKey(name)),
-        );
+    const followNameChanges = () =>
+      makeCancelableIterator(
+        async function* currentAndSubsequentNames(setCancelPending) {
+          const subscription = nameChangesTopic.subscribe();
+          try {
+            const cancellation = setCancelPending(() =>
+              cancelPendingIterator(subscription),
+            );
+            if (cancellation !== undefined) await cancellation;
+            for (const name of idsToPetNames.getAll().sort()) {
+              const idRecord = parseId(
+                /** @type {string} */ (idsToPetNames.getKey(name)),
+              );
 
-        yield {
-          add: name,
-          value: idRecord,
-        };
-      }
-      yield* subscription;
-    };
+              yield {
+                add: name,
+                value: idRecord,
+              };
+            }
+            yield* subscription;
+          } finally {
+            await subscription.return(undefined);
+          }
+          return undefined;
+        },
+      );
 
     /** @type {PetStore['followIdNameChanges']} */
     const followIdNameChanges = async function* currentAndSubsequentIds(id) {

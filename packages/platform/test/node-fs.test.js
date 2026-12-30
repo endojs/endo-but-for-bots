@@ -16,7 +16,7 @@ import { mkdtemp, rm, symlink, writeFile, mkdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { E } from '@endo/far';
+import { E } from '@endo/eventual-send';
 import { iterateBytesReader } from '@endo/exo-stream/iterate-bytes-reader.js';
 import { iterateBytesWriter } from '@endo/exo-stream/iterate-bytes-writer.js';
 import { iterateReader } from '@endo/exo-stream/iterate-reader.js';
@@ -177,10 +177,8 @@ test('snapshot produces a BlobRef backed by current bytes', async t => {
   const file = await E(root).lookup('x');
   const blob = await E(file).snapshot();
   t.truthy(blob);
-  const info = await E(blob).getInfo();
-  t.is(info.algorithm, 'sha256');
-  t.is(info.size, 7n);
-  const bytes = await collectBytes(await E(blob).fetch(0n, 64n));
+  t.is(await E(blob).size(), 7n);
+  const bytes = await collectBytes(await E(blob).bytes());
   t.is(fromUtf8(bytes), 'payload');
 });
 

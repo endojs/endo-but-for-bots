@@ -1,28 +1,41 @@
 // @ts-check
 
-/* global setTimeout */
+/* global clearTimeout, setTimeout */
 
+import { assertCopyData } from '@endo/daemon/copy-data.js';
+import { makeCancelKit } from '@endo/cancel';
 import { E } from '@endo/eventual-send';
-import { makeError, q, X } from '@endo/errors';
+import { Fail, makeError, q, X } from '@endo/errors';
+import { makePromiseKit } from '@endo/promise-kit';
 import { makeExo } from '@endo/exo';
-import { bytesReaderFromIterator } from '@endo/exo-stream/bytes-reader-from-iterator.js';
 import { M } from '@endo/patterns';
+import { bytesWriterFromIterator } from '@endo/exo-stream/bytes-writer-from-iterator.js';
 
 import {
-  MountHandleInterface,
   ProcessHandleInterface,
   SandboxFactoryInterface,
   SandboxHandleInterface,
+  NativeSpawnOptsShape,
 } from './interfaces.js';
+import { makeEagerReader } from './eager-reader.js';
+import { makeResourceRegistry } from './resource-registry.js';
 import { resolveLimits } from './limits.js';
+import { validateGeneratedFiles } from './generated-files.js';
+import { DEFAULT_PROCESS_OUTPUT_BYTE_LIMIT } from './spawner.js';
 
-const AsyncWriterInterface = M.interface('SandboxWriter', {
-  next: M.call().optional(M.any()).returns(M.promise()),
-  return: M.call().optional(M.any()).returns(M.promise()),
-  throw: M.call().optional(M.any()).returns(M.promise()),
-});
+/** @import { MakeSandboxFactoryInput, SandboxFactory, SandboxMakeOpts, SandboxDriver, BackendProbe, MountSpec, SliceSpec, MountCap, MountMode, SandboxHandle, ProcessHandle, SpawnOpts, DriverProcess, RootfsSpec, TerminationSignal } from './types.js' */
+/** @import { NativeSandboxMakeOpts, NativeSandboxHandle, MakeSandboxFactoryKitInput } from './native-factory-types.js' */
 
-/** @import { MakeSandboxFactoryInput, SandboxFactory, SandboxMakeOpts, SandboxDriver, BackendProbe, MountSpec, SliceSpec, MountCap, MountMode, SandboxHandle, ProcessHandle, MountHandle, SpawnOpts, DriverProcess, RootfsSpec } from './types.js' */
+const NativeHandleInterface = harden(
+  M.interface('NativeSandboxHandle', {
+    help: M.call().optional(M.string()).returns(M.string()),
+    spawn: M.call(M.arrayOf(M.string()))
+      .optional(NativeSpawnOptsShape)
+      .returns(M.promise()),
+    policy: M.call().returns(M.promise()),
+    dispose: M.call().returns(M.promise()),
+  }),
+);
 
 const FACTORY_HELP = `\
 SandboxFactory — root capability of the @endo/sandbox plugin.
@@ -43,23 +56,22 @@ const METHOD_HELP = harden({
     'listBackends() — probe every registered driver. Returns Array<BackendProbe>.',
   make:
     'make(opts) — mint a new SandboxHandle. opts.rootfs is required; ' +
-    'opts.network defaults to "none"; opts.backend defaults to "auto".',
+    'opts.network defaults to "none"; opts.backend defaults to "auto". ' +
+    'opts.policy enforces a deployment policy and makes policy() report ' +
+    'its attestation: it requires network "broker-only", a ' +
+    'digest-pinned OCI rootfs, and an empty opts.mounts, since the ' +
+    'policy declares the whole mount table.',
 });
 
 const HANDLE_HELP_BASE = `\
 SandboxHandle — a live confined POSIX slice.
 
-Pinned by the formula that minted it. When dropped, every
-ProcessHandle is killed and every MountHandle is unmounted before the
-driver tears down the underlying namespace.
+Static mounts are declared at construction. Disposal fences new work,
+kills owned processes, and tears down the underlying namespace.
 
 Methods:
   spawn(argv, opts)   Spawn a process in the slice.
-  mount(cap, …)       Bind a Mount capability into the slice.
-  scratch(innerPath)  Mint an ephemeral scratch mount.
-  open(innerPath)     Open a single file inside the slice.
-  fork(opts)          Mint a nested sub-slice (Phase 3).
-  reset()             Tear down processes / scratch, keep mounts.
+  policy()            Report the slice's policy attestation.
   dispose()           Full teardown.
 `;
 
@@ -169,67 +181,81 @@ Methods:
   pid()               Pid as observed inside the slice.
   stdin/stdout/stderr Stdio refs (when captured).
   wait()              Resolves with { code, signal }.
-  kill(signal?)       Forward a signal to the process.
+  kill(signal?)       Terminate the process tree: deliver the
+                      termination signal (SIGTERM by default), escalate
+                      to SIGKILL, and reap.
 `;
 
-const MOUNT_HELP = `\
-MountHandle — a mount bound into a slice.
-
-Methods:
-  innerPath()  Path inside the slice.
-  cap()        Back-reference to the original Mount capability.
-  mode()       'ro' or 'rw'.
-  unmount()    Detach the mount from the slice.
-`;
-
-const KILL_GRACE_MS = 5000;
-
+const KILL_GRACE_MS = 1000;
+const DRAIN_GRACE_MS = 250;
 /**
- * Wrap a driver-side `AsyncIterable<Uint8Array>` as a
- * `PassableBytesReader` exo (the new exo-stream wire shape).
+ * Resolve after a bounded delay without keeping the daemon alive solely for
+ * the timer.
  *
- * @param {AsyncIterable<Uint8Array> | null | undefined} iterable
- * @returns {object}
+ * @param {number} ms
+ * @returns {{ promise: Promise<void>, cancel: () => void }}
  */
-const makeReaderExoFromAsyncIterable = iterable => {
-  if (iterable === undefined || iterable === null) {
-    // Empty stream: an iterable producing no chunks.
-    return bytesReaderFromIterator([]);
-  }
-  // Normalise Buffer chunks to plain Uint8Array views so downstream
-  // readers see a stable type irrespective of the driver's allocator.
-  /** @returns {AsyncGenerator<Uint8Array>} */
-  const normalisedIterator = (async function* normalise() {
-    for await (const value of iterable) {
-      yield value instanceof Uint8Array
-        ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-        : new Uint8Array(value);
-    }
-  })();
-  return bytesReaderFromIterator(normalisedIterator);
+const delay = ms => {
+  /** @type {ReturnType<typeof setTimeout>} */
+  let timer;
+  const promise = new Promise(resolve => {
+    timer = setTimeout(resolve, ms);
+    if (typeof timer.unref === 'function') timer.unref();
+  });
+  // Every caller races this against real work, so the loser is dead the
+  // moment the race settles; `cancel` lets the caller drop the timer
+  // (and the resolve closure it retains) instead of leaving one live
+  // entry in the timer heap per spawn and per kill.
+  return harden({ promise, cancel: () => clearTimeout(timer) });
 };
-harden(makeReaderExoFromAsyncIterable);
+harden(delay);
 
 /**
- * Wrap driver-side stdin write closures as a `WriterRef`-shaped exo.
+ * Race real work against a bounded delay, releasing the timer either
+ * way.
+ *
+ * @param {Promise<unknown>} work
+ * @param {number} ms
+ * @param {typeof delay} [makeDelay]
+ * @returns {Promise<void>}
+ */
+const raceDelay = async (work, ms, makeDelay = delay) => {
+  await null;
+  const timeout = makeDelay(ms);
+  try {
+    await Promise.race([work, timeout.promise]);
+  } finally {
+    timeout.cancel();
+  }
+};
+harden(raceDelay);
+
+/**
+ * Wrap driver-side stdin write closures as the `PassableBytesWriter` that
+ * `ProcessHandle.stdin()` hands out: the same exo-stream plumbing as the
+ * stdout and stderr readers, driven by `iterateBytesWriter` with the bytes
+ * crossing CapTP base64-encoded. A writer that took chunks directly could not
+ * be used at all: a mutable `Uint8Array` is not passable, so its own guard
+ * refused every write.
+ *
  * The driver exposes `writeStdin(chunk)` / `closeStdin()` instead of
  * the raw Node stream so the DriverProcess surface remains hardenable
- * (Node streams cannot be deep-frozen).
+ * (Node streams cannot be deep-frozen). A process spawned without a
+ * writable stdin rejects every write: the pump acknowledges a chunk its sink
+ * accepted whatever the sink answers, so reporting `done` there would let
+ * the bytes vanish while the caller believes they were delivered.
  *
  * @param {(chunk: Uint8Array) => Promise<void>} [write]
  * @param {() => Promise<void>} [close]
- * @returns {object}
  */
-const makeWriterExoFromClosures = (write, close) => {
-  return makeExo(
-    'SandboxWriter',
-    AsyncWriterInterface,
-    /** @type {any} */ ({
-      /** @param {Uint8Array} [chunk] */
+const makeWriterExoFromClosures = (write, close) =>
+  bytesWriterFromIterator(
+    harden({
+      /** @param {Uint8Array} chunk */
       async next(chunk) {
         await null;
-        if (write === undefined || chunk === undefined) {
-          return harden({ done: true, value: undefined });
+        if (write === undefined) {
+          throw makeError(X`sandbox process stdin is not writable`);
         }
         await write(chunk);
         return harden({ done: false, value: undefined });
@@ -239,13 +265,8 @@ const makeWriterExoFromClosures = (write, close) => {
         if (close !== undefined) await close();
         return harden({ done: true, value: undefined });
       },
-      async throw(error) {
-        await null;
-        throw error;
-      },
     }),
   );
-};
 harden(makeWriterExoFromClosures);
 
 /**
@@ -273,47 +294,158 @@ const resolveHostPath = async (scratchProvider, cap, context) => {
 };
 
 /**
- * Phase 1 factory.
+ * Construct the guarded public factory and its host-only shutdown control.
+ * The runtime owner must retain close for retries until all resources are gone.
  *
- * @param {MakeSandboxFactoryInput} input
- * @returns {SandboxFactory}
+ * The local makeResolved method grants native path authority. Only a host
+ * administrator may call it, after resolving and retaining mount formulas.
+ * It shares the public factory's admission and cleanup owner, but never
+ * acquires daemon mounts and returns a handle with static mounts only.
+ *
+ * @param {MakeSandboxFactoryKitInput} input
+ * @param {{ makeDelay?: typeof delay }} [powers]
+ * @returns {Readonly<{ factory: SandboxFactory, makeResolved(opts: NativeSandboxMakeOpts): Promise<NativeSandboxHandle>, close(reason?: Error): Promise<void> }>}
  */
-export const makeSandboxFactory = ({ drivers, scratchProvider }) => {
+export const makeSandboxFactoryKit = (
+  { drivers, scratchProvider, context },
+  { makeDelay = delay } = {},
+) => {
+  const requireScratchProvider = () => {
+    if (scratchProvider === null)
+      throw Fail`Sandbox capability construction requires a scratch provider`;
+    return scratchProvider;
+  };
   const driverList = harden([...drivers]);
+  const slices = makeResourceRegistry();
+  /** @type {Set<() => Promise<void>>} */
+  const liveClosers = new Set();
+  let nextAcquisition = 0n;
+  /** @type {Promise<void> | undefined} */
+  let closeFlight;
+  // Set once the factory has lost its owner — by cancellation, by
+  // disconnection, or by being handed a context that cannot report
+  // either. See the `whenCancelled` hookup at the end of this function
+  // for why those three are deliberately one case. Its presence *is*
+  // the "no longer minting slices" flag; the value is kept so later
+  // callers can be told which of the three happened.
+  /** @type {Error | undefined} */
+  let ownerLost;
+
+  /**
+   * @param {Error} lost
+   * @returns {Error}
+   */
+  const ownerCancelledError = lost =>
+    makeError(X`sandbox factory owner has been cancelled: ${q(lost.message)}`);
+
+  const assertOwner = () => {
+    if (ownerLost !== undefined) throw ownerCancelledError(ownerLost);
+  };
+
+  /**
+   * @template T
+   * @param {(id: string) => Promise<T>} operation
+   * @returns {Promise<T>}
+   */
+  const acquire = operation => {
+    if (ownerLost !== undefined)
+      return Promise.reject(ownerCancelledError(ownerLost));
+    const id = String(nextAcquisition);
+    nextAcquisition += 1n;
+    return slices.inOrder(id, () => operation(id));
+  };
+
+  /**
+   * Require the lifecycle proof that this cut relies on. A driver may have a
+   * working binary while still lacking whole-tree termination or crash
+   * cleanup; that driver is unavailable, not a weaker fallback.
+   *
+   * @param {SandboxDriver} driver
+   * @param {Omit<BackendProbe, 'name'>} probe
+   * @returns {BackendProbe}
+   */
+  const normalizeProbe = (driver, probe) => {
+    const lifecycle = probe.details?.lifecycle;
+    if (probe.available && lifecycle?.available !== true) {
+      return harden({
+        name: driver.name,
+        available: false,
+        ...(probe.version !== undefined ? { version: probe.version } : {}),
+        ...(probe.details !== undefined ? { details: probe.details } : {}),
+        reason:
+          lifecycle?.reason ??
+          'driver did not prove process-group termination and crash cleanup',
+      });
+    }
+    return harden({ name: driver.name, ...probe });
+  };
+
+  /**
+   * Probe one driver, reporting a thrown probe as an unavailable
+   * backend rather than propagating it. Both the listing and the
+   * selection path go through here so the failure shape cannot drift
+   * between them.
+   *
+   * @param {SandboxDriver} driver
+   * @returns {Promise<BackendProbe>}
+   */
+  const probeDriver = driver =>
+    driver.probe().then(
+      value => normalizeProbe(driver, value),
+      e =>
+        harden({
+          name: driver.name,
+          available: false,
+          reason: /** @type {Error} */ (e).message || String(e),
+        }),
+    );
 
   /**
    * @returns {Promise<BackendProbe[]>}
    */
-  const listBackends = async () => {
-    /** @type {BackendProbe[]} */
-    const probes = [];
-    for (const driver of driverList) {
-      // eslint-disable-next-line no-await-in-loop, @jessie.js/safe-await-separator
-      const result = await driver.probe().then(
-        r => harden({ ok: /** @type {const} */ (true), value: r }),
-        e => harden({ ok: /** @type {const} */ (false), error: e }),
-      );
-      if (result.ok === true) {
-        probes.push(harden({ name: driver.name, ...result.value }));
-      } else {
-        const err = /** @type {{ error: any }} */ (result).error;
-        const reason = /** @type {Error} */ (err).message || String(err);
-        probes.push(harden({ name: driver.name, available: false, reason }));
-      }
-    }
-    return harden(probes);
-  };
+  const listBackends = () =>
+    acquire(async () => {
+      const probes = await Promise.all(driverList.map(probeDriver));
+      assertOwner();
+      return harden(probes);
+    });
 
   /**
    * @param {SandboxMakeOpts['backend']} selector
-   * @returns {SandboxDriver | undefined}
+   * @param {boolean} [needsPolicy] Consider only drivers that can
+   *   enforce and attest a slice policy.
+   * @param {boolean} [needsGeneratedFiles] Require private literal-file staging.
+   * @returns {Promise<{ driver?: SandboxDriver; failures: BackendProbe[] }>}
    */
-  const pickDriver = selector => {
-    if (driverList.length === 0) return undefined;
-    if (selector === undefined || selector === 'auto') {
-      return driverList[0];
+  const pickDriver = async (
+    selector,
+    needsPolicy = false,
+    needsGeneratedFiles = false,
+  ) => {
+    await null;
+    const named =
+      selector === undefined || selector === 'auto'
+        ? driverList
+        : driverList.filter(driver => driver.name === selector);
+    // A backend that cannot attest is not a candidate for a slice that
+    // has to be attested. Without this, `auto` picks the first available
+    // driver — bwrap, which `agent.js` registers first — and every
+    // policy slice fails on a host that has both backends installed.
+    const candidates = named.filter(
+      driver =>
+        (!needsPolicy || driver.policy !== undefined) &&
+        (!needsGeneratedFiles || driver.supportsGeneratedFiles === true),
+    );
+    /** @type {BackendProbe[]} */
+    const failures = [];
+    for (const driver of candidates) {
+      // eslint-disable-next-line no-await-in-loop
+      const probe = await probeDriver(driver);
+      if (probe.available)
+        return harden({ driver, failures: harden(failures) });
+      failures.push(probe);
     }
-    return driverList.find(d => d.name === selector);
+    return harden({ driver: undefined, failures: harden(failures) });
   };
 
   /**
@@ -342,7 +474,7 @@ export const makeSandboxFactory = ({ drivers, scratchProvider }) => {
     }
     // Otherwise treat it as a Mount cap.
     const hostPath = await resolveHostPath(
-      scratchProvider,
+      requireScratchProvider(),
       /** @type {MountCap} */ (rootfs),
       'rootfs',
     );
@@ -355,7 +487,7 @@ export const makeSandboxFactory = ({ drivers, scratchProvider }) => {
    */
   const resolveMount = async mount => {
     const hostPath = await resolveHostPath(
-      scratchProvider,
+      requireScratchProvider(),
       mount.cap,
       `mount ${mount.innerPath}`,
     );
@@ -381,10 +513,11 @@ export const makeSandboxFactory = ({ drivers, scratchProvider }) => {
     // Preferred path: mint a scratch mount and resolve it via
     // `provideHostPath`.
     try {
-      const scratchCap =
-        await E(scratchProvider).provideScratchMount('sandbox-scratch');
+      const scratchCap = await E(requireScratchProvider()).provideScratchMount(
+        'sandbox-scratch',
+      );
       return await resolveHostPath(
-        scratchProvider,
+        requireScratchProvider(),
         /** @type {MountCap} */ (scratchCap),
         'scratch upper layer',
       );
@@ -395,36 +528,94 @@ export const makeSandboxFactory = ({ drivers, scratchProvider }) => {
     }
   };
 
-  /**
-   * @param {SandboxMakeOpts} opts
-   * @returns {Promise<SandboxHandle>}
-   */
-  const make = async opts => {
-    const selector = opts.backend ?? 'auto';
-    const driver = pickDriver(selector);
-    if (driver === undefined) {
-      throw makeError(X`no backend available: ${q(selector)}`);
-    }
-
-    // Resolve everything that requires the privileged
-    // `provideHostPath` power up front. Drivers never see Mount caps.
+  /** @param {SandboxMakeOpts} opts */
+  const resolvePathsFromCaps = async opts => {
     const rootfs = await resolveRootfs(opts.rootfs);
-    const mountSpecs = opts.mounts ?? [];
-    const resolvedMounts = await Promise.all(mountSpecs.map(resolveMount));
+    assertOwner();
+    const resolvedMounts = await Promise.all(
+      (opts.mounts ?? []).map(resolveMount),
+    );
+    assertOwner();
     let scratchHostPath = '';
     try {
-      scratchHostPath = await acquireScratchHostPath();
-    } catch (e) {
-      // Scratch is optional in Phase 1 — some callers may want a
-      // pure read-only slice. Re-throw only if we actually need it
-      // (e.g. minimal rootfs with no mounts).  An `oci` rootfs supplies
-      // its own writable layer (podman manages a per-container upper
-      // overlay) so a missing scratch is not fatal there either.
-      if (rootfs.kind === 'minimal' && resolvedMounts.length === 0) {
-        throw e;
+      // A policy already declares the complete mount table. OCI provides its
+      // own writable layer; the generic capability API still permits scratch
+      // when its provider can supply one.
+      if (opts.policy === undefined)
+        scratchHostPath = await acquireScratchHostPath();
+    } catch (error) {
+      if (rootfs.kind === 'minimal' && resolvedMounts.length === 0) throw error;
+    }
+    return harden({ rootfs, mounts: resolvedMounts, scratchHostPath });
+  };
+
+  /**
+   * @param {SandboxMakeOpts | NativeSandboxMakeOpts} opts
+   * @param {string} sliceId
+   * @param {() => Promise<Pick<SliceSpec, 'rootfs' | 'mounts' | 'scratchHostPath'>>} resolvePaths
+   * @param {boolean} nativeOnly
+   * @returns {Promise<NativeSandboxHandle | SandboxHandle>}
+   */
+  const buildSlice = async (opts, sliceId, resolvePaths, nativeOnly) => {
+    assertOwner();
+    if ('nativeProfile' in opts) {
+      throw makeError(X`nativeProfile is retired; use the shared slice policy`);
+    }
+    if ((opts.network === 'join') !== (opts.networkRef !== undefined)) {
+      // Backend-independent: every driver must agree the container ref is
+      // exactly what `network: 'join'` names, so a driver that ignores the
+      // field cannot silently run the slice somewhere else.
+      throw makeError(
+        X`network 'join' requires a networkRef container and no other profile accepts one`,
+      );
+    }
+    if (opts.network === 'join' && opts.policy !== undefined) {
+      throw makeError(X`network 'join' cannot be combined with a slice policy`);
+    }
+    const selector = opts.backend ?? 'auto';
+    const needsPolicy = opts.policy !== undefined;
+    const generatedFiles = validateGeneratedFiles(
+      opts.generatedFiles ?? [],
+      (opts.mounts ?? []).map(mount => mount.innerPath),
+    );
+    if (needsPolicy && generatedFiles.length > 0) {
+      throw makeError(
+        X`Generated files cannot extend an exact slice policy mount table`,
+      );
+    }
+    const selected = await pickDriver(
+      selector,
+      needsPolicy,
+      generatedFiles.length > 0,
+    );
+    assertOwner();
+    const { driver } = selected;
+    if (driver === undefined) {
+      if (generatedFiles.length > 0) {
+        throw makeError(
+          X`No available sandbox backend supports generated files for ${q(selector)}`,
+        );
       }
-      // Otherwise leave scratchHostPath empty; the driver skips the
-      // scratch bind when the path is empty.
+      const reasons = selected.failures
+        .map(probe => `${probe.name}: ${probe.reason ?? 'unavailable'}`)
+        .join('; ');
+      throw makeError(
+        needsPolicy
+          ? X`no backend that can enforce and attest a slice policy is available for ${q(selector)}: ${reasons || 'no policy-capable driver registered'}`
+          : X`no backend available for ${q(selector)}: ${reasons || 'no drivers registered'}`,
+      );
+    }
+
+    const {
+      rootfs,
+      mounts: resolvedMounts,
+      scratchHostPath,
+    } = await resolvePaths();
+    assertOwner();
+    if (needsPolicy && scratchHostPath !== '') {
+      throw makeError(
+        X`Scratch cannot extend an exact slice policy mount table`,
+      );
     }
 
     // Phase 1.5: merge caller-supplied resource caps onto the driver
@@ -438,15 +629,52 @@ export const makeSandboxFactory = ({ drivers, scratchProvider }) => {
     const sliceSpec = harden({
       rootfs,
       mounts: harden(resolvedMounts),
+      ...(generatedFiles.length > 0 ? { generatedFiles } : {}),
       scratchHostPath,
       network: opts.network ?? 'none',
+      ...(opts.networkRef !== undefined ? { networkRef: opts.networkRef } : {}),
       seccomp: opts.seccomp ?? 'default',
       env: harden({ ...(opts.env ?? {}) }),
       cwd: opts.cwd,
       limits,
+      // Passed through as the caller wrote it: validating a policy
+      // means saying which controls the backend can enforce and read
+      // back, and only the driver knows that.
+      ...(opts.policy !== undefined ? { policy: opts.policy } : {}),
     });
 
-    const driverSlice = await driver.prepareSlice(sliceSpec);
+    assertOwner();
+    let preparation;
+    if (driver.prepareSliceKit !== undefined) {
+      preparation = driver.prepareSliceKit(sliceSpec);
+    } else {
+      // Legacy drivers only transfer ownership after successful preparation.
+      // Their failed acquisitions cannot be cleaned up through this factory.
+      const slice = await driver.prepareSlice(sliceSpec);
+      preparation = {
+        value: Promise.resolve(slice),
+        close: () => driver.teardown(slice),
+      };
+    }
+    // Retain before waiting for preparation, rendering, or handle construction.
+    // Once built, disposal also releases processes.
+    let disposeOwned = preparation.close;
+    /** @type {Promise<void> | undefined} */
+    let cleanupFlight;
+    const cleanupOwned = () => {
+      cleanupFlight ??= (async () => {
+        await disposeOwned();
+        slices.release(sliceId, cleanupOwned);
+        liveClosers.delete(cleanupOwned);
+      })().catch(error => {
+        cleanupFlight = undefined;
+        throw error;
+      });
+      return cleanupFlight;
+    };
+    slices.retain(sliceId, cleanupOwned);
+    liveClosers.add(cleanupOwned);
+    const driverSlice = await preparation.value;
     // Drivers may attach a `runtimeDetails` summary to the slice
     // context.  When present, the factory weaves it into the
     // per-slice `help()` text so callers can see which hardening
@@ -458,37 +686,318 @@ export const makeSandboxFactory = ({ drivers, scratchProvider }) => {
       sliceSpec,
     );
 
-    /** @type {Set<{ proc: import('child_process').ChildProcess | undefined; driverProc: DriverProcess; processHandle: ProcessHandle }>} */
+    /** @type {Set<{ killAndReap: (reason: Error, initialSignal?: TerminationSignal) => Promise<void> }>} */
     const liveProcesses = new Set();
-    /** @type {Set<MountHandle>} */
-    const liveMounts = new Set();
-    let disposed = false;
+    /** @type {Promise<void> | undefined} */
+    let disposePromise;
+    /** @type {Error | undefined} */
+    let stoppingReason;
+
+    // Stopping is permanent; a failed cleanup attempt remains retryable.
+    const assertRunning = () => {
+      stoppingReason === undefined || Fail`sandbox handle has been disposed`;
+    };
 
     /**
-     * @param {string[]} argv
+     * @param {readonly string[]} argv
      * @param {SpawnOpts} [spawnOpts]
      * @returns {Promise<ProcessHandle>}
+     *
+     * Termination initiated before this promise settles rejects the spawn,
+     * even when admission has already resolved; the background reap
+     * continues. A resolved handle means admission and ownership were still
+     * valid at settlement. Later failures surface through `wait()`.
      */
     const spawnProc = async (argv, spawnOpts = {}) => {
-      if (disposed) {
-        throw makeError(X`sandbox handle has been disposed`);
-      }
-      const driverProc = await driver.spawn(driverSlice, argv, spawnOpts);
+      assertRunning();
 
-      const stdoutRef = makeReaderExoFromAsyncIterable(
-        spawnOpts.captureStdout === false
-          ? undefined
-          : /** @type {AsyncIterable<Uint8Array> | null} */ (
-              driverProc.stdout ?? undefined
+      // Assigned at the registration point below, before the driver
+      // boundary is crossed and therefore before anything can read it.
+      /** @type {Promise<DriverProcess>} */
+      let driverProcessPromise;
+
+      // Admission cancellation. The driver receives the token so it can
+      // abort its in-flight control command and remove the exact named
+      // operation; the factory additionally treats a pending admission as
+      // abandonable, so a driver that stalls (or ignores the token) can
+      // never hold up the caller's admission timeout. Disposal still requires
+      // the driver to account for every pending acquisition.
+      const {
+        cancelled: admissionCancelled,
+        cancel: cancelAdmission,
+        isCancelled: isAdmissionCancelled,
+      } = makeCancelKit();
+      const spawnControls = harden({
+        cancelled: admissionCancelled,
+        isCancelled: isAdmissionCancelled,
+      });
+      let admissionAbandoned = false;
+      /** @type {DriverProcess | undefined} */
+      let admittedProc;
+      // Record the admitted process, and reap a process a driver produces
+      // only after the lease has been abandoned so the operation cannot
+      // outlive its owner. Whichever of this reaction and an abandoning
+      // path runs last observes the other's state, so exactly one of
+      // them terminates a late arrival.
+      /** @param {DriverProcess} proc */
+      const observeAdmission = proc => {
+        admittedProc = proc;
+        if (!admissionAbandoned) return;
+        void reapProcess(
+          proc,
+          terminalError ?? makeError(X`sandbox admission abandoned`),
+          'SIGKILL',
+        ).catch(() => undefined);
+      };
+
+      /** @type {Error | undefined} */
+      let terminalError;
+      // Rejects if cleanup cannot prove containment, so wait() settles
+      // with the cleanup error instead of hanging on the driver's reap
+      // primitive.
+      const { cancelled: containmentFailed, cancel: signalContainmentFailure } =
+        makeCancelKit();
+      /** @type {Promise<void> | undefined} */
+      let killPromise;
+      // The capture readers cannot be built until admission returns the
+      // driver's streams, but termination and drain may both run before
+      // that. One promise of the controls carries the "not yet attached"
+      // state, so no early-exit path has to remember to trip a separate
+      // latch as well as publish the (possibly empty) array.
+      const { promise: streamControls, resolve: publishStreamControls } =
+        /** @type {import('@endo/promise-kit').PromiseKit<Array<{ finished: Promise<void>, close: () => void }>>} */ (
+          makePromiseKit()
+        );
+      /** @type {Promise<void> | undefined} */
+      let drainPromise;
+
+      const boundedDrain = () => {
+        if (drainPromise === undefined) {
+          drainPromise = (async () => {
+            const controls = await streamControls;
+            await raceDelay(
+              Promise.all(controls.map(control => control.finished)),
+              DRAIN_GRACE_MS,
+              makeDelay,
+            );
+            for (const control of controls) control.close();
+          })();
+        }
+        return drainPromise;
+      };
+
+      /**
+       * Reap one admitted process, including a late arrival after abandonment.
+       * Failure fences the slice before initiating its single disposal path.
+       *
+       * @param {DriverProcess} driverProc
+       * @param {Error} reason
+       * @param {TerminationSignal} initialSignal
+       */
+      const reapProcess = async (driverProc, reason, initialSignal) => {
+        const failures = [];
+        let reaped = false;
+        const exitTracked = Promise.resolve()
+          .then(() => driverProc.wait())
+          .then(
+            () => {
+              reaped = true;
+            },
+            error => {
+              failures.push(error);
+            },
+          );
+        const hardFirst = initialSignal === 'SIGKILL';
+        let hardKillDelivered = false;
+        try {
+          await driverProc.kill(initialSignal);
+          hardKillDelivered = hardFirst;
+        } catch (error) {
+          failures.push(error);
+        }
+        if (!hardFirst && failures.length === 0) {
+          await raceDelay(exitTracked, KILL_GRACE_MS, makeDelay);
+        }
+        // The driver's wait() reports its direct child reaped, and that
+        // child is only the leader of the group the slice owns. Members the
+        // leader left behind are invisible to it: bwrap's namespace init
+        // ignores a host SIGTERM, and when the outer bwrap dies before the
+        // init has bound its lifetime to it, the init sleeps on, reparented
+        // to pid 1, until something signals the group. So a soft signal is
+        // always followed by a SIGKILL of the whole group, whatever order
+        // its members exit in. A group that is already empty takes the
+        // signal harmlessly; the driver swallows ESRCH.
+        if (!hardKillDelivered) {
+          try {
+            await driverProc.kill('SIGKILL');
+          } catch (error) {
+            failures.push(error);
+          }
+        }
+        // A delivered signal is not a reap proof. Bound the wait even when
+        // SIGKILL was accepted, and never treat a rejected wait as success.
+        if (!reaped) await raceDelay(exitTracked, KILL_GRACE_MS, makeDelay);
+        if (!reaped) {
+          const detail = failures.length
+            ? failures
+                .map(error =>
+                  error instanceof Error ? error.message : String(error),
+                )
+                .join('; ')
+            : 'driver did not report process reaped';
+          const failure = makeError(
+            X`sandbox cleanup could not prove containment: ${q(detail)}`,
+          );
+          // Do not await disposal here: it awaits this process's lease.
+          // Admission closes synchronously before any slice teardown starts.
+          void beginDispose(
+            makeError(
+              X`sandbox slice torn down after a containment failure: ${q(reason.message)}; ${q(failure.message)}`,
             ),
+          ).catch(() => undefined);
+          signalContainmentFailure(failure);
+          await boundedDrain();
+          throw failure;
+        }
+        await boundedDrain();
+      };
+
+      /**
+       * The sole termination path. It is safe to call before the driver has
+       * finished spawning: a pending admission is cancelled and abandoned
+       * rather than awaited, so a stalled driver call cannot delay
+       * settlement, and a process that arrives after abandonment is still
+       * terminated and reaped. Once a process is admitted this signals the
+       * whole driver-owned process group/container, escalates to a SIGKILL
+       * of the group even when its leader has already exited, and does not
+       * settle until the driver reports the child reaped.
+       *
+       * @param {Error} reason
+       * @param {TerminationSignal} [initialSignal]
+       */
+      const killAndReap = (reason, initialSignal = 'SIGTERM') => {
+        terminalError ??= reason;
+        if (killPromise === undefined) {
+          killPromise = (async () => {
+            await null;
+            // Cancel a still-pending admission first so this settles even
+            // when the driver call never does.
+            cancelAdmission(reason);
+            // The cancellation loses the race only when the admission
+            // never landed; a process that landed while the race was
+            // settling is still visible in `admittedProc`, and is
+            // terminated here rather than by the abandonment reaction.
+            const driverProc = await Promise.race([
+              driverProcessPromise,
+              admissionCancelled,
+            ]).catch(() => admittedProc);
+            if (driverProc === undefined) {
+              // No controllable process exists yet. A late arrival is
+              // reaped by the abandoned-admission reaction above.
+              admissionAbandoned = true;
+              return;
+            }
+            await reapProcess(driverProc, reason, initialSignal);
+          })();
+          killPromise.catch(() => undefined);
+        }
+        return killPromise;
+      };
+
+      const lease = harden({ killAndReap });
+      // Registration happens before the first driver call. JavaScript's
+      // run-to-completion rule makes this the serialized admission point:
+      // dispose either snapshots this lease or spawn observes stopping.
+      liveProcesses.add(lease);
+
+      // Cross the driver boundary only after the lease is observable.
+      // `Promise.resolve().then` defers the call itself to a microtask,
+      // so the registration above is already visible when it runs.
+      driverProcessPromise = Promise.resolve().then(() =>
+        driver.spawn(driverSlice, [...argv], spawnOpts, spawnControls),
       );
-      const stderrRef = makeReaderExoFromAsyncIterable(
-        spawnOpts.captureStderr === false
-          ? undefined
-          : /** @type {AsyncIterable<Uint8Array> | null} */ (
-              driverProc.stderr ?? undefined
+      driverProcessPromise.then(observeAdmission, () => undefined);
+
+      /** @type {ReturnType<typeof setTimeout> | undefined} */
+      let timeoutTimer;
+      if (spawnOpts.timeoutMs !== undefined) {
+        timeoutTimer = setTimeout(() => {
+          void killAndReap(
+            makeError(
+              X`sandbox process timed out after ${spawnOpts.timeoutMs}ms`,
             ),
+          );
+        }, spawnOpts.timeoutMs);
+        if (typeof timeoutTimer.unref === 'function') timeoutTimer.unref();
+      }
+
+      let driverProc;
+      try {
+        // Waiting on admission races the cancellation so a stalled driver
+        // call rejects the caller instead of hanging the spawn.
+        // eslint-disable-next-line @jessie.js/safe-await-separator
+        driverProc = await Promise.race([
+          driverProcessPromise,
+          admissionCancelled,
+        ]);
+      } catch (e) {
+        admissionAbandoned = true;
+        if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);
+        publishStreamControls([]);
+        liveProcesses.delete(lease);
+        throw e;
+      }
+
+      // Preserve the admission-failure contract when termination wins between
+      // driver admission and spawn settlement; reap in the background.
+      if (terminalError !== undefined) {
+        admissionAbandoned = true;
+        if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);
+        publishStreamControls([]);
+        liveProcesses.delete(lease);
+        throw terminalError;
+      }
+
+      /**
+       * @param {Error} error
+       * @param {'stdout' | 'stderr'} label
+       */
+      const onReaderFailure = (error, label) => {
+        void killAndReap(
+          makeError(
+            X`sandbox ${label} failure requires process termination: ${q(error.message)}`,
+          ),
+        );
+      };
+      /**
+       * @param {'stdout' | 'stderr'} label
+       * @param {boolean | undefined} capture
+       * @param {bigint | undefined} byteLimit
+       */
+      const captureStream = (label, capture, byteLimit) =>
+        makeEagerReader(
+          capture === false
+            ? undefined
+            : /** @type {AsyncIterable<Uint8Array> | null} */ (
+                driverProc[label] ?? undefined
+              ),
+          {
+            label,
+            byteLimit: byteLimit ?? DEFAULT_PROCESS_OUTPUT_BYTE_LIMIT,
+            onFailure: error => onReaderFailure(error, label),
+          },
+        );
+      const stdoutControl = captureStream(
+        'stdout',
+        spawnOpts.captureStdout,
+        spawnOpts.stdoutByteLimit,
       );
+      const stderrControl = captureStream(
+        'stderr',
+        spawnOpts.captureStderr,
+        spawnOpts.stderrByteLimit,
+      );
+      publishStreamControls([stdoutControl, stderrControl]);
 
       // The driver exposes `writeStdin` / `closeStdin` closures (see
       // drivers/bwrap.js) so the writer adapter does not need to
@@ -502,166 +1011,225 @@ export const makeSandboxFactory = ({ drivers, scratchProvider }) => {
         extDriverProc.closeStdin,
       );
 
+      const completion = (async () => {
+        await null;
+        let status;
+        try {
+          status = await Promise.race([driverProc.wait(), containmentFailed]);
+        } catch (e) {
+          const failure = makeError(
+            X`sandbox process wait failed: ${q(/** @type {Error} */ (e).message)}`,
+          );
+          await killAndReap(failure);
+          throw failure;
+        } finally {
+          if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);
+        }
+        await boundedDrain();
+        if (terminalError !== undefined) {
+          await killAndReap(terminalError);
+          throw terminalError;
+        }
+        return status;
+      })().finally(() => liveProcesses.delete(lease));
+      completion.catch(() => undefined);
+
       /** @type {ProcessHandle} */
       const procHandle = /** @type {any} */ (
         makeExo('SandboxProcess', ProcessHandleInterface, {
           help: () => PROCESS_HELP,
           pid: () => driverProc.pid,
           stdin: () => stdinRef,
-          stdout: () => stdoutRef,
-          stderr: () => stderrRef,
-          wait: () => driverProc.wait(),
+          stdout: () => stdoutControl.reader,
+          stderr: () => stderrControl.reader,
+          wait: () => completion,
+          // The interface guard narrows `signal` to a TerminationSignal
+          // and `killAndReap` supplies the default, so this forwards
+          // verbatim rather than re-defaulting.
           kill: async signal => {
-            await driverProc.kill(signal);
+            await killAndReap(makeError(X`sandbox process cancelled`), signal);
           },
         })
       );
-
-      const entry = {
-        proc: undefined,
-        driverProc,
-        processHandle: procHandle,
-      };
-      liveProcesses.add(entry);
-      driverProc.wait().finally(() => liveProcesses.delete(entry));
       return procHandle;
     };
 
     /**
-     * @param {MountCap} cap
-     * @param {string} innerPath
-     * @param {MountMode} [mode]
-     * @returns {MountHandle}
+     * Report the slice's policy attestation.
+     *
+     * `assertRunning` first: an attestation is a statement about a
+     * slice that is still confined by what it describes, and a disposed
+     * slice is not confined by anything.
+     *
+     * @returns {Promise<import('./types.js').SlicePolicyAttestation>}
      */
-    const makeMountHandle = (cap, innerPath, mode = 'ro') => {
-      let unmounted = false;
-      /** @type {MountHandle} */
-      const m = /** @type {any} */ (
-        makeExo('SandboxMount', /** @type {any} */ (MountHandleInterface), {
-          help: () => MOUNT_HELP,
-          innerPath: () => innerPath,
-          cap: () => /** @type {any} */ (cap),
-          mode: () => mode,
-          unmount: async () => {
-            unmounted = true;
-            liveMounts.delete(m);
-          },
-        })
-      );
-      void unmounted;
-      liveMounts.add(m);
-      return m;
-    };
-
-    /**
-     * @param {MountCap} cap
-     * @param {string} innerPath
-     * @param {MountMode} [mode]
-     */
-    const mountInSlice = async (cap, innerPath, mode = 'ro') => {
-      if (disposed) throw makeError(X`sandbox handle has been disposed`);
-      // Phase 1 only supports mounts declared at slice construction;
-      // dynamic mounts after the fact would require remounting bwrap.
-      // We still mint a tracker so dispose() can iterate.
-      return makeMountHandle(cap, innerPath, mode);
-    };
-
-    /**
-     * @param {string} innerPath
-     */
-    const scratchInSlice = async innerPath => {
-      if (disposed) throw makeError(X`sandbox handle has been disposed`);
-      // Lifecycle is bound to the slice; the daemon's scratch GC
-      // sweeps the host directory when the cap is unpinned.
-      const scratchCap = /** @type {MountCap} */ (
-        await E(scratchProvider).provideScratchMount(
-          `sandbox-scratch-${innerPath.replace(/[^a-zA-Z0-9-]/g, '-')}`,
-        )
-      );
-      return makeMountHandle(scratchCap, innerPath, 'rw');
-    };
-
-    /**
-     * @param {string} innerPath
-     */
-    const openInSlice = async innerPath => {
-      throw makeError(
-        X`open(${q(innerPath)}) requires a ReadableFile cap from the slice driver; not implemented before Phase 2`,
-      );
-    };
-
-    const forkSlice = async () => {
-      throw makeError(X`fork not implemented before Phase 3`);
-    };
-
-    const resetSlice = async () => {
-      // Kill all processes; keep mounts.
-      const reaps = [];
-      for (const entry of liveProcesses) {
-        reaps.push(entry.driverProc.kill('SIGTERM'));
+    const attestPolicy = async () => {
+      assertRunning();
+      if (driver.policy === undefined) {
+        throw makeError(
+          X`backend ${q(driver.name)} cannot attest a slice policy`,
+        );
       }
-      await Promise.all(reaps);
+      return driver.policy(driverSlice);
     };
 
-    const disposeSlice = async () => {
-      await null;
-      if (disposed) return;
-      disposed = true;
-
-      // SIGTERM every live process in parallel.
-      const procs = [...liveProcesses];
-      await Promise.all(
-        procs.map(entry =>
-          // eslint-disable-next-line no-empty-function
-          entry.driverProc.kill('SIGTERM').catch(() => {}),
-        ),
-      );
-
-      // Wait up to KILL_GRACE_MS for graceful shutdown, then SIGKILL.
-      const graceTimer = new Promise(resolve =>
-        setTimeout(resolve, KILL_GRACE_MS),
-      );
-      await Promise.race([
-        Promise.all(procs.map(e => e.driverProc.wait().catch(() => null))),
-        graceTimer,
-      ]);
-      await Promise.all(
-        procs
-          .filter(entry => liveProcesses.has(entry))
-          .map(entry =>
-            // eslint-disable-next-line no-empty-function
-            entry.driverProc.kill('SIGKILL').catch(() => {}),
-          ),
-      );
-
-      // Unmount any tracked mounts in parallel.
-      await Promise.all(
-        // eslint-disable-next-line no-empty-function
-        [...liveMounts].map(m =>
-          E(m)
-            .unmount()
-            .catch(() => {}),
-        ),
-      );
-
-      await driver.teardown(driverSlice);
+    /**
+     * Permanently stop admission and start or share a cleanup attempt.
+     * Failed attempts retain the handle for retry. Historical process errors
+     * remain on their process promises; current driver release proves disposal.
+     *
+     * @param {Error} reason
+     * @returns {Promise<void>}
+     */
+    const beginDispose = reason => {
+      stoppingReason ??= reason;
+      const stopReason = stoppingReason;
+      if (disposePromise === undefined) {
+        const leases = [...liveProcesses];
+        disposePromise = (async () => {
+          // Independent lease failures must not prevent driver cleanup.
+          await Promise.allSettled(
+            leases.map(lease => lease.killAndReap(stopReason)),
+          );
+          // Only the driver can prove that pending acquisitions and retained
+          // processes are released, even when their historical waits failed.
+          try {
+            await driver.teardown(driverSlice);
+          } catch (error) {
+            const failure =
+              error instanceof Error ? error : makeError(X`${q(error)}`);
+            throw makeError(
+              X`sandbox dispose could not prove containment: ${q(failure.message)}`,
+              undefined,
+              { cause: failure },
+            );
+          }
+          slices.release(sliceId, cleanupOwned);
+          liveClosers.delete(cleanupOwned);
+        })().catch(error => {
+          disposePromise = undefined;
+          throw error;
+        });
+      }
+      return disposePromise;
     };
 
-    /** @type {SandboxHandle} */
-    const handle = /** @type {any} */ (
-      makeExo('SandboxHandle', SandboxHandleInterface, {
-        help: () => `${HANDLE_HELP_BASE}\n${sliceRuntimeReport}`,
-        spawn: spawnProc,
-        mount: mountInSlice,
-        scratch: scratchInSlice,
-        open: openInSlice,
-        fork: forkSlice,
-        reset: resetSlice,
-        dispose: disposeSlice,
-      })
+    const disposeSlice = () =>
+      beginDispose(makeError(X`sandbox handle disposed`));
+    disposeOwned = disposeSlice;
+
+    const sharedMethods = {
+      help: () =>
+        nativeOnly
+          ? `Native sandbox with static mounts. Methods: help, spawn, policy, dispose.\n${sliceRuntimeReport}`
+          : `${HANDLE_HELP_BASE}\n${sliceRuntimeReport}`,
+      spawn: (argv, spawnOptions = {}) => {
+        if (nativeOnly) assertCopyData(harden(spawnOptions));
+        return spawnProc(argv, spawnOptions);
+      },
+      policy: attestPolicy,
+      dispose: disposeSlice,
+    };
+    const mintedHandle = /** @type {NativeSandboxHandle | SandboxHandle} */ (
+      /** @type {unknown} */ (
+        nativeOnly
+          ? makeExo('NativeSandboxHandle', NativeHandleInterface, sharedMethods)
+          : makeExo('SandboxHandle', SandboxHandleInterface, sharedMethods)
+      )
     );
+    // The owner may have been lost while this slice was being built, in
+    // which case the cancellation sweep below has already run past this
+    // handle: reject publication and let the acquisition wrapper clean up.
+    const lostDuringMake = ownerLost;
+    if (lostDuringMake !== undefined) {
+      throw ownerCancelledError(lostDuringMake);
+    }
+    return mintedHandle;
+  };
 
-    return handle;
+  /**
+   * @overload
+   * @param {SandboxMakeOpts} opts
+   * @param {() => Promise<Pick<SliceSpec, 'rootfs' | 'mounts' | 'scratchHostPath'>>} resolvePaths
+   * @param {false} nativeOnly
+   * @returns {Promise<SandboxHandle>}
+   */
+  /**
+   * @overload
+   * @param {NativeSandboxMakeOpts} opts
+   * @param {() => Promise<Pick<SliceSpec, 'rootfs' | 'mounts' | 'scratchHostPath'>>} resolvePaths
+   * @param {true} nativeOnly
+   * @returns {Promise<NativeSandboxHandle>}
+   */
+  /**
+   * @param {SandboxMakeOpts | NativeSandboxMakeOpts} opts
+   * @param {() => Promise<Pick<SliceSpec, 'rootfs' | 'mounts' | 'scratchHostPath'>>} resolvePaths
+   * @param {boolean} nativeOnly
+   */
+  const makeOwned = (opts, resolvePaths, nativeOnly) =>
+    acquire(async sliceId => {
+      try {
+        return await buildSlice(opts, sliceId, resolvePaths, nativeOnly);
+      } catch (error) {
+        try {
+          await slices.stop(sliceId);
+        } catch (cleanupError) {
+          throw new AggregateError(
+            [error, cleanupError],
+            'Sandbox construction cleanup pending',
+          );
+        }
+        throw error;
+      }
+    });
+
+  /** @param {SandboxMakeOpts} opts */
+  const make = opts => {
+    requireScratchProvider();
+    return makeOwned(opts, () => resolvePathsFromCaps(opts), false);
+  };
+
+  /** @param {NativeSandboxMakeOpts} opts */
+  const makeResolved = opts => {
+    const approved = harden(opts);
+    assertCopyData(approved);
+    return makeOwned(
+      approved,
+      async () =>
+        harden({
+          rootfs: approved.rootfs,
+          mounts: [...(approved.mounts ?? [])],
+          scratchHostPath: approved.scratchHostPath ?? '',
+        }),
+      true,
+    );
+  };
+
+  /**
+   * Host-only shutdown. Fence immediately and stop existing slices even while
+   * another acquisition is pending. Registry drain accounts for late arrivals.
+   * Failures retain ownership; only a successful close is cached permanently.
+   * @param {Error} [reason]
+   * @returns {Promise<void>}
+   */
+  const close = (reason = makeError(X`sandbox factory closed`)) => {
+    ownerLost ??= reason;
+    if (closeFlight !== undefined) return closeFlight;
+    const drained = slices.shutdown();
+    const stopping = [...liveClosers].map(cleanup => cleanup());
+    closeFlight = (async () => {
+      const results = await Promise.allSettled([drained, ...stopping]);
+      const failures = results
+        .filter(result => result.status === 'rejected')
+        .map(result => result.reason);
+      if (failures.length) {
+        throw new AggregateError(failures, 'Sandbox factory shutdown pending');
+      }
+    })().catch(error => {
+      closeFlight = undefined;
+      throw error;
+    });
+    return closeFlight;
   };
 
   /**
@@ -678,7 +1246,47 @@ export const makeSandboxFactory = ({ drivers, scratchProvider }) => {
     return text;
   };
 
-  return /** @type {SandboxFactory} */ (
+  if (context !== undefined) {
+    // `whenCancelled` is typed `() => Promise<never>` (see
+    // `packages/daemon/src/types.d.ts`, `FarContext`): it never
+    // fulfills, so `.catch` is the idiomatic way to hook it up, not a
+    // sign that only errors are being handled here.
+    //
+    // Three different events land in this handler, and all three are
+    // deliberately treated as "the owner is gone":
+    //   1. the owner really was cancelled — the intended case;
+    //   2. the CapTP connection to the owner dropped, so the promise
+    //      rejects as disconnected rather than as cancelled;
+    //   3. `context` does not implement `whenCancelled` at all, so the
+    //      send rejects immediately with a method-missing error.
+    // Failing to *observe* cancellation is not the same event as
+    // cancellation, but for a sandbox the safe collapse is the fail-
+    // closed one: a slice that has lost contact with the owner whose
+    // authority it runs on must stop running that owner's code, and a
+    // factory that cannot tell whether its owner is alive must stop
+    // minting slices. Case 3 is a construction bug, and burning the
+    // factory immediately is how it gets noticed.
+    //
+    // Non-goal for now: distinguishing a transient disconnect from a
+    // real cancellation and reconnecting across it. That needs a
+    // reconnect-aware context (and a policy for what a slice may keep
+    // doing while unreachable); revisit it when we need a sandbox to
+    // survive a disconnection rather than fail closed on one. Until
+    // then, the reason is carried into `ownerLost` so a later `make()`
+    // says which of the three happened.
+    E(context)
+      .whenCancelled()
+      .catch(reason => {
+        const lost = makeError(
+          X`sandbox factory owner is no longer reachable: ${q(/** @type {Error | undefined} */ (reason)?.message ?? reason)}`,
+        );
+        // The host kit retains retry authority if automatic cleanup fails.
+        // No new admission can occur after this close attempt begins.
+        return close(lost).catch(() => undefined);
+      });
+  }
+
+  const factory = /** @type {SandboxFactory} */ (
     /** @type {unknown} */ (
       makeExo('SandboxFactory', SandboxFactoryInterface, {
         help,
@@ -687,5 +1295,20 @@ export const makeSandboxFactory = ({ drivers, scratchProvider }) => {
       })
     )
   );
+  return harden({ factory, makeResolved, close });
+};
+harden(makeSandboxFactoryKit);
+
+/**
+ * Convenience constructor for callers that only need the public factory.
+ * Runtime resource owners must retain the kit and await close before release.
+ * @param {MakeSandboxFactoryInput} input
+ * @param {{ makeDelay?: typeof delay }} [powers]
+ * @returns {SandboxFactory}
+ */
+export const makeSandboxFactory = (input, powers) => {
+  input.scratchProvider !== null ||
+    Fail`Sandbox factory requires a scratch provider`;
+  return makeSandboxFactoryKit(input, powers).factory;
 };
 harden(makeSandboxFactory);

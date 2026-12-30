@@ -1,11 +1,11 @@
-/* global globalThis, process */
 import fs from 'fs';
 import url from 'url';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import harden from '@endo/harden';
-import { E, Far } from '@endo/far';
+import { E } from '@endo/eventual-send';
+import { Far } from '@endo/pass-style';
 import { makeExo } from '@endo/exo';
 import { M } from '@endo/patterns';
 import { makeArchive as makeCompartmentArchive } from '@endo/compartment-mapper';

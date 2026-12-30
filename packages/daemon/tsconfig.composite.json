@@ -21,6 +21,12 @@
       "path": "../compartment-mapper/tsconfig.composite.json"
     },
     {
+      "path": "../crc32/tsconfig.composite.json"
+    },
+    {
+      "path": "../daemon-cas/tsconfig.composite.json"
+    },
+    {
       "path": "../errors/tsconfig.composite.json"
     },
     {
@@ -30,16 +36,34 @@
       "path": "../exo/tsconfig.composite.json"
     },
     {
+      "path": "../exo-git/tsconfig.composite.json"
+    },
+    {
+      "path": "../exo-http-client/tsconfig.composite.json"
+    },
+    {
+      "path": "../exo-shell/tsconfig.composite.json"
+    },
+    {
       "path": "../exo-stream/tsconfig.composite.json"
     },
     {
       "path": "../far/tsconfig.composite.json"
     },
     {
+      "path": "../git/tsconfig.composite.json"
+    },
+    {
       "path": "../harden/tsconfig.composite.json"
     },
     {
+      "path": "../helpdown/tsconfig.composite.json"
+    },
+    {
       "path": "../hex/tsconfig.composite.json"
+    },
+    {
+      "path": "../host-spawner/tsconfig.composite.json"
     },
     {
       "path": "../import-bundle/tsconfig.composite.json"
@@ -54,10 +78,25 @@
       "path": "../netstring/tsconfig.composite.json"
     },
     {
+      "path": "../ocapn/tsconfig.composite.json"
+    },
+    {
+      "path": "../ocapn-noise/tsconfig.composite.json"
+    },
+    {
+      "path": "../pass-style/tsconfig.composite.json"
+    },
+    {
       "path": "../patterns/tsconfig.composite.json"
     },
     {
+      "path": "../platform/tsconfig.composite.json"
+    },
+    {
       "path": "../promise-kit/tsconfig.composite.json"
+    },
+    {
+      "path": "../sha256/tsconfig.composite.json"
     },
     {
       "path": "../stream/tsconfig.composite.json"
@@ -67,6 +106,9 @@
     },
     {
       "path": "../tar/tsconfig.composite.json"
+    },
+    {
+      "path": "../utf8/tsconfig.composite.json"
     },
     {
       "path": "../where/tsconfig.composite.json"

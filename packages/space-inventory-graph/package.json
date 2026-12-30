@@ -32,18 +32,11 @@
     "lint:eslint": "eslint '**/*.js'"
   },
   "dependencies": {
+    "@endo/eventual-send": "workspace:^",
     "@endo/far": "workspace:^",
     "@endo/harden": "workspace:^"
   },
   "devDependencies": {
     "eslint": "catalog:dev"
-  },
-  "eslintConfig": {
-    "extends": [
-      "plugin:@endo/internal"
-    ],
-    "env": {
-      "browser": true
-    }
   }
 }

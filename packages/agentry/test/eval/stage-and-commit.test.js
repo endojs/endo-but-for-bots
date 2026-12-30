@@ -12,16 +12,60 @@ import {
   registerFauxProvider,
   fauxAssistantMessage,
   fauxToolCall,
-} from '@earendil-works/pi-ai';
+} from '@earendil-works/pi-ai/compat';
 
 import {
-  makeStageAndCommitScenario,
+  makeRunMetricsRecorder,
   runGitScenario,
 } from '../../src/eval/index.js';
+import { makeStageAndCommitScenario } from '../../src/eval/scenarios/stage-and-commit/index.js';
+import { stageAndCommitSource } from '../../src/eval/scenarios/stage-and-commit/reference.js';
 import { readText } from '../_eval-fixture.js';
 import { provisionStageAndCommitRepo } from './_stage-and-commit-repo.js';
 
-/** @import { Model } from '@earendil-works/pi-ai' */
+/** @import { AssistantMessage, Model, Usage } from '@earendil-works/pi-ai' */
+
+/**
+ * @typedef {Omit<Partial<Usage>, 'cost'> & {
+ *   reasoning?: number,
+ *   cost?: Partial<Usage['cost']>,
+ * }} PartialUsage
+ */
+
+/**
+ * @param {PartialUsage} fields
+ * @returns {Usage & { reasoning?: number }}
+ */
+const usage = fields => ({
+  input: fields.input ?? 0,
+  output: fields.output ?? 0,
+  cacheRead: fields.cacheRead ?? 0,
+  cacheWrite: fields.cacheWrite ?? 0,
+  reasoning: fields.reasoning ?? 0,
+  totalTokens: fields.totalTokens ?? 0,
+  cost: {
+    input: fields.cost?.input ?? 0,
+    output: fields.cost?.output ?? 0,
+    cacheRead: fields.cost?.cacheRead ?? 0,
+    cacheWrite: fields.cost?.cacheWrite ?? 0,
+    total: fields.cost?.total ?? 0,
+  },
+});
+
+/**
+ * @param {Usage & { reasoning?: number }} messageUsage
+ * @returns {AssistantMessage}
+ */
+const assistantMessageWithUsage = messageUsage => ({
+  role: 'assistant',
+  content: [],
+  api: 'faux',
+  provider: 'faux',
+  model: 'faux-model',
+  usage: messageUsage,
+  stopReason: 'stop',
+  timestamp: 0,
+});
 
 /**
  * Register a per-test faux pi-ai provider seeded with `responses` and return
@@ -42,28 +86,6 @@ const fauxModel = (t, responses) => {
 };
 
 /**
- * Source the faux model "writes" into a single execute call: find the target
- * path's status row, stage it, and commit with `message`. This is the reference
- * solution a competent code-mode agent would converge on; the live eval scores
- * a real model against the same outcome.
- *
- * @param {string} filePath
- * @param {string} message
- * @returns {string}
- */
-const stageAndCommitSource = (filePath, message) => `\
-(async () => {
-  const rows = await E(git).status();
-  const row = rows.find(candidate => candidate.path === ${JSON.stringify(filePath)});
-  if (row === undefined) {
-    throw new Error('target path not found in git status');
-  }
-  await E(git).add([row.entry]);
-  const commit = await E(git).commit(${JSON.stringify(message)});
-  return commit.summary;
-})()`;
-
-/**
  * A faux-model source that overwrites the target path with the WRONG bytes
  * before staging and committing it with the RIGHT message. The working tree's
  * `wrongContent` replaces the fixture's correct content, so the commit lands the
@@ -82,14 +104,14 @@ const stageWrongContentAndCommitSource = (filePath, wrongContent, message) => `\
   await E(root).write(${JSON.stringify(filePath)}, ${JSON.stringify(
     wrongContent,
   )});
-  const rows = await E(git).status();
-  const row = rows.find(candidate => candidate.path === ${JSON.stringify(
+  const status = await E(git).status();
+  const row = status.entries.find(candidate => candidate.path === ${JSON.stringify(
     filePath,
   )});
   if (row === undefined) {
     throw new Error('target path not found in git status');
   }
-  await E(git).add([row.entry]);
+  await E(git).add([row.path]);
   const commit = await E(git).commit(${JSON.stringify(message)});
   return commit.summary;
 })()`;
@@ -99,13 +121,76 @@ const stageWrongContentAndCommitSource = (filePath, wrongContent, message) => `\
  * @param {string} source
  * @returns {Model<string>}
  */
-const executeOnceModel = (t, source) =>
+const evaluateOnceModel = (t, source) =>
   fauxModel(t, [
-    fauxAssistantMessage(fauxToolCall('execute', { source }), {
+    fauxAssistantMessage(fauxToolCall('evaluate', { source }), {
       stopReason: 'toolUse',
     }),
     fauxAssistantMessage('done'),
   ]);
+
+test('run metrics recorder sums assistant usage and tool errors', t => {
+  const recorder = makeRunMetricsRecorder();
+  const first = assistantMessageWithUsage(
+    usage({
+      input: 11,
+      output: 13,
+      cacheRead: 17,
+      cacheWrite: 19,
+      reasoning: 29,
+      totalTokens: 60,
+      cost: { total: 23 },
+    }),
+  );
+  const second = assistantMessageWithUsage(
+    usage({
+      input: 2,
+      output: 3,
+      cacheRead: 5,
+      cacheWrite: 7,
+      reasoning: 11,
+      totalTokens: 17,
+      cost: { total: 4 },
+    }),
+  );
+
+  recorder.listener({ type: 'agent_start' });
+  recorder.listener({ type: 'message_end', message: first });
+  recorder.listener({ type: 'message_end', message: second });
+  recorder.listener({ type: 'turn_end', message: first, toolResults: [] });
+  recorder.listener({ type: 'turn_end', message: second, toolResults: [] });
+  recorder.listener({
+    type: 'tool_execution_end',
+    toolCallId: 'call-1',
+    toolName: 'evaluate',
+    result: {},
+    isError: false,
+  });
+  recorder.listener({
+    type: 'tool_execution_end',
+    toolCallId: 'call-2',
+    toolName: 'evaluate',
+    result: {},
+    isError: true,
+  });
+  recorder.listener({ type: 'agent_end', messages: [first, second] });
+
+  const metrics = recorder.snapshot();
+  t.deepEqual(metrics.usage, {
+    input: 13,
+    output: 16,
+    cacheRead: 22,
+    cacheWrite: 26,
+    reasoning: 40,
+    totalTokens: 77,
+    cost: { total: 27 },
+  });
+  t.is(metrics.turns, 2);
+  t.is(metrics.assistantMessages, 2);
+  t.is(metrics.toolExecutions, 2);
+  t.is(metrics.toolExecutionErrors, 1);
+  t.true(metrics.wallTimeMs >= 0);
+});
 
 test('outcome assertion passes when the scripted run reaches the target end-state', async t => {
   const scenario = makeStageAndCommitScenario();
@@ -113,17 +198,22 @@ test('outcome assertion passes when the scripted run reaches the target end-stat
     path: scenario.expected.path,
     content: scenario.expected.content,
   });
-  const model = executeOnceModel(
+  const model = evaluateOnceModel(
     t,
     stageAndCommitSource(scenario.expected.path, scenario.expected.message),
   );
+  /** @type {string[]} */
+  const events = [];
 
-  const { outcome } = await runGitScenario({
+  const { outcome, metrics } = await runGitScenario({
     model,
     workspace,
     git,
     scenario,
     readText,
+    onEvent: event => {
+      events.push(event.type);
+    },
   });
 
   t.true(
@@ -140,6 +230,23 @@ test('outcome assertion passes when the scripted run reaches the target end-stat
       ['worktree-clean', true],
     ],
   );
+  t.is(metrics.turns, 2);
+  t.is(metrics.assistantMessages, 2);
+  t.is(metrics.toolExecutions, 1);
+  t.is(metrics.toolExecutionErrors, 0);
+  t.true(metrics.usage.input > 0);
+  t.true(metrics.usage.output > 0);
+  t.is(
+    metrics.usage.totalTokens,
+    metrics.usage.input +
+      metrics.usage.output +
+      metrics.usage.cacheRead +
+      metrics.usage.cacheWrite,
+  );
+  t.true(metrics.wallTimeMs >= 0);
+  t.true(events.includes('agent_start'));
+  t.true(events.includes('tool_execution_start'));
+  t.true(events.includes('agent_end'));
 });
 
 test('outcome assertion fails the commit-message check when the wrong message is used', async t => {
@@ -149,7 +256,7 @@ test('outcome assertion fails the commit-message check when the wrong message is
     content: scenario.expected.content,
   });
   // The run stages and commits the right file with the WRONG message.
-  const model = executeOnceModel(
+  const model = evaluateOnceModel(
     t,
     stageAndCommitSource(scenario.expected.path, 'chore: wrong message'),
   );
@@ -183,7 +290,7 @@ test('outcome assertion fails the file-content check when the wrong content is c
   // `file-content` check: the file is tracked at HEAD and the message matches,
   // but the committed content differs from the target.
   const wrongContent = `${scenario.expected.content}DIVERGED\n`;
-  const model = executeOnceModel(
+  const model = evaluateOnceModel(
     t,
     stageWrongContentAndCommitSource(
       scenario.expected.path,
@@ -218,7 +325,7 @@ test('outcome assertion fails when the agent never commits the file', async t =>
     path: scenario.expected.path,
     content: scenario.expected.content,
   });
-  // The model answers in prose without ever calling execute: the working tree
+  // The model answers in prose without ever calling evaluate: the working tree
   // is untouched, so the target file stays untracked.
   const model = fauxModel(t, [
     fauxAssistantMessage('I will not touch the repo.'),

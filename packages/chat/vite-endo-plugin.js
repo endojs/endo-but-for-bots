@@ -25,6 +25,9 @@ const irohUrl = pathToFileURL(
 const wsRelayUrl = pathToFileURL(
   path.join(repoRoot, 'packages/daemon/src/networks/ws-relay.js'),
 ).href;
+const ocapnUrl = pathToFileURL(
+  path.join(repoRoot, 'packages/daemon/src/networks/ocapn.js'),
+).href;
 
 // Bootstrap specifiers for AI agent setup scripts
 const lalSetupUrl = pathToFileURL(
@@ -43,14 +46,17 @@ const jaineSetupUrl = pathToFileURL(
 // would later fail with "No corresponding formula for (an
 // object)"); the daemon has to formulate them via the module
 // recipe so they're durable in the inventory.
+//
+// `@endo/endo-fs` was retired into `@endo/platform/fs/extended`, so these
+// resolve to the platform package's caplet modules.
 const endoFsInMemoryUrl = pathToFileURL(
-  path.join(repoRoot, 'packages/endo-fs/src/in-memory-module.js'),
+  path.join(repoRoot, 'packages/platform/src/fs/extended/in-memory-module.js'),
 ).href;
 const endoFsReadonlyUrl = pathToFileURL(
-  path.join(repoRoot, 'packages/endo-fs/src/readonly-module.js'),
+  path.join(repoRoot, 'packages/platform/src/fs/extended/readonly-module.js'),
 ).href;
 const endoFsLayerUrl = pathToFileURL(
-  path.join(repoRoot, 'packages/endo-fs/src/layer-module.js'),
+  path.join(repoRoot, 'packages/platform/src/fs/extended/layer-module.js'),
 ).href;
 
 // Path to the endo CLI in this repo
@@ -264,6 +270,7 @@ export const makeEndoPlugin = () => {
           'import.meta.env.TCP_NETSTRING_PATH': JSON.stringify(tcpNetstringUrl),
           'import.meta.env.IROH_PATH': JSON.stringify(irohUrl),
           'import.meta.env.WS_RELAY_PATH': JSON.stringify(wsRelayUrl),
+          'import.meta.env.OCAPN_PATH': JSON.stringify(ocapnUrl),
           'import.meta.env.ENDO_FS_IN_MEMORY_PATH':
             JSON.stringify(endoFsInMemoryUrl),
           'import.meta.env.ENDO_FS_READONLY_PATH':
@@ -321,7 +328,7 @@ export const makeEndoPlugin = () => {
           });
           res.writeHead(302, { Location: `/#${fragment}` });
           res.end();
-        } catch (error) {
+        } catch (_error) {
           res.statusCode = 503;
           res.end('Daemon not available');
         }

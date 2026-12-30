@@ -1,0 +1,41 @@
+# engine=ironhorse features=default corpus=staging/sm/Iterator/prototype/map tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Iterator/prototype/map/call-next-on-iterator-while-iterating.js sloppy pass
+staging/sm/Iterator/prototype/map/call-next-on-iterator-while-iterating.js strict pass
+staging/sm/Iterator/prototype/map/clobber-symbol.js sloppy pass
+staging/sm/Iterator/prototype/map/clobber-symbol.js strict pass
+staging/sm/Iterator/prototype/map/interleaved-map-calls.js sloppy pass
+staging/sm/Iterator/prototype/map/interleaved-map-calls.js strict pass
+staging/sm/Iterator/prototype/map/length.js sloppy pass
+staging/sm/Iterator/prototype/map/length.js strict pass
+staging/sm/Iterator/prototype/map/map.js sloppy pass
+staging/sm/Iterator/prototype/map/map.js strict pass
+staging/sm/Iterator/prototype/map/mapper-not-callable-throw.js sloppy pass
+staging/sm/Iterator/prototype/map/mapper-not-callable-throw.js strict pass
+staging/sm/Iterator/prototype/map/mutate-iterator-after-done.js sloppy pass
+staging/sm/Iterator/prototype/map/mutate-iterator-after-done.js strict pass
+staging/sm/Iterator/prototype/map/mutate-iterator.js sloppy pass
+staging/sm/Iterator/prototype/map/mutate-iterator.js strict pass
+staging/sm/Iterator/prototype/map/name.js sloppy pass
+staging/sm/Iterator/prototype/map/name.js strict pass
+staging/sm/Iterator/prototype/map/output-at-generator-end.js sloppy pass
+staging/sm/Iterator/prototype/map/output-at-generator-end.js strict pass
+staging/sm/Iterator/prototype/map/pass-lastValue-to-next.js sloppy pass
+staging/sm/Iterator/prototype/map/pass-lastValue-to-next.js strict pass
+staging/sm/Iterator/prototype/map/proxy-abrupt-completion-in-iteratorValue.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«\"get: map\\nget: next\\nget: return\\nclose iterator\"», «\"get: map\\nget: next\"») to be true"
+staging/sm/Iterator/prototype/map/proxy-abrupt-completion-in-iteratorValue.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«\"get: map\\nget: next\\nget: return\\nclose iterator\"», «\"get: map\\nget: next\"») to be true"
+staging/sm/Iterator/prototype/map/proxy-abrupt-completion-in-yield.js sloppy pass
+staging/sm/Iterator/prototype/map/proxy-abrupt-completion-in-yield.js strict pass
+staging/sm/Iterator/prototype/map/proxy-abrupt-completion.js sloppy pass
+staging/sm/Iterator/prototype/map/proxy-abrupt-completion.js strict pass
+staging/sm/Iterator/prototype/map/proxy-accesses.js sloppy pass
+staging/sm/Iterator/prototype/map/proxy-accesses.js strict pass
+staging/sm/Iterator/prototype/map/reenter-map-generator-from-mapper.js sloppy pass
+staging/sm/Iterator/prototype/map/reenter-map-generator-from-mapper.js strict pass
+staging/sm/Iterator/prototype/map/this-not-iterator-throw.js sloppy pass
+staging/sm/Iterator/prototype/map/this-not-iterator-throw.js strict pass
+staging/sm/Iterator/prototype/map/this-value-array-throws.js sloppy pass
+staging/sm/Iterator/prototype/map/this-value-array-throws.js strict pass
+staging/sm/Iterator/prototype/map/throw-when-iterator-returns-non-object.js sloppy pass
+staging/sm/Iterator/prototype/map/throw-when-iterator-returns-non-object.js strict pass
+staging/sm/Iterator/prototype/map/values-pass-through-chained-maps-to-next.js sloppy pass
+staging/sm/Iterator/prototype/map/values-pass-through-chained-maps-to-next.js strict pass

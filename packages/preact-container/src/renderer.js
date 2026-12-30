@@ -1,6 +1,12 @@
 // @ts-check
 
-import { render as preactRender, Fragment, options, h } from 'preact';
+import {
+  render as preactRender,
+  Fragment,
+  isValidElement,
+  options,
+  h,
+} from 'preact';
 
 // Preact mangles its internal option-hook and vnode field names in its
 // published build (see preact's `mangle.json`). Because this package
@@ -539,6 +545,8 @@ function safeTargetSnapshot(node) {
         typeof node.value === 'boolean')
         ? node.value
         : undefined,
+    selectionStart:
+      typeof node.selectionStart === 'number' ? node.selectionStart : undefined,
     checked: 'checked' in node ? !!node.checked : undefined,
     selectedIndex: 'selectedIndex' in node ? node.selectedIndex : undefined,
   };
@@ -1371,7 +1379,7 @@ function walkSanitize(node, allowedTags, safeAttrs) {
     }
     return;
   }
-  if (!node || typeof node !== 'object' || node.constructor !== undefined) {
+  if (!isValidElement(node)) {
     return;
   }
   sanitizeVNode(node, allowedTags, safeAttrs);

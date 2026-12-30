@@ -24,9 +24,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    uses: $/.github/workflows/ci-changes.yml
+
   browser-tests:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['browser-tests']) }}
     timeout-minutes: 30
-    runs-on: ubuntu-latest
+    # The pinned Playwright release supports Ubuntu 24.04.
+    runs-on: ubuntu-24.04
     # This Chrome nightly image can no longer install browsers in Github CI for
     # lack of some system dependencies:
     #  Package 'libasound2' has no installation candidate
@@ -41,12 +47,16 @@ jobs:
     # env:
     #   HOME: /root # Firefox complains otherwise
     steps:
+      - name: Require successful change detection
+        if: needs.changes.result != 'success'
+        run: exit 1
+
       - name: Put unstable chrome where playwright would look for it
         run: mv /opt/google/chrome /opt/google/chrome-unstable
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Provide yarn # yarn is missing in the Selenium image
@@ -60,11 +70,11 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Install Playwright Browsers
         working-directory: browser-test
-        run: npx playwright install --with-deps
+        run: node node_modules/playwright/cli.js install --with-deps
       - name: Run Playwright tests
         working-directory: browser-test
-        run: npx playwright test
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        run: npm test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: browser-test-report

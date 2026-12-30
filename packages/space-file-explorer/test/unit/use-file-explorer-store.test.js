@@ -1,5 +1,4 @@
 // @ts-nocheck - Store hook test with happy-dom + the confined renderer.
-/* global globalThis */
 
 // Drives the `useFileExplorer` store hook through `@endo/preact-container`'s
 // confined renderer (the hook depends on `preact/hooks`, so it has to run inside
@@ -15,7 +14,8 @@
 import '@endo/init/debug.js';
 
 import test from 'ava';
-import { E, Far } from '@endo/far';
+import { E } from '@endo/eventual-send';
+import { Far } from '@endo/pass-style';
 import { readerFromIterator } from '@endo/exo-stream/reader-from-iterator.js';
 
 import { renderConfined, unmount, h } from '@endo/preact-container/renderer';

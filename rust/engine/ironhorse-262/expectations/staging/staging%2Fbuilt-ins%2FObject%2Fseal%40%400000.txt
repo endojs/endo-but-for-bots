@@ -1,0 +1,3 @@
+# engine=ironhorse features=default corpus=staging/built-ins/Object/seal tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/built-ins/Object/seal/seal-variable-length-typed-arrays.js sloppy skip:shared-positive-test-failure
+staging/built-ins/Object/seal/seal-variable-length-typed-arrays.js strict skip:shared-positive-test-failure

@@ -1,0 +1,13 @@
+# engine=ironhorse features=default corpus=built-ins/JSON/isRawJSON tip=be13516fb6441b950ba8a3df97eb34062c186972
+built-ins/JSON/isRawJSON/basic.js sloppy pass
+built-ins/JSON/isRawJSON/basic.js strict pass
+built-ins/JSON/isRawJSON/builtin.js sloppy pass
+built-ins/JSON/isRawJSON/builtin.js strict pass
+built-ins/JSON/isRawJSON/length.js sloppy pass
+built-ins/JSON/isRawJSON/length.js strict pass
+built-ins/JSON/isRawJSON/name.js sloppy pass
+built-ins/JSON/isRawJSON/name.js strict pass
+built-ins/JSON/isRawJSON/not-a-constructor.js sloppy pass
+built-ins/JSON/isRawJSON/not-a-constructor.js strict pass
+built-ins/JSON/isRawJSON/prop-desc.js sloppy pass
+built-ins/JSON/isRawJSON/prop-desc.js strict pass

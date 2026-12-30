@@ -1,0 +1,27 @@
+# engine=ironhorse features=default corpus=built-ins/Uint8Array/prototype/setFromHex tip=be13516fb6441b950ba8a3df97eb34062c186972
+built-ins/Uint8Array/prototype/setFromHex/descriptor.js sloppy pass
+built-ins/Uint8Array/prototype/setFromHex/descriptor.js strict pass
+built-ins/Uint8Array/prototype/setFromHex/detached-buffer.js sloppy pass
+built-ins/Uint8Array/prototype/setFromHex/detached-buffer.js strict pass
+built-ins/Uint8Array/prototype/setFromHex/illegal-characters.js sloppy pass
+built-ins/Uint8Array/prototype/setFromHex/illegal-characters.js strict pass
+built-ins/Uint8Array/prototype/setFromHex/length.js sloppy pass
+built-ins/Uint8Array/prototype/setFromHex/length.js strict pass
+built-ins/Uint8Array/prototype/setFromHex/name.js sloppy pass
+built-ins/Uint8Array/prototype/setFromHex/name.js strict pass
+built-ins/Uint8Array/prototype/setFromHex/nonconstructor.js sloppy pass
+built-ins/Uint8Array/prototype/setFromHex/nonconstructor.js strict pass
+built-ins/Uint8Array/prototype/setFromHex/results.js sloppy pass
+built-ins/Uint8Array/prototype/setFromHex/results.js strict pass
+built-ins/Uint8Array/prototype/setFromHex/string-coercion.js sloppy pass
+built-ins/Uint8Array/prototype/setFromHex/string-coercion.js strict pass
+built-ins/Uint8Array/prototype/setFromHex/subarray.js sloppy pass
+built-ins/Uint8Array/prototype/setFromHex/subarray.js strict pass
+built-ins/Uint8Array/prototype/setFromHex/target-size.js sloppy pass
+built-ins/Uint8Array/prototype/setFromHex/target-size.js strict pass
+built-ins/Uint8Array/prototype/setFromHex/throws-when-string-length-is-odd.js sloppy pass
+built-ins/Uint8Array/prototype/setFromHex/throws-when-string-length-is-odd.js strict pass
+built-ins/Uint8Array/prototype/setFromHex/throws-when-target-is-backed-by-immutable-arraybuffer.js sloppy pass
+built-ins/Uint8Array/prototype/setFromHex/throws-when-target-is-backed-by-immutable-arraybuffer.js strict pass
+built-ins/Uint8Array/prototype/setFromHex/writes-up-to-error.js sloppy pass
+built-ins/Uint8Array/prototype/setFromHex/writes-up-to-error.js strict pass

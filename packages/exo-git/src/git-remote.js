@@ -1,493 +1,63 @@
 // @ts-check
 /// <reference types="ses"/>
 
-import { q } from '@endo/errors';
+import { Fail, q } from '@endo/errors';
 import { makeExo } from '@endo/exo';
 import { E } from '@endo/eventual-send';
 
 import {
-  GitRemoteInterface,
+  assertGitCredentialForUrl,
+  gitCredentialFromMaterial,
+} from './git-credential.js';
+import {
+  captureGitRefPattern,
+  getGitRemotePullDestination,
+  gitRefspecMatchesPattern,
+  normalizeGitRef,
+  normalizeGitRemotePolicy,
+  normalizeGitRemoteUrl,
+  parseGitRefspec,
+  requireGitRemoteBoolean,
+  validateGitPushRefspec,
+} from './git-remote-policy.js';
+import { gitPairingTokenFor, isGitReadOnly } from './git.js';
+import {
+  gitRemoteControllerHelp,
+  gitRemoteHelp,
+  makeHelp,
+} from './help-text.js';
+import {
   GitRemoteControllerInterface,
+  GitRemoteInterface,
 } from './interfaces.js';
-import { getGitBackend, isGitReadOnly } from './git.js';
-import { assertGitCredentialForUrl } from './git-credential.js';
+import {
+  DEFAULT_REMOTE_REF_STRING_LIMIT,
+  DEFAULT_REMOTE_TEXT_LIMIT,
+  DEFAULT_REMOTE_UPDATED_REFS_LIMIT,
+  REMOTE_TEXT_MARKER_OVERHEAD,
+  boundGitRef,
+  boundRemoteOperationResult,
+  truncateRemoteText,
+} from './result-bounds.js';
 
 /**
- * @typedef {'fetch' | 'push'} GitDirection
+ * @import {
+ *   GitDirection,
+ *   GitRef,
+ *   GitRemote,
+ *   GitRemoteAuditEvent,
+ *   GitRemoteController,
+ *   GitRemoteCredential,
+ *   GitRemoteEndpoint,
+ *   GitRemoteKit,
+ *   NormalizedRemotePolicy,
+ *   RemoteCredentialHealth,
+ *   RemoteOperationResult,
+ *   RemotePolicy,
+ *   RemotePullResult,
+ *   RemoteSnapshot,
+ * } from './types.js'
  */
-
-/**
- * @typedef {object} GitRemotePolicy
- * @property {string} url
- *   Host-controlled remote endpoint URL.  Guests cannot mutate this
- *   field at call time; only `GitRemoteController.revoke()` or future
- *   controller methods adjust the binding.
- * @property {GitDirection[]} allowedDirections
- * @property {string[]} fetchRefspecs
- * @property {string[]} pushRefspecs
- * @property {string[]} [allowedBranches]
- * @property {boolean} [allowForcePush]
- * @property {boolean} [allowTags]
- * @property {boolean} [allowDelete]
- * @property {boolean} [allowLocalFileTransport]
- */
-
-/**
- * Audit-log entry shape.  Every entry carries `sequence` and `type`;
- * the additional fields are type-discriminated.  The union form below
- * narrows on `type` so consumers of `audit()` can branch without
- * casting.
- *
- * @typedef {object} GitRemoteAuditEventBase
- * @property {number} sequence
- */
-
-/**
- * @typedef {GitRemoteAuditEventBase & {
- *   type: 'create' | 'revoke' | 'policy',
- *   policy: ReturnType<() => GitRemotePolicy & { name: string }>,
- *   revoked: boolean,
- *   method?: string,
- * }} GitRemotePolicyAuditEvent
- */
-
-/**
- * @typedef {GitRemoteAuditEventBase & {
- *   type: 'fetch' | 'pull' | 'push',
- *   outcome: 'ok',
- *   updatedRefs?: unknown,
- *   integration?: 'up-to-date' | 'fast-forward' | 'merge' | 'rebase',
- *   head?: unknown,
- * }} GitRemoteOperationSuccessAuditEvent
- */
-
-/**
- * `appliedLocally` records that the pull's local integration step
- * mutated HEAD before a later policy / credential / revoke event
- * forced the operation to throw.  Callers learn the operation failed;
- * the audit log names which side effect already landed on the
- * worktree.
- *
- * @typedef {GitRemoteAuditEventBase & {
- *   type: 'fetch' | 'pull' | 'push',
- *   outcome: 'error',
- *   message: string,
- *   appliedLocally?: boolean,
- * }} GitRemoteOperationFailureAuditEvent
- */
-
-/**
- * @typedef {GitRemotePolicyAuditEvent
- *   | GitRemoteOperationSuccessAuditEvent
- *   | GitRemoteOperationFailureAuditEvent} GitRemoteAuditEvent
- */
-
-const DEFAULT_POLICY = harden(
-  /** @type {Required<Omit<GitRemotePolicy, 'allowedBranches' | 'url'>>} */ ({
-    allowedDirections: harden(['fetch']),
-    fetchRefspecs: harden([]),
-    pushRefspecs: harden([]),
-    allowForcePush: false,
-    allowTags: false,
-    allowDelete: false,
-    allowLocalFileTransport: false,
-  }),
-);
-
-/**
- * @param {unknown} value
- * @param {string} fieldName
- * @returns {string}
- */
-const requirePolicyString = (value, fieldName) => {
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(`${fieldName} must be a non-empty string`);
-  }
-  if (value.includes('\0')) {
-    throw new Error(`${fieldName} must not contain NUL bytes`);
-  }
-  return value;
-};
-harden(requirePolicyString);
-
-/**
- * Coerce-free read of a policy `allow*` flag.  An omitted flag falls
- * back to its hardened default; a present flag must be a real boolean.
- * Any non-boolean (`'false'`, `0`, `1`, `{}`) is rejected rather than
- * truthiness-coerced, so a policy can never silently enable an
- * authority it spelled with the wrong type.  Fail closed.
- *
- * @param {unknown} value
- * @param {boolean} fallback
- * @param {string} fieldName
- * @returns {boolean}
- */
-const requirePolicyBoolean = (value, fallback, fieldName) => {
-  if (value === undefined) {
-    return fallback;
-  }
-  if (typeof value !== 'boolean') {
-    throw new Error(`${fieldName} must be a boolean: ${q(value)}`);
-  }
-  return value;
-};
-harden(requirePolicyBoolean);
-
-/**
- * @param {unknown} value
- * @param {string} fieldName
- * @returns {string[]}
- */
-const requirePolicyStringArray = (value, fieldName) => {
-  if (!Array.isArray(value)) {
-    throw new Error(`${fieldName} must be an array of strings`);
-  }
-  return value.map((item, index) =>
-    requirePolicyString(item, `${fieldName}[${index}]`),
-  );
-};
-harden(requirePolicyStringArray);
-
-/**
- * @param {unknown} value
- * @param {boolean} [allowLocalFileTransport]
- * @returns {string}
- */
-const normalizeRemoteUrl = (value, allowLocalFileTransport = false) => {
-  const urlText = requirePolicyString(value, 'GitRemote policy.url');
-  let parsed;
-  try {
-    parsed = new URL(urlText);
-  } catch {
-    throw new Error(`GitRemote policy.url is not a valid URL: ${q(urlText)}`);
-  }
-  if (
-    parsed.protocol !== 'https:' &&
-    !(allowLocalFileTransport && parsed.protocol === 'file:')
-  ) {
-    throw new Error(
-      `GitRemote policy.url must use https: for the MVP transport: ${q(urlText)}`,
-    );
-  }
-  if (parsed.username !== '' || parsed.password !== '') {
-    throw new Error(
-      `GitRemote policy.url must not include embedded credentials: ${q(urlText)}`,
-    );
-  }
-  return urlText;
-};
-harden(normalizeRemoteUrl);
-
-/**
- * @param {unknown} value
- * @returns {GitDirection[]}
- */
-const normalizeDirections = value => {
-  const directions = requirePolicyStringArray(
-    value || DEFAULT_POLICY.allowedDirections,
-    'GitRemote policy.allowedDirections',
-  );
-  if (directions.length === 0) {
-    throw new Error('GitRemote policy.allowedDirections must not be empty');
-  }
-  for (const direction of directions) {
-    if (direction !== 'fetch' && direction !== 'push') {
-      throw new Error(
-        `GitRemote policy.allowedDirections contains invalid direction ${q(direction)}`,
-      );
-    }
-  }
-  return harden(/** @type {GitDirection[]} */ ([...new Set(directions)]));
-};
-harden(normalizeDirections);
-
-/**
- * @param {string} ref
- * @param {string} fieldName
- */
-const assertQualifiedRef = (ref, fieldName) => {
-  if (!ref.startsWith('refs/')) {
-    throw new Error(
-      `${fieldName} must be fully qualified under refs/: ${q(ref)}`,
-    );
-  }
-  if (
-    ref.includes('..') ||
-    ref.includes('\\') ||
-    ref.includes('//') ||
-    ref.endsWith('/') ||
-    ref.includes('@{')
-  ) {
-    throw new Error(`${fieldName} contains an invalid git ref: ${q(ref)}`);
-  }
-};
-harden(assertQualifiedRef);
-
-/**
- * @param {string} ref
- */
-const isTagRef = ref => ref.startsWith('refs/tags/');
-harden(isTagRef);
-
-/**
- * @param {string} ref
- */
-const wildcardCount = ref => [...ref].filter(ch => ch === '*').length;
-harden(wildcardCount);
-
-/**
- * @param {string} src
- * @param {string} dst
- * @param {string} fieldName
- */
-const assertWildcardShape = (src, dst, fieldName) => {
-  const srcWildcards = wildcardCount(src);
-  const dstWildcards = wildcardCount(dst);
-  if (srcWildcards > 1 || dstWildcards > 1) {
-    throw new Error(`${fieldName} may contain at most one wildcard per side`);
-  }
-  if (srcWildcards !== dstWildcards) {
-    throw new Error(
-      `${fieldName} wildcard source and destination must match: ${q(`${src}:${dst}`)}`,
-    );
-  }
-  if (
-    (srcWildcards === 1 && !src.endsWith('/*')) ||
-    (dstWildcards === 1 && !dst.endsWith('/*'))
-  ) {
-    throw new Error(
-      `${fieldName} wildcards must be rooted under a fixed parent: ${q(`${src}:${dst}`)}`,
-    );
-  }
-};
-harden(assertWildcardShape);
-
-/**
- * @param {string} refspec
- * @param {string} fieldName
- * @returns {{ force: boolean, src: string, dst: string }}
- */
-const parseRefspec = (refspec, fieldName) => {
-  const raw = requirePolicyString(refspec, fieldName);
-  const force = raw.startsWith('+');
-  const body = force ? raw.slice(1) : raw;
-  const colon = body.indexOf(':');
-  if (colon < 0 || body.indexOf(':', colon + 1) >= 0) {
-    throw new Error(
-      `${fieldName} must be a single [ + ]<src>:<dst> refspec: ${q(raw)}`,
-    );
-  }
-  const src = body.slice(0, colon);
-  const dst = body.slice(colon + 1);
-  if (dst === '') {
-    throw new Error(`${fieldName} destination must not be empty: ${q(raw)}`);
-  }
-  return harden({ force, src, dst });
-};
-harden(parseRefspec);
-
-/**
- * @param {string} refspec
- * @param {GitRemotePolicy} policy
- * @param {string} remoteName
- * @param {string} fieldName
- */
-const validateFetchRefspec = (refspec, policy, remoteName, fieldName) => {
-  const { src, dst } = parseRefspec(refspec, fieldName);
-  assertQualifiedRef(dst, `${fieldName} destination`);
-  if (!dst.startsWith(`refs/remotes/${remoteName}/`)) {
-    throw new Error(
-      `${fieldName} destination must stay under refs/remotes/${remoteName}/: ${q(dst)}`,
-    );
-  }
-  if (src === '') {
-    if (!policy.allowDelete) {
-      throw new Error(`${fieldName} deletion requires allowDelete: true`);
-    }
-    if (dst.includes('*')) {
-      throw new Error(`${fieldName} deletion refspecs must not use wildcards`);
-    }
-    return;
-  }
-  assertQualifiedRef(src, `${fieldName} source`);
-  if ((isTagRef(src) || isTagRef(dst)) && !policy.allowTags) {
-    throw new Error(`${fieldName} tag refs require allowTags: true`);
-  }
-  assertWildcardShape(src, dst, fieldName);
-};
-harden(validateFetchRefspec);
-
-/**
- * @param {string} refspec
- * @param {GitRemotePolicy} policy
- * @param {string} fieldName
- */
-const validatePushRefspec = (refspec, policy, fieldName) => {
-  const { force, src, dst } = parseRefspec(refspec, fieldName);
-  if (force && !policy.allowForcePush) {
-    throw new Error(`${fieldName} force-push refspec requires allowForcePush`);
-  }
-  assertQualifiedRef(dst, `${fieldName} destination`);
-  if (src === '') {
-    if (!policy.allowDelete) {
-      throw new Error(`${fieldName} deletion requires allowDelete: true`);
-    }
-    if (dst.includes('*')) {
-      throw new Error(`${fieldName} deletion refspecs must not use wildcards`);
-    }
-    return;
-  }
-  assertQualifiedRef(src, `${fieldName} source`);
-  if (!src.startsWith('refs/heads/') && !src.startsWith('refs/tags/')) {
-    throw new Error(
-      `${fieldName} source must be a local branch or tag ref: ${q(src)}`,
-    );
-  }
-  if ((isTagRef(src) || isTagRef(dst)) && !policy.allowTags) {
-    throw new Error(`${fieldName} tag refs require allowTags: true`);
-  }
-  assertWildcardShape(src, dst, fieldName);
-};
-harden(validatePushRefspec);
-
-/**
- * @param {string} branch
- * @param {string} fieldName
- * @returns {string}
- */
-const branchRefFromAllowedBranch = (branch, fieldName) => {
-  const value = requirePolicyString(branch, fieldName);
-  if (
-    value.startsWith('+') ||
-    value.includes(':') ||
-    value.includes('\\') ||
-    value.includes('..') ||
-    value.includes('//') ||
-    value.includes('@{') ||
-    value.startsWith('/') ||
-    value.endsWith('/')
-  ) {
-    throw new Error(`${fieldName} is not a valid branch selector: ${q(value)}`);
-  }
-  if (value.startsWith('refs/') && !value.startsWith('refs/heads/')) {
-    throw new Error(`${fieldName} must be rooted under refs/heads/`);
-  }
-  if (value.includes('*') && !value.startsWith('refs/heads/')) {
-    throw new Error(
-      `${fieldName} wildcard branches must be rooted under refs/heads/`,
-    );
-  }
-  const ref = value.startsWith('refs/heads/') ? value : `refs/heads/${value}`;
-  assertQualifiedRef(ref, fieldName);
-  if (wildcardCount(ref) > 1 || (ref.includes('*') && !ref.endsWith('/*'))) {
-    throw new Error(
-      `${fieldName} wildcard must be rooted under a fixed parent: ${q(value)}`,
-    );
-  }
-  return ref;
-};
-harden(branchRefFromAllowedBranch);
-
-/**
- * @param {string[]} branches
- * @returns {string[]}
- */
-const derivePushRefspecsFromBranches = branches =>
-  branches.map((branch, index) => {
-    const ref = branchRefFromAllowedBranch(
-      branch,
-      `GitRemote policy.allowedBranches[${index}]`,
-    );
-    return `${ref}:${ref}`;
-  });
-harden(derivePushRefspecsFromBranches);
-
-/**
- * @param {object} args
- * @param {string} args.name
- * @param {GitRemotePolicy} args.policy
- * @returns {GitRemotePolicy}
- */
-const normalizePolicy = ({ name, policy }) => {
-  const allowLocalFileTransport = requirePolicyBoolean(
-    policy.allowLocalFileTransport,
-    DEFAULT_POLICY.allowLocalFileTransport,
-    'GitRemote policy.allowLocalFileTransport',
-  );
-  const url = normalizeRemoteUrl(policy && policy.url, allowLocalFileTransport);
-  const allowedDirections = normalizeDirections(policy.allowedDirections);
-  const fetchRefspecs = requirePolicyStringArray(
-    policy.fetchRefspecs || DEFAULT_POLICY.fetchRefspecs,
-    'GitRemote policy.fetchRefspecs',
-  );
-  const explicitPushRefspecs = requirePolicyStringArray(
-    policy.pushRefspecs || DEFAULT_POLICY.pushRefspecs,
-    'GitRemote policy.pushRefspecs',
-  );
-  const allowedBranches =
-    policy.allowedBranches === undefined
-      ? []
-      : requirePolicyStringArray(
-          policy.allowedBranches,
-          'GitRemote policy.allowedBranches',
-        );
-  if (allowedBranches.length > 0 && explicitPushRefspecs.length > 0) {
-    throw new Error(
-      'GitRemote policy must choose allowedBranches or pushRefspecs, not both',
-    );
-  }
-  const pushRefspecs =
-    allowedBranches.length > 0
-      ? derivePushRefspecsFromBranches(allowedBranches)
-      : explicitPushRefspecs;
-  const normalized = harden({
-    url,
-    allowedDirections,
-    fetchRefspecs: harden(fetchRefspecs),
-    pushRefspecs: harden(pushRefspecs),
-    allowForcePush: requirePolicyBoolean(
-      policy.allowForcePush,
-      DEFAULT_POLICY.allowForcePush,
-      'GitRemote policy.allowForcePush',
-    ),
-    allowTags: requirePolicyBoolean(
-      policy.allowTags,
-      DEFAULT_POLICY.allowTags,
-      'GitRemote policy.allowTags',
-    ),
-    allowDelete: requirePolicyBoolean(
-      policy.allowDelete,
-      DEFAULT_POLICY.allowDelete,
-      'GitRemote policy.allowDelete',
-    ),
-    allowLocalFileTransport,
-  });
-  for (const [index, refspec] of normalized.fetchRefspecs.entries()) {
-    validateFetchRefspec(
-      refspec,
-      normalized,
-      name,
-      `GitRemote policy.fetchRefspecs[${index}]`,
-    );
-  }
-  for (const [index, refspec] of normalized.pushRefspecs.entries()) {
-    validatePushRefspec(
-      refspec,
-      normalized,
-      `GitRemote policy.pushRefspecs[${index}]`,
-    );
-  }
-  if (
-    normalized.allowedDirections.includes('push') &&
-    normalized.pushRefspecs.length === 0
-  ) {
-    throw new Error(
-      'GitRemote policy allows push but has no pushRefspecs or allowedBranches',
-    );
-  }
-  return normalized;
-};
-harden(normalizePolicy);
 
 /**
  * Host-private map from a remote exo to its controller exo.  The
@@ -501,15 +71,164 @@ const remoteControllers = new WeakMap();
 const AUDIT_LIMIT = 128;
 
 /**
- * Host-private accessor: returns the controller exo paired with a
- * daemon-minted remote exo, or undefined for spoofs / fakes.
- *
- * @param {unknown} remote
- * @returns {object | undefined}
+ * @type {(remote: unknown) => GitRemoteController | undefined}
  */
 export const getGitRemoteController = remote =>
-  remoteControllers.get(/** @type {object} */ (remote));
+  /** @type {GitRemoteController | undefined} */ (
+    remoteControllers.get(/** @type {object} */ (remote))
+  );
 harden(getGitRemoteController);
+
+/**
+ * Factor the reusable `{ url, transport, credential }` sub-bundle out of
+ * `GitRemote` as a repo-less `GitRemoteEndpoint` ("authority to talk to
+ * this remote").  Both operations then fall out of composition:
+ * `GitRemote` is `GitRemoteEndpoint` x an existing `Git` (fetch / pull /
+ * push), and clone is `GitRemoteEndpoint` x an empty destination mount
+ * (returns a fresh `Git`).
+ *
+ * The endpoint owns url normalization and the credential lifecycle
+ * (resolution, the usable-material check, version fencing, and change
+ * notification) that `makeGitRemote` previously inlined.  It carries no
+ * `Git`, no refspecs, and no directions: those are repo-binding policy
+ * that stays on `GitRemote`.  `url` and `allowLocalFileTransport` are
+ * immutable for a remote's lifetime (no controller setter mutates
+ * them), so a `GitRemote` builds its endpoint once at construction.
+ *
+ * @param {object} args
+ * @param {string} args.url  Remote endpoint URL (https, or file when
+ *   `allowLocalFileTransport`).
+ * @param {object} [args.credential]  Daemon-minted Git credential cap.
+ * @param {boolean} [args.allowLocalFileTransport]
+ * @returns {GitRemoteEndpoint}
+ */
+export const makeGitRemoteEndpoint = ({
+  url,
+  credential,
+  allowLocalFileTransport = false,
+}) => {
+  const normalizedUrl = normalizeGitRemoteUrl(url, allowLocalFileTransport);
+  const parsed = new URL(normalizedUrl);
+  const requiresCredential = parsed.protocol === 'https:';
+  if (!requiresCredential && credential !== undefined) {
+    throw new Error('GitRemote credentials require https remotes');
+  }
+  const credentialRecord =
+    credential === undefined
+      ? undefined
+      : assertGitCredentialForUrl(credential, parsed.origin, {
+          allowRevoked: true,
+        });
+  if (requiresCredential && credentialRecord === undefined) {
+    throw new Error('GitRemote HTTPS remotes require a Git credential cap');
+  }
+
+  /**
+   * Returns `undefined` if `requiresCredential` is false.
+   *
+   * @returns {GitRemoteCredential | undefined}
+   * @throws {Error} if the credential material is unavailable.
+   */
+  const ensureCredentialUsable = () => {
+    if (requiresCredential) {
+      const record = assertGitCredentialForUrl(
+        /** @type {object} */ (credential),
+        parsed.origin,
+      );
+      const usable = gitCredentialFromMaterial(
+        record.kind,
+        record.getMaterial(),
+      );
+      if (usable === undefined) {
+        throw new Error('Git credential material is unavailable');
+      }
+      return usable;
+    }
+    return undefined;
+  };
+
+  const captureCredentialVersion = () =>
+    requiresCredential && credentialRecord !== undefined
+      ? credentialRecord.getVersion()
+      : undefined;
+
+  /**
+   * @param {string} operation
+   * @param {number | undefined} version
+   */
+  const assertCredentialUnchanged = (operation, version) => {
+    if (requiresCredential && credentialRecord !== undefined) {
+      const currentCredentialRecord = assertGitCredentialForUrl(
+        /** @type {object} */ (credential),
+        parsed.origin,
+        { allowRevoked: true },
+      );
+      if (currentCredentialRecord.getVersion() !== version) {
+        if (currentCredentialRecord.isRevoked()) {
+          throw new Error(
+            `Git credential for ${q(currentCredentialRecord.audience)} was revoked during ${operation}`,
+          );
+        }
+        throw new Error(
+          `Git credential for ${q(currentCredentialRecord.audience)} changed during ${operation}`,
+        );
+      }
+    }
+  };
+
+  /**
+   * Report whether the credential this endpoint would push with is usable,
+   * WITHOUT using it. A credential holds its material in process memory, so a
+   * daemon restart leaves the record revoked with its material unavailable,
+   * and the next push was the first thing that said so. A holder can now ask
+   * first.
+   *
+   * @returns {RemoteCredentialHealth}
+   */
+  const credentialHealth = () => {
+    if (!requiresCredential || credentialRecord === undefined) {
+      return harden({ required: false });
+    }
+    // `credentialRecord` is the record itself, not a snapshot of it: rotation
+    // and revocation mutate the state its accessors close over, so reading it
+    // here is reading the credential as of now.
+    return harden({
+      required: true,
+      kind: credentialRecord.kind,
+      audience: credentialRecord.audience,
+      available:
+        gitCredentialFromMaterial(
+          credentialRecord.kind,
+          credentialRecord.getMaterial(),
+        ) !== undefined,
+      revoked: credentialRecord.isRevoked(),
+    });
+  };
+
+  /**
+   * @param {() => void} onChange
+   */
+  const watchChange = onChange => {
+    if (credentialRecord !== undefined) {
+      return credentialRecord.watchChange(onChange);
+    }
+    return undefined;
+  };
+
+  return harden({
+    url: normalizedUrl,
+    origin: parsed.origin,
+    protocol: parsed.protocol,
+    requiresCredential,
+    allowLocalFileTransport,
+    ensureCredentialUsable,
+    captureCredentialVersion,
+    assertCredentialUnchanged,
+    credentialHealth,
+    watchChange,
+  });
+};
+harden(makeGitRemoteEndpoint);
 
 /**
  * Mint a paired (guest-held, host-held) facet for one remote endpoint.
@@ -522,27 +241,119 @@ harden(getGitRemoteController);
  * @param {object} args.git  The local `Git` capability this remote is
  *   bound to.  Guest operations on the remote always compose with this
  *   Git; revoking the local Git collects the remote too.
+ * @param {import('./git.js').GitOperations} args.operations  The
+ *   host-private backend authority paired with `git` at construction time
+ *   (see `makeGitOperations`). The composing caller that minted `git` is
+ *   the one place that ever held both, and hands this in explicitly —
+ *   `GitRemote` has no way to recover a backend from `git` itself, but it
+ *   does verify (via `gitPairingTokenFor`) that `operations` carries the
+ *   ephemeral pairing token minted alongside this specific `git`, not
+ *   merely alongside some other daemon-minted Git instance.
  * @param {string} args.name  Remote name (typically 'origin').
- * @param {GitRemotePolicy} args.policy
+ * @param {RemotePolicy} args.policy
  * @param {boolean} [args.revoked]
  * @param {object} [args.credential]
- * @param {(state: { policy: GitRemotePolicy, revoked: boolean }) => Promise<void> | void} [args.onStateChange]
- * @returns {{ remote: object, controller: object }}
+ * @param {(state: { policy: RemotePolicy, revoked: boolean }) => Promise<void> | void} [args.onStateChange]
+ * @param {{ text?: number, updatedRefs?: number, refString?: number }} [args.resultLimits]
+ *   Overrides for the transparent bounding applied to `fetch` / `pull` /
+ *   `push` results (and to failure audit messages) before they reach the
+ *   `GitRemoteInterface` guard and the durable audit log. Each field
+ *   defaults to, and is clamped to never exceed, `interfaces.js`'s
+ *   structural guard ceiling for that field (see `result-bounds.js`) — a
+ *   caller may only tighten a bound, never widen it past the guard.
+ *   A field must be a positive integer, and the string limits (`text`,
+ *   `refString`) must be at least `REMOTE_TEXT_MARKER_OVERHEAD` so the
+ *   promised visible truncation marker always fits.
+ * @returns {GitRemoteKit}
  */
 export const makeGitRemote = ({
   git,
+  operations,
   name,
   policy,
   revoked: initialRevoked = false,
   credential,
   onStateChange,
+  resultLimits = {},
 }) => {
-  if (isGitReadOnly(git)) {
-    throw new Error('GitRemote cannot be constructed from a read-only Git');
+  /**
+   * Each limit is a discrete capacity — a string length or an array
+   * cardinality — so a fractional value has no meaning: `slice` would
+   * quietly floor it while the dropped-count arithmetic reported the
+   * fraction.  A string limit must additionally be able to represent the
+   * visible truncation marker the bounding promises (see
+   * `REMOTE_TEXT_MARKER_OVERHEAD` in `result-bounds.js`); below that
+   * minimum the marker itself would be sliced away.
+   *
+   * @param {string} label
+   * @param {number | undefined} configured
+   * @param {number} ceiling
+   * @param {number} [minimum]
+   */
+  const clampResultLimit = (label, configured, ceiling, minimum = 1) => {
+    if (configured === undefined) {
+      return ceiling;
+    }
+    if (
+      typeof configured !== 'number' ||
+      !Number.isInteger(configured) ||
+      configured <= 0
+    ) {
+      throw new Error(
+        `GitRemote resultLimits.${label} must be a positive integer`,
+      );
+    }
+    if (configured < minimum) {
+      throw new Error(
+        `GitRemote resultLimits.${label} must be at least ${minimum} to carry the truncation marker`,
+      );
+    }
+    return Math.min(configured, ceiling);
+  };
+  const effectiveResultLimits = harden({
+    text: clampResultLimit(
+      'text',
+      resultLimits.text,
+      DEFAULT_REMOTE_TEXT_LIMIT,
+      REMOTE_TEXT_MARKER_OVERHEAD,
+    ),
+    updatedRefs: clampResultLimit(
+      'updatedRefs',
+      resultLimits.updatedRefs,
+      DEFAULT_REMOTE_UPDATED_REFS_LIMIT,
+    ),
+    refString: clampResultLimit(
+      'refString',
+      resultLimits.refString,
+      DEFAULT_REMOTE_REF_STRING_LIMIT,
+      REMOTE_TEXT_MARKER_OVERHEAD,
+    ),
+  });
+  const gitReadOnly = isGitReadOnly(git);
+  if (gitReadOnly !== false) {
+    throw new Error(
+      gitReadOnly === undefined
+        ? 'GitRemote requires a daemon-minted Git cap'
+        : 'GitRemote cannot be constructed from a read-only Git',
+    );
   }
-  const backend = getGitBackend(git);
-  if (backend === undefined) {
+  if (
+    operations === undefined ||
+    operations === null ||
+    typeof operations !== 'object' ||
+    operations.backend === undefined
+  ) {
     throw new Error('GitRemote requires a daemon-minted Git cap');
+  }
+  const { backend, pairingToken } = operations;
+  // `operations` is a free-standing capability: nothing about its own shape
+  // ties it to `git`. Verify it was actually minted alongside this specific
+  // `git` — via the ephemeral pairing token, not `backend` object identity
+  // — not merely alongside *some* daemon-minted Git instance, so a caller
+  // cannot pair a genuine `git` for one repo with a genuine `GitOperations`
+  // for another.
+  if (pairingToken === undefined || pairingToken !== gitPairingTokenFor(git)) {
+    throw new Error('GitRemote requires operations minted for this git cap');
   }
   if (typeof name !== 'string' || name.length === 0) {
     throw new Error('GitRemote name must be a non-empty string');
@@ -558,19 +369,19 @@ export const makeGitRemote = ({
 
   // The policy record is mutable through the controller; we keep a
   // mutable struct here and freeze each read view we hand out.
-  /** @type {GitRemotePolicy} */
-  let currentPolicy = normalizePolicy({ name, policy });
-  const url = new URL(currentPolicy.url);
-  const requiresCredential = url.protocol === 'https:';
-  const credentialRecord =
-    credential === undefined
-      ? undefined
-      : assertGitCredentialForUrl(credential, url.origin, {
-          allowRevoked: true,
-        });
-  if (requiresCredential && credentialRecord === undefined) {
-    throw new Error('GitRemote HTTPS remotes require a Git credential cap');
-  }
+  /** @type {NormalizedRemotePolicy} */
+  let currentPolicy = normalizeGitRemotePolicy({ name, policy });
+  // GitRemote = GitRemoteEndpoint x existing Git: the endpoint owns the
+  // `{ url, transport, credential }` sub-bundle and its credential
+  // lifecycle; this maker keeps the repo-binding policy (directions,
+  // refspecs) and composes with the bound `git` below.  `url` and
+  // `allowLocalFileTransport` never change after construction, so the
+  // endpoint is built once.
+  const endpoint = makeGitRemoteEndpoint({
+    url: currentPolicy.url,
+    credential,
+    allowLocalFileTransport: currentPolicy.allowLocalFileTransport,
+  });
 
   let revoked = initialRevoked;
   let operationEpoch = 0;
@@ -602,9 +413,7 @@ export const makeGitRemote = ({
     };
   };
 
-  if (credentialRecord !== undefined) {
-    credentialRecord.watchChange(abortActiveOperations);
-  }
+  endpoint.watchChange(abortActiveOperations);
 
   const persistState = async (nextPolicy, nextRevoked) => {
     await null;
@@ -628,24 +437,12 @@ export const makeGitRemote = ({
     }
   };
 
-  const ensureCredentialUsable = () => {
-    if (requiresCredential) {
-      const record = assertGitCredentialForUrl(
-        /** @type {object} */ (credential),
-        url.origin,
-      );
-      return harden({ kind: record.kind, material: record.getMaterial() });
-    }
-    return undefined;
-  };
+  const ensureCredentialUsable = () => endpoint.ensureCredentialUsable();
 
   const captureOperationFence = () =>
     harden({
       epoch: operationEpoch,
-      credentialVersion:
-        requiresCredential && credentialRecord !== undefined
-          ? credentialRecord.getVersion()
-          : undefined,
+      credentialVersion: endpoint.captureCredentialVersion(),
     });
 
   const assertOperationFence = (operation, fence) => {
@@ -657,23 +454,7 @@ export const makeGitRemote = ({
         `GitRemote ${q(name)} policy changed during ${operation}`,
       );
     }
-    if (requiresCredential && credentialRecord !== undefined) {
-      const currentCredentialRecord = assertGitCredentialForUrl(
-        /** @type {object} */ (credential),
-        url.origin,
-        { allowRevoked: true },
-      );
-      if (currentCredentialRecord.getVersion() !== fence.credentialVersion) {
-        if (currentCredentialRecord.isRevoked()) {
-          throw new Error(
-            `Git credential for ${q(currentCredentialRecord.audience)} was revoked during ${operation}`,
-          );
-        }
-        throw new Error(
-          `Git credential for ${q(currentCredentialRecord.audience)} changed during ${operation}`,
-        );
-      }
-    }
+    endpoint.assertCredentialUnchanged(operation, fence.credentialVersion);
   };
 
   const operationError = (operation, fence, err) => {
@@ -685,18 +466,7 @@ export const makeGitRemote = ({
     return err;
   };
 
-  const snapshotPolicy = () =>
-    harden({
-      name,
-      url: currentPolicy.url,
-      allowedDirections: harden([...currentPolicy.allowedDirections]),
-      fetchRefspecs: harden([...currentPolicy.fetchRefspecs]),
-      pushRefspecs: harden([...currentPolicy.pushRefspecs]),
-      allowForcePush: currentPolicy.allowForcePush,
-      allowTags: currentPolicy.allowTags,
-      allowDelete: currentPolicy.allowDelete,
-      allowLocalFileTransport: currentPolicy.allowLocalFileTransport,
-    });
+  const snapshotPolicy = () => harden({ name, ...currentPolicy });
 
   /** @type {GitRemoteAuditEvent[]} */
   const auditLog = [];
@@ -733,15 +503,22 @@ export const makeGitRemote = ({
    */
   const recordOperationSuccess = (type, result) => {
     const record =
-      /** @type {{ updatedRefs?: unknown, fetch?: { updatedRefs?: unknown }, integration?: unknown, head?: unknown }} */ (
+      /** @type {{ updatedRefs?: unknown, droppedUpdatedRefsCount?: number, fetch?: { updatedRefs?: unknown, droppedUpdatedRefsCount?: number }, integration?: unknown, head?: unknown }} */ (
         result
       );
     const updatedRefs =
       type === 'pull' ? record.fetch?.updatedRefs : record.updatedRefs;
+    const droppedUpdatedRefsCount =
+      type === 'pull'
+        ? record.fetch?.droppedUpdatedRefsCount
+        : record.droppedUpdatedRefsCount;
     recordAudit({
       type,
       outcome: 'ok',
       ...(updatedRefs === undefined ? {} : { updatedRefs }),
+      ...(droppedUpdatedRefsCount === undefined
+        ? {}
+        : { droppedUpdatedRefsCount }),
       ...(record.integration === undefined
         ? {}
         : { integration: record.integration }),
@@ -755,80 +532,44 @@ export const makeGitRemote = ({
    * @param {{ appliedLocally?: boolean }} [extra]
    */
   const recordOperationFailure = (type, err, extra = {}) => {
+    // The backend may reject with any JavaScript value, not only an Error:
+    // use `message` only when it is a non-empty string, and stringify the
+    // whole rejection otherwise, so an array-valued `message` cannot smuggle
+    // unbounded retained data past the truncation below and a non-string one
+    // cannot make the truncator throw.  The guard also covers a hostile
+    // `message` getter or `toString`, either of which would otherwise mask
+    // the original failure and skip the audit entry.
+    let rawMessage;
+    try {
+      const { message } = /** @type {{ message?: unknown }} */ (err ?? {});
+      rawMessage =
+        typeof message === 'string' && message !== '' ? message : String(err);
+    } catch (_stringifyErr) {
+      rawMessage = '(failure reason is unprintable)';
+    }
     recordAudit({
       type,
       outcome: 'error',
-      message:
-        /** @type {{ message?: string }} */ (err)?.message || String(err),
+      // The remote (or a hostile backend) can drive an unbounded error
+      // message; truncate it the same as a success result's `text` before
+      // it is retained in the durable audit log.
+      message: truncateRemoteText(rawMessage, effectiveResultLimits.text),
       ...(extra.appliedLocally ? { appliedLocally: true } : {}),
     });
   };
 
   /**
-   * @param {unknown} value
-   * @param {string} fieldName
-   */
-  const normalizeRefArg = (value, fieldName) => {
-    const raw =
-      typeof value === 'string'
-        ? value
-        : /** @type {{ name?: unknown }} */ (value || {}).name;
-    const ref = requirePolicyString(raw, fieldName);
-    if (ref.startsWith('-')) {
-      throw new Error(`${fieldName} must not start with "-"`);
-    }
-    return ref.startsWith('refs/') ? ref : `refs/heads/${ref}`;
-  };
-
-  /**
-   * @param {string} ref
-   * @param {string} pattern
-   * @returns {string | undefined}
-   */
-  const refPatternCapture = (ref, pattern) => {
-    if (!pattern.includes('*')) {
-      return ref === pattern ? '' : undefined;
-    }
-    const [prefix, suffix] = pattern.split('*');
-    if (!ref.startsWith(prefix) || !ref.endsWith(suffix)) {
-      return undefined;
-    }
-    return ref.slice(
-      prefix.length,
-      suffix.length === 0 ? undefined : -suffix.length,
-    );
-  };
-
-  /**
-   * @param {{ src: string, dst: string }} parsed
-   * @param {{ src: string, dst: string }} policyRefspec
-   */
-  const refspecMatchesPattern = (parsed, policyRefspec) => {
-    const srcCapture = refPatternCapture(parsed.src, policyRefspec.src);
-    if (srcCapture === undefined) {
-      return false;
-    }
-    const dstCapture = refPatternCapture(parsed.dst, policyRefspec.dst);
-    if (dstCapture === undefined) {
-      return false;
-    }
-    const policyHasWildcard =
-      policyRefspec.src.includes('*') || policyRefspec.dst.includes('*');
-    return !policyHasWildcard || srcCapture === dstCapture;
-  };
-
-  /**
    * Runtime gate for caller-supplied push overrides (`source` /
-   * `destination` on `push()` options).  Policy refspecs are
-   * shape-validated at construction by `normalizePolicy`; this runtime
-   * check covers the override path only.  The default push (no
+   * `destination` on `push()` options). `normalizeGitRemotePolicy`
+   * shape-validates policy refspecs at construction; this runtime check covers
+   * the override path only.  The default push (no
    * override) ships `currentPolicy.pushRefspecs` directly without
    * passing through this gate.
    *
    * @param {string} candidate
    */
   const assertPushRefspecAllowed = candidate => {
-    const parsed = parseRefspec(candidate, 'GitRemote push refspec');
+    const parsed = parseGitRefspec(candidate, 'GitRemote push refspec');
     if (parsed.force && !currentPolicy.allowForcePush) {
       throw new Error('GitRemote push force requires allowForcePush');
     }
@@ -838,15 +579,15 @@ export const makeGitRemote = ({
     // (`refs/heads/tags/v1:refs/tags/v1` under `refs/heads/*:refs/*`) or
     // a deletion; the wildcard match below does not re-derive those
     // properties, so without this the tag / delete policy is bypassed.
-    // Reuse the same `validatePushRefspec` that gates policy refspecs at
+    // Reuse the same `validateGitPushRefspec` that gates policy refspecs at
     // construction rather than inlining a parallel tag / delete check.
-    validatePushRefspec(candidate, currentPolicy, 'GitRemote push refspec');
+    validateGitPushRefspec(candidate, currentPolicy, 'GitRemote push refspec');
     const allowed = currentPolicy.pushRefspecs.some(refspec => {
-      const policyRefspec = parseRefspec(
+      const policyRefspec = parseGitRefspec(
         refspec,
         'GitRemote policy.pushRefspecs[]',
       );
-      return refspecMatchesPattern(parsed, policyRefspec);
+      return gitRefspecMatchesPattern(parsed, policyRefspec);
     });
     if (!allowed) {
       throw new Error(
@@ -860,30 +601,94 @@ export const makeGitRemote = ({
    */
   const pushRefspecsFromOptions = options => {
     const opts =
-      /** @type {{ source?: unknown, destination?: unknown, force?: boolean, setUpstream?: boolean }} */ (
+      /** @type {{ source?: unknown, destination?: unknown, force?: unknown, forceWithLease?: unknown, setUpstream?: unknown }} */ (
         options || {}
       );
+    // Read the request-side authority flags coerce-free, exactly as
+    // `requireGitRemoteBoolean` reads the policy-side ones. The guard on this
+    // record is `M.recordOf(M.string(), M.any())`, so nothing upstream
+    // constrains the value, and an agent emitting the very common `'false'`
+    // would otherwise get a truthy read and a real force push. Fail closed.
+    const force = requireGitRemoteBoolean(
+      opts.force,
+      false,
+      'GitRemote.push force',
+    );
+    const setUpstream = requireGitRemoteBoolean(
+      opts.setUpstream,
+      false,
+      'GitRemote.push setUpstream',
+    );
+    if (force && opts.forceWithLease !== undefined) {
+      throw new Error(
+        'GitRemote.push force and forceWithLease are mutually exclusive',
+      );
+    }
     if (opts.source === undefined && opts.destination === undefined) {
-      if (opts.setUpstream) {
+      if (setUpstream || opts.forceWithLease !== undefined) {
         throw new Error(
-          'GitRemote.push setUpstream requires an explicit source and destination',
+          'GitRemote.push setUpstream and forceWithLease require an explicit source',
         );
       }
       return harden({
         refspecs: harden([...currentPolicy.pushRefspecs]),
+        forceWithLease: undefined,
         setUpstream: false,
       });
     }
-    const source = normalizeRefArg(opts.source, 'GitRemote.push source');
-    const destination = normalizeRefArg(
+    const source = normalizeGitRef(opts.source, 'GitRemote.push source');
+    const destination = normalizeGitRef(
       opts.destination ?? source,
       'GitRemote.push destination',
     );
-    const refspec = `${opts.force ? '+' : ''}${source}:${destination}`;
+    const forceWithLease = opts.forceWithLease;
+    if (
+      forceWithLease !== undefined &&
+      (typeof forceWithLease !== 'string' ||
+        !/^[0-9a-f]{40}$/iu.test(forceWithLease))
+    ) {
+      throw new Error(
+        'GitRemote.push forceWithLease must be a 40-character hexadecimal object ID',
+      );
+    }
+    // Git reads a null-OID lease as "expect this ref NOT to exist" — create-only
+    // rather than guard-an-update, the opposite of what the option publishes.
+    // An agent deriving a lease from a ref it could not resolve emits exactly
+    // this value, so reject it rather than silently inverting the semantics.
+    if (forceWithLease !== undefined && /^0{40}$/u.test(forceWithLease)) {
+      throw new Error(
+        'GitRemote.push forceWithLease must not be the null object ID',
+      );
+    }
+    if (forceWithLease !== undefined && !currentPolicy.allowForcePush) {
+      throw new Error('GitRemote.push forceWithLease requires allowForcePush');
+    }
+    // The lease names ONE concrete remote ref. Git matches a `--force-with-lease`
+    // refname with `refname_match` (DWIM, no globbing) and does not warn when an
+    // entry matches nothing, so a wildcard destination would bind the lease to
+    // nothing. That fails CLOSED — the refspec carries no `+`, so the push
+    // degrades to a plain non-force push rather than an unguarded force — but it
+    // silently falsifies the guarantee this option publishes.
+    if (forceWithLease !== undefined && destination.includes('*')) {
+      throw new Error(
+        'GitRemote.push forceWithLease requires a concrete destination ref',
+      );
+    }
+    // `--force-with-lease` supplies the force. Do not also prefix the refspec
+    // with `+`, because that would override the lease check in git push; the
+    // mutual-exclusion guard above is what keeps `opts.force` from doing so.
+    const refspec = `${force ? '+' : ''}${source}:${destination}`;
     assertPushRefspecAllowed(refspec);
     return harden({
       refspecs: harden([refspec]),
-      setUpstream: !!opts.setUpstream,
+      // Explicit `undefined`, matching the policy-refspec branch above: one
+      // function should not return the same field present-but-undefined on one
+      // path and absent on another.
+      forceWithLease:
+        forceWithLease === undefined
+          ? undefined
+          : harden({ ref: destination, expectedOid: forceWithLease }),
+      setUpstream,
     });
   };
 
@@ -892,18 +697,18 @@ export const makeGitRemote = ({
    */
   const normalizePullBranch = branch => {
     if (branch !== undefined) {
-      const ref = normalizeRefArg(branch, 'GitRemote.pull branch');
+      const ref = normalizeGitRef(branch, 'GitRemote.pull branch');
       // The local merge / rebase integration step may only target a ref
       // the fetch policy is allowed to populate — i.e. the destination
       // of one of `currentPolicy.fetchRefspecs`.  Without this, a holder
       // whose policy only fetches `refs/remotes/origin/main` could ask
       // to integrate an unrelated existing local ref (`refs/heads/private`),
       // gaining local-integration authority outside the remote policy.
-      // Reuse the same `refPatternCapture` matcher the fetch path uses
-      // (via `refspecMatchesPattern`) rather than a parallel matcher.
+      // Reuse the remote-policy module's matcher rather than a parallel
+      // policy implementation here.
       const withinFetchPolicy = currentPolicy.fetchRefspecs.some(refspec => {
-        const { dst } = parseRefspec(refspec, 'GitRemote.pull fetchRefspec');
-        return refPatternCapture(ref, dst) !== undefined;
+        const { dst } = parseGitRefspec(refspec, 'GitRemote.pull fetchRefspec');
+        return captureGitRefPattern(ref, dst) !== undefined;
       });
       if (!withinFetchPolicy) {
         throw new Error(
@@ -912,15 +717,10 @@ export const makeGitRemote = ({
       }
       return ref;
     }
-    const concreteFetch = currentPolicy.fetchRefspecs.find(
-      refspec => !refspec.includes('*') && parseRefspec(refspec, 'fetch').src,
-    );
-    if (concreteFetch === undefined) {
-      throw new Error(
-        'GitRemote.pull requires a branch when fetchRefspecs are empty or wildcarded',
-      );
-    }
-    return parseRefspec(concreteFetch, 'GitRemote.pull fetchRefspec').dst;
+    const destination = getGitRemotePullDestination(currentPolicy);
+    destination !== undefined ||
+      Fail`GitRemote.pull requires a branch when fetchRefspecs are empty or wildcarded`;
+    return destination;
   };
 
   /**
@@ -940,11 +740,31 @@ export const makeGitRemote = ({
   };
 
   const remote = makeExo('GitRemote', GitRemoteInterface, {
+    help: makeHelp(gitRemoteHelp),
+
+    /** @returns {Promise<RemoteSnapshot>} */
     async inspect() {
       ensureLive();
       return snapshotPolicy();
     },
 
+    /**
+     * Whether the credential this remote would push with is usable right now.
+     * Deliberately NOT part of `inspect()`: the snapshot is policy, and a test
+     * asserts it carries nothing credential-shaped. This reports health only —
+     * kind, audience, availability, revocation — never material.
+     *
+     * @returns {Promise<RemoteCredentialHealth>}
+     */
+    async credentialHealth() {
+      ensureLive();
+      return endpoint.credentialHealth();
+    },
+
+    /**
+     * @param {Parameters<GitRemote['fetch']>[0]} [options]
+     * @returns {Promise<RemoteOperationResult>}
+     */
     async fetch(options = {}) {
       await null;
       let fence;
@@ -967,6 +787,7 @@ export const makeGitRemote = ({
         } finally {
           activeOperation.finish();
         }
+        result = boundRemoteOperationResult(result, effectiveResultLimits);
         assertOperationFence('fetch', fence);
         recordOperationSuccess('fetch', result);
         return result;
@@ -978,6 +799,10 @@ export const makeGitRemote = ({
       }
     },
 
+    /**
+     * @param {Parameters<GitRemote['pull']>[0]} [options]
+     * @returns {Promise<RemotePullResult>}
+     */
     async pull(options = {}) {
       await null;
       let fence;
@@ -1005,6 +830,7 @@ export const makeGitRemote = ({
         } finally {
           activeOperation.finish();
         }
+        fetch = boundRemoteOperationResult(fetch, effectiveResultLimits);
         assertOperationFence('pull', fence);
         const branch = normalizePullBranch(opts.branch);
         /** @type {'merge' | 'rebase' | 'ff-only'} */
@@ -1051,10 +877,17 @@ export const makeGitRemote = ({
               );
           }
         }
-        const result = harden({ fetch, integration, head });
+        const result = harden({
+          fetch,
+          integration,
+          head: boundGitRef(
+            /** @type {GitRef} */ (head),
+            effectiveResultLimits.refString,
+          ),
+        });
         assertOperationFence('pull', fence);
         recordOperationSuccess('pull', result);
-        return result;
+        return /** @type {RemotePullResult} */ (result);
       } catch (err) {
         const finalErr =
           fence === undefined ? err : operationError('pull', fence, err);
@@ -1063,6 +896,10 @@ export const makeGitRemote = ({
       }
     },
 
+    /**
+     * @param {Parameters<GitRemote['push']>[0]} [options]
+     * @returns {Promise<RemoteOperationResult>}
+     */
     async push(options = {}) {
       await null;
       let fence;
@@ -1070,13 +907,15 @@ export const makeGitRemote = ({
         ensureDirection('push');
         fence = captureOperationFence();
         const transportCredential = ensureCredentialUsable();
-        const { refspecs, setUpstream } = pushRefspecsFromOptions(options);
+        const { refspecs, forceWithLease, setUpstream } =
+          pushRefspecsFromOptions(options);
         const activeOperation = beginOperation();
         let result;
         try {
           result = await backend.remotePush({
             url: currentPolicy.url,
             refspecs,
+            forceWithLease,
             setUpstream,
             credential: transportCredential,
             signal: activeOperation.signal,
@@ -1084,6 +923,7 @@ export const makeGitRemote = ({
         } finally {
           activeOperation.finish();
         }
+        result = boundRemoteOperationResult(result, effectiveResultLimits);
         assertOperationFence('push', fence);
         recordOperationSuccess('push', result);
         return result;
@@ -1109,6 +949,8 @@ export const makeGitRemote = ({
     'GitRemoteController',
     GitRemoteControllerInterface,
     {
+      help: makeHelp(gitRemoteControllerHelp),
+
       async inspect() {
         return harden({ ...snapshotPolicy(), revoked });
       },
@@ -1118,11 +960,11 @@ export const makeGitRemote = ({
       },
 
       async setAllowedDirections(directions) {
-        const nextPolicy = normalizePolicy({
+        const nextPolicy = normalizeGitRemotePolicy({
           name,
           policy: {
             ...currentPolicy,
-            allowedDirections: /** @type {GitDirection[]} */ (directions),
+            allowedDirections: /** @type {GitDirection[]} */ ([...directions]),
           },
         });
         await persistState(nextPolicy, revoked);
@@ -1132,9 +974,9 @@ export const makeGitRemote = ({
       },
 
       async setFetchRefspecs(refspecs) {
-        const nextPolicy = normalizePolicy({
+        const nextPolicy = normalizeGitRemotePolicy({
           name,
-          policy: { ...currentPolicy, fetchRefspecs: refspecs },
+          policy: { ...currentPolicy, fetchRefspecs: [...refspecs] },
         });
         await persistState(nextPolicy, revoked);
         currentPolicy = nextPolicy;
@@ -1143,9 +985,13 @@ export const makeGitRemote = ({
       },
 
       async setPushRefspecs(refspecs) {
-        const nextPolicy = normalizePolicy({
+        const nextPolicy = normalizeGitRemotePolicy({
           name,
-          policy: { ...currentPolicy, pushRefspecs: refspecs },
+          policy: {
+            ...currentPolicy,
+            allowedBranches: undefined,
+            pushRefspecs: [...refspecs],
+          },
         });
         await persistState(nextPolicy, revoked);
         currentPolicy = nextPolicy;
@@ -1154,12 +1000,12 @@ export const makeGitRemote = ({
       },
 
       async setAllowedBranches(branches) {
-        const nextPolicy = normalizePolicy({
+        const nextPolicy = normalizeGitRemotePolicy({
           name,
           policy: {
             ...currentPolicy,
             pushRefspecs: [],
-            allowedBranches: branches,
+            allowedBranches: [...branches],
           },
         });
         await persistState(nextPolicy, revoked);
@@ -1169,7 +1015,7 @@ export const makeGitRemote = ({
       },
 
       async setAllowForcePush(flag) {
-        const nextPolicy = normalizePolicy({
+        const nextPolicy = normalizeGitRemotePolicy({
           name,
           policy: { ...currentPolicy, allowForcePush: !!flag },
         });
@@ -1180,7 +1026,7 @@ export const makeGitRemote = ({
       },
 
       async setAllowTags(flag) {
-        const nextPolicy = normalizePolicy({
+        const nextPolicy = normalizeGitRemotePolicy({
           name,
           policy: { ...currentPolicy, allowTags: !!flag },
         });
@@ -1191,7 +1037,7 @@ export const makeGitRemote = ({
       },
 
       async setAllowDelete(flag) {
-        const nextPolicy = normalizePolicy({
+        const nextPolicy = normalizeGitRemotePolicy({
           name,
           policy: { ...currentPolicy, allowDelete: !!flag },
         });
@@ -1213,6 +1059,11 @@ export const makeGitRemote = ({
   // Register the controller in the host-private companion map.
   remoteControllers.set(remote, controller);
 
-  return harden({ remote, controller });
+  const typedRemote = /** @type {GitRemote} */ (remote);
+  const typedController = /** @type {GitRemoteController} */ (controller);
+  return harden({
+    remote: typedRemote,
+    controller: typedController,
+  });
 };
 harden(makeGitRemote);

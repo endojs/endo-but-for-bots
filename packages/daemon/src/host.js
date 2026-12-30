@@ -1,40 +1,53 @@
 // @ts-check
+/** @import { HistoryRewriteEndoGit, ReadWriteEndoGit } from '@endo/exo-git' */
 /// <reference types="ses"/>
+/* global process */
 
 /** @import { ERef } from '@endo/eventual-send' */
 /** @import { PassableBytesReader } from '@endo/exo-stream' */
-/** @import { AgentDeferredTaskParams, ChannelDeferredTaskParams, Context, DaemonCore, DeferredTasks, EndoGit, EndoGuest, EndoHost, EnvRecord, EvalDeferredTaskParams, FormulaIdentifier, FormulaNumber, GitCredentialDeferredTaskParams, GitDeferredTaskParams, GitRemoteDeferredTaskParams, InvitationDeferredTaskParams, MakeCapletDeferredTaskParams, MakeCapletOptions, MakeDirectoryNode, MakeHostOrGuestOptions, MakeMailbox, MountDeferredTaskParams, Name, NameOrPath, NamePath, NodeNumber, PeerInfo, PetName, ReadableBlobDeferredTaskParams, ReadableTreeDeferredTaskParams, MarshalDeferredTaskParams, ScratchMountDeferredTaskParams, WorkerDeferredTaskParams } from './types.js' */
+/** @import { AgentDeferredTaskParams, ChannelDeferredTaskParams, Context, ContentLoadable, DaemonCore, DeferredTasks, EndoDiagnostics, EndoDirectory, EndoGuest, EndoHost, EndoMount, EnvRecord, EvalDeferredTaskParams, FormulaIdentifier, FormulaNumber, FormulaRecord, GitCredentialDeferredTaskParams, GitDeferredTaskParams, GitProvisionOptions, GitRemoteDeferredTaskParams, HostToolPowers, HttpClientDeferredTaskParams, InvitationDeferredTaskParams, MakeAgentOptions, MakeCapletDeferredTaskParams, MakeCapletOptions, MakeDirectoryNode, MakeMailbox, MountDeferredTaskParams, Name, NameOrPath, NamePath, NodeNumber, PeerInfo, PetName, ReadableBlobDeferredTaskParams, ReadableTreeDeferredTaskParams, MarshalDeferredTaskParams, ScratchMountDeferredTaskParams, ShellDeferredTaskParams, WorkerDeferredTaskParams } from './types.js' */
+/** @import { makeSecretManager } from './secret-manager.js' */
+/** @import { makeTraceAggregator } from './trace-aggregator.js' */
+/** @import { SessionRecordDirectory } from './session-record-store.js' */
+/** @import { NativeSessionConstruction } from './session-owner.js' */
 
-import { E } from '@endo/far';
+import { E } from '@endo/eventual-send';
 import { makeExo } from '@endo/exo';
-import { makeError, q, X } from '@endo/errors';
+import { Fail, makeError, q, X } from '@endo/errors';
 import {
   getGitCredentialController as getGitCredentialControllerForCap,
   getGitRemoteController as getGitRemoteControllerForCap,
   isGitReadOnly,
+  makeGitCloner,
+  makeGitRemoteEndpoint,
 } from '@endo/exo-git';
 import { readerFromIterator } from '@endo/exo-stream/reader-from-iterator.js';
+
+import { assertEnvironmentRecipe } from '@endo/exo-shell/environment-interfaces.js';
+import { cancelPendingIterator } from './cancelable-iterator.js';
 import {
   assertPetName,
   assertPetNamePath,
   namePathFrom,
   petNamePathFrom,
 } from './pet-name.js';
-import {
-  assertFormulaNumber,
-  assertNodeNumber,
-  parseId,
-  formatId,
-} from './formula-identifier.js';
-import { formatLocator, idFromLocator, internalizeLocator } from './locator.js';
+import { assertValidId, parseId } from './formula-identifier.js';
+import { idFromLocator, internalizeLocator } from './locator.js';
 import { toHex, fromHex } from './hex.js';
 import { makePetSitter } from './pet-sitter.js';
 
 import { makeDeferredTasks } from './deferred-tasks.js';
+import { makeFormulaRecord } from './formula-record.js';
+import { makeSerialJobs } from './serial-jobs.js';
+import { makeSessionOwner } from './session-owner.js';
 
-import { HostInterface } from './interfaces.js';
-import { hostHelp, makeHelp } from './help-text.js';
-import { assertValidTreeEntryName } from './mount.js';
+import {
+  DiagnosticsInterface,
+  HostInterface,
+  TracesInterface,
+} from './interfaces.js';
+import { hostHelp, mailHelp, makeHelp } from './help-text.js';
+import { assertValidTreeEntryName, getMountBacking } from './mount.js';
 
 /**
  * @param {string} name
@@ -60,23 +73,227 @@ const assertPowersNameOrPath = nameOrPath => {
 };
 
 /**
- * Normalizes host or guest options, providing default values.
- * @param {MakeHostOrGuestOptions | undefined} opts
- * @returns {{ introducedNames: Record<Name, PetName>, agentName?: NameOrPath }}
+ * Normalizes options for provisioning either a host or a guest, filling in
+ * default values.
+ * @param {MakeAgentOptions | undefined} opts
+ * @returns {{ introducedNames: Record<Name, PetName>, agentName?: NameOrPath, pins?: EndoDirectory, networks?: EndoDirectory }}
  */
 const normalizeHostOrGuestOptions = opts => {
   const agentName = /** @type {NameOrPath | undefined} */ (opts?.agentName);
+  const pins = opts?.pins;
+  const networks = opts?.networks;
   return {
     introducedNames: /** @type {Record<Name, PetName>} */ (
       opts?.introducedNames ?? Object.create(null)
     ),
     ...(agentName !== undefined && { agentName }),
+    ...(pins !== undefined && { pins }),
+    ...(networks !== undefined && { networks }),
   };
 };
 
 /**
+ * Validate and normalize a caller-supplied `ShellPolicy` into the frozen record
+ * baked into the `shell` formula.  Rejects a malformed policy up front so a
+ * doomed formula is never persisted.
+ *
+ * @param {unknown} policy
+ * @returns {import('./types.js').ShellPolicy}
+ */
+export const normalizeShellPolicy = policy => {
+  if (!policy || typeof policy !== 'object') {
+    throw makeError(X`provideShell: policy must be an object`);
+  }
+  const { allowedCommands, timeoutMs, maxOutputBytes, env, searchPath } =
+    /** @type {Record<string, unknown>} */ (policy);
+  if (
+    !Array.isArray(allowedCommands) ||
+    allowedCommands.length === 0 ||
+    !allowedCommands.every(c => typeof c === 'string' && c.length > 0)
+  ) {
+    throw makeError(
+      X`provideShell: policy.allowedCommands must be a non-empty array of command-name strings`,
+    );
+  }
+  if (!Number.isInteger(timeoutMs) || /** @type {number} */ (timeoutMs) <= 0) {
+    throw makeError(
+      X`provideShell: policy.timeoutMs must be a positive integer`,
+    );
+  }
+  if (
+    !Number.isInteger(maxOutputBytes) ||
+    /** @type {number} */ (maxOutputBytes) <= 0
+  ) {
+    throw makeError(
+      X`provideShell: policy.maxOutputBytes must be a positive integer`,
+    );
+  }
+  /** @type {Record<string, string>} */
+  const normalizedEnv = {};
+  if (env !== undefined) {
+    if (typeof env !== 'object' || env === null || Array.isArray(env)) {
+      throw makeError(
+        X`provideShell: policy.env must be a record of string values`,
+      );
+    }
+    for (const [key, val] of Object.entries(env)) {
+      if (typeof val !== 'string') {
+        throw makeError(
+          X`provideShell: policy.env[${q(key)}] must be a string`,
+        );
+      }
+      normalizedEnv[key] = val;
+    }
+  }
+  const normalizedSearchPath =
+    searchPath === undefined ? process.env.PATH || '' : searchPath;
+  if (typeof normalizedSearchPath !== 'string') {
+    throw makeError(X`provideShell: policy.searchPath must be a string`);
+  }
+  const timeoutMsValue = /** @type {number} */ (timeoutMs);
+  const maxOutputBytesValue = /** @type {number} */ (maxOutputBytes);
+  return harden({
+    allowedCommands: harden([...allowedCommands]),
+    timeoutMs: timeoutMsValue,
+    maxOutputBytes: maxOutputBytesValue,
+    env: harden(normalizedEnv),
+    searchPath: normalizedSearchPath,
+  });
+};
+harden(normalizeShellPolicy);
+
+const HTTP_CLIENT_POLICY_MODES = harden(['strict', 'tofu-auto']);
+const HTTP_ORIGIN_SCHEMES = harden(['http:', 'https:']);
+
+/**
+ * Pin an allowlist entry to the exact origin shape the `HttpClient` exo accepts
+ * (`@endo/http-confine`'s `parseAllowedOrigins`): a well-formed `http:`/`https:`
+ * URL whose serialized origin (scheme://host[:port], default ports normalized
+ * away) equals the entry verbatim — no path, query, or fragment.  Mirrored here
+ * so `provideHttpClient` rejects a path-bearing or off-scheme origin up front
+ * rather than persisting a formula the exo will reject on every incarnation.
+ *
+ * @param {string} origin
+ */
+const assertHttpClientOrigin = origin => {
+  let parsed;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    throw makeError(
+      X`provideHttpClient: policy.allowedOrigins entry ${q(
+        origin,
+      )} must be a valid http(s) origin`,
+    );
+  }
+  if (
+    !HTTP_ORIGIN_SCHEMES.includes(parsed.protocol) ||
+    parsed.origin !== origin
+  ) {
+    throw makeError(
+      X`provideHttpClient: policy.allowedOrigins entry ${q(
+        origin,
+      )} must be exactly an http(s) origin (scheme://host[:port], no path, query, or fragment)`,
+    );
+  }
+};
+
+/**
+ * Validate and normalize a caller-supplied HTTP-client policy into the frozen
+ * record baked into the `http-client` formula at `provideHttpClient` time
+ * (formula-owned, like `GitRemote`'s endpoint policy), so the capability
+ * reconstitutes across daemon restart with identical bounds.  Rejects a
+ * malformed policy up front — including a path-bearing origin or an unsafe
+ * integer limit the exo would reject at incarnation — so a doomed formula is
+ * never persisted.
+ *
+ * `policyMode` is restricted to the modes a formula-owned policy can honor on
+ * its own across a restart: `strict` (only the static allowlist is reachable)
+ * and `tofu-auto` (trust-on-first-bind auto-pinning).  The `tofu-prompt` /
+ * `tofu-attenuator` modes require a live `policyAuthority` capability that this
+ * phase does not wire into the formula, so they are refused rather than
+ * silently degraded.
+ *
+ * @param {unknown} policy
+ * @returns {import('./types.js').HttpClientPolicy}
+ */
+export const normalizeHttpClientPolicy = policy => {
+  if (!policy || typeof policy !== 'object') {
+    throw makeError(X`provideHttpClient: policy must be an object`);
+  }
+  const { allowedOrigins, maxRequestsPerMinute, maxResponseBytes, policyMode } =
+    /** @type {Record<string, unknown>} */ (policy);
+
+  /** @type {string[]} */
+  let normalizedOrigins = [];
+  if (allowedOrigins !== undefined) {
+    if (
+      !Array.isArray(allowedOrigins) ||
+      !allowedOrigins.every(o => typeof o === 'string' && o.length > 0)
+    ) {
+      throw makeError(
+        X`provideHttpClient: policy.allowedOrigins must be an array of non-empty origin strings`,
+      );
+    }
+    for (const origin of allowedOrigins) {
+      assertHttpClientOrigin(origin);
+    }
+    normalizedOrigins = [...allowedOrigins];
+  }
+
+  // Default to the exo's own defaults (60 / 1 MiB) when unspecified, but bake an
+  // explicit number so the formula record is self-describing across a restart.
+  const normalizedMaxRequestsPerMinute =
+    maxRequestsPerMinute === undefined ? 60 : maxRequestsPerMinute;
+  if (
+    !Number.isSafeInteger(normalizedMaxRequestsPerMinute) ||
+    /** @type {number} */ (normalizedMaxRequestsPerMinute) <= 0
+  ) {
+    throw makeError(
+      X`provideHttpClient: policy.maxRequestsPerMinute must be a positive safe integer`,
+    );
+  }
+
+  const normalizedMaxResponseBytes =
+    maxResponseBytes === undefined ? 1024 * 1024 : maxResponseBytes;
+  if (
+    !Number.isSafeInteger(normalizedMaxResponseBytes) ||
+    /** @type {number} */ (normalizedMaxResponseBytes) <= 0
+  ) {
+    throw makeError(
+      X`provideHttpClient: policy.maxResponseBytes must be a positive safe integer`,
+    );
+  }
+
+  const normalizedPolicyMode = policyMode === undefined ? 'strict' : policyMode;
+  if (
+    typeof normalizedPolicyMode !== 'string' ||
+    !HTTP_CLIENT_POLICY_MODES.includes(normalizedPolicyMode)
+  ) {
+    throw makeError(
+      X`provideHttpClient: policy.policyMode must be one of ${q(
+        HTTP_CLIENT_POLICY_MODES,
+      )}`,
+    );
+  }
+
+  return harden({
+    allowedOrigins: harden(normalizedOrigins),
+    maxRequestsPerMinute: /** @type {number} */ (
+      normalizedMaxRequestsPerMinute
+    ),
+    maxResponseBytes: /** @type {number} */ (normalizedMaxResponseBytes),
+    policyMode: /** @type {import('./types.js').HttpClientPolicyMode} */ (
+      normalizedPolicyMode
+    ),
+  });
+};
+harden(normalizeHttpClientPolicy);
+
+/**
  * @param {object} args
  * @param {DaemonCore['provide']} args.provide
+ * @param {DaemonCore['provideController']} args.provideController
  * @param {DaemonCore['provideStoreController']} args.provideStoreController
  * @param {DaemonCore['cancelValue']} args.cancelValue
  * @param {DaemonCore['formulateWorker']} args.formulateWorker
@@ -89,34 +306,53 @@ const normalizeHostOrGuestOptions = opts => {
  * @param {DaemonCore['formulateFromTree']} args.formulateFromTree
  * @param {(id: FormulaIdentifier) => string} args.getScratchMountPath
  * @param {(id: FormulaIdentifier) => string} args.getMountHostPath
+ * @param {HostToolPowers['gitClone']} [args.gitClone]
  * @param {(ref: unknown) => FormulaIdentifier | undefined} args.getIdForRef
  * @param {DaemonCore['formulateReadableBlob']} args.formulateReadableBlob
  * @param {DaemonCore['checkinTree']} args.checkinTree
  * @param {DaemonCore['formulateMount']} args.formulateMount
  * @param {DaemonCore['formulateScratchMount']} args.formulateScratchMount
+ * @param {DaemonCore['formulateSubMount']} args.formulateSubMount
  * @param {DaemonCore['formulateGit']} args.formulateGit
+ * @param {DaemonCore['formulateShell']} args.formulateShell
+ * @param {DaemonCore['formulateEnvironment']} args.formulateEnvironment
+ * @param {DaemonCore['formulateHttpClient']} args.formulateHttpClient
+ * @param {(client: unknown) => unknown} args.getHttpClientControlForClient
+ *   Host-private resolver from a daemon-minted `HttpClient` cap to its
+ *   retained `HttpClientControl`, populated by the `http-client` maker.
  * @param {DaemonCore['formulateGitCredential']} args.formulateGitCredential
  * @param {DaemonCore['formulateGitRemote']} args.formulateGitRemote
  * @param {DaemonCore['formulateInvitation']} args.formulateInvitation
- * @param {DaemonCore['formulateDirectoryForStore']} args.formulateDirectoryForStore
+ * @param {DaemonCore['acceptInvitation']} args.acceptInvitation
  * @param {DaemonCore['getPeerIdForNodeIdentifier']} args.getPeerIdForNodeIdentifier
  * @param {DaemonCore['formulateChannel']} args.formulateChannel
  * @param {DaemonCore['formulateTimer']} args.formulateTimer
  * @param {DaemonCore['getAllNetworkAddresses']} args.getAllNetworkAddresses
+ * @param {DaemonCore['getAllContentSources']} args.getAllContentSources
+ * @param {ContentLoadable['loadContent']} args.loadContent
  * @param {DaemonCore['getTypeForId']} args.getTypeForId
  * @param {DaemonCore['getFormulaForId']} args.getFormulaForId
+ * @param {DaemonCore['getActiveContext']} args.getActiveContext
  * @param {MakeMailbox} args.makeMailbox
  * @param {MakeDirectoryNode} args.makeDirectoryNode
  * @param {NodeNumber} args.localNodeNumber
  * @param {(node: string) => boolean} args.isLocalKey
  * @param {DaemonCore['getAgentIdForHandleId']} args.getAgentIdForHandleId
- * @param {(publicKey: string, daemonNode: string) => void} [args.writeRemoteAgentKey]
  * @param {DaemonCore['pinTransient']} [args.pinTransient]
  * @param {DaemonCore['unpinTransient']} [args.unpinTransient]
  * @param {DaemonCore['getFormulaGraphSnapshot']} [args.getFormulaGraphSnapshot]
+ * @param {DaemonCore['listRetentionPaths']} [args.listRetentionPaths]
+ * @param {DaemonCore['followRetentionPaths']} [args.followRetentionPaths]
+ * @param {ReturnType<typeof makeTraceAggregator>} [args.traceAggregator]
+ *   Optional. When provided, `host.traces()` returns an Exo whose
+ *   methods proxy to this aggregator. Without it, `host.traces()`
+ *   throws.
+ * @param {ReturnType<typeof makeSecretManager>} args.secretManager
+ * @param {(hubId: FormulaIdentifier, path: NamePath, bind: (id: FormulaIdentifier) => Promise<void>) => Promise<void>} args.formulateSecretLookup
  */
 export const makeHostMaker = ({
   provide,
+  provideController,
   provideStoreController,
   cancelValue,
   formulateWorker,
@@ -132,17 +368,25 @@ export const makeHostMaker = ({
   checkinTree,
   formulateMount,
   formulateScratchMount,
+  formulateSubMount,
   formulateGit,
+  formulateShell,
+  formulateEnvironment,
+  formulateHttpClient,
+  getHttpClientControlForClient,
   formulateGitCredential,
   formulateGitRemote,
   formulateInvitation,
-  formulateDirectoryForStore,
+  acceptInvitation,
   getPeerIdForNodeIdentifier,
   formulateChannel,
   formulateTimer,
   getAllNetworkAddresses,
+  getAllContentSources,
+  loadContent,
   getTypeForId,
   getFormulaForId,
+  getActiveContext,
   makeMailbox,
   makeDirectoryNode,
   localNodeNumber,
@@ -151,16 +395,49 @@ export const makeHostMaker = ({
   getMountHostPath = /** @param {FormulaIdentifier} _id */ _id => {
     throw makeError(X`getMountHostPath not wired into makeHostMaker`);
   },
+  // Cloning a remote runs the host's `git`, so the implementation is
+  // injected from the daemon core's host tool powers rather than
+  // imported here: a static `@endo/git` import would put nine `node:`
+  // builtins on the XS daemon bundle's compartment graph.
+  gitClone = /** @param {...any} _args */ (..._args) => {
+    throw makeError(X`gitClone not wired into makeHostMaker`);
+  },
   getIdForRef = /** @param {unknown} _ref */ _ref => undefined,
-  writeRemoteAgentKey = /** @param {string} _pk @param {string} _dn */ (
-    _pk,
-    _dn,
-  ) => {},
   pinTransient = /** @param {any} _id */ _id => {},
   unpinTransient = /** @param {any} _id */ _id => {},
   getFormulaGraphSnapshot = /** @param {any[]} _ids */ async _ids =>
     harden({ nodes: [], edges: [] }),
+  // Retention-path introspection is an opt-in instrumentation
+  // surface: embedders that do not wire the daemon-side path
+  // resolver still satisfy the `EndoHost` shape, and clients see
+  // an empty path list rather than a hard error. Contrast
+  // `getMountHostPath` below, where a missing wire indicates a
+  // configuration bug worth surfacing loudly: there the no-wire
+  // default throws an explicit `makeError`. Diagnose retention
+  // gaps via `endo paths --json` returning `[]` for an id whose
+  // formula clearly exists.
+  listRetentionPaths = /** @param {any} _id */ async _id => harden([]),
+  /**
+   * @param {any} _id
+   * @returns {AsyncGenerator<
+   *   import('./retention-path-accumulator.js').RetentionPathDelta,
+   *   undefined,
+   *   undefined
+   * >}
+   */
+  // eslint-disable-next-line require-yield
+  followRetentionPaths = async function* _follow(_id) {
+    return undefined;
+  },
+  traceAggregator = undefined,
+  secretManager,
+  formulateSecretLookup,
 }) => {
+  // A directory is one administrative serialization domain, even when its ID
+  // is named by several hosts. Claims last for this daemon incarnation; host
+  // cancellation alone does not establish that its native cleanup completed.
+  /** @type {Map<FormulaIdentifier, {hostId: FormulaIdentifier, context: Context}>} */
+  const sessionDirectoryHosts = new Map();
   /**
    * @param {FormulaIdentifier} hostId
    * @param {FormulaIdentifier} handleId
@@ -173,8 +450,10 @@ export const makeHostMaker = ({
    * @param {FormulaIdentifier} inspectorId
    * @param {FormulaIdentifier} mainWorkerId
    * @param {FormulaIdentifier} nodeWorkerId
+   * @param {FormulaIdentifier} registryId
    * @param {FormulaIdentifier} endoId
    * @param {FormulaIdentifier} networksDirectoryId
+   * @param {FormulaIdentifier} planesDirectoryId
    * @param {FormulaIdentifier} pinsDirectoryId
    * @param {FormulaIdentifier} leastAuthorityId
    * @param {{[name: string]: FormulaIdentifier}} platformNames
@@ -192,8 +471,10 @@ export const makeHostMaker = ({
     inspectorId,
     mainWorkerId,
     nodeWorkerId,
+    registryId,
     endoId,
     networksDirectoryId,
+    planesDirectoryId,
     pinsDirectoryId,
     leastAuthorityId,
     platformNames,
@@ -202,13 +483,38 @@ export const makeHostMaker = ({
     context.thisDiesIfThatDies(storeId);
     context.thisDiesIfThatDies(mainWorkerId);
     context.thisDiesIfThatDies(nodeWorkerId);
+    context.thisDiesIfThatDies(registryId);
     context.thisDiesIfThatDies(mailboxStoreId);
+    context.thisDiesIfThatDies(planesDirectoryId);
     if (mailHubId !== undefined) {
       context.thisDiesIfThatDies(mailHubId);
     }
 
     const baseController = await provideStoreController(storeId);
     const mailboxController = await provideStoreController(mailboxStoreId);
+
+    // Note: `inspectorId` is retained on the host formula for
+    // forward-load compatibility with hosts whose formulas were
+    // written before `getFormula` replaced the `@info` name hub.
+    // The id no longer participates in any special-name lookup;
+    // `getFormula(identifier)` is the user-facing replacement.
+    // See `designs/formula-inspector.md` "Removing the `@info` name hub".
+    // Only the daemon's root host carries the root-only special names
+    // `@endo` and `@secrets`. `formulateEndo` omits `hostHandleId`, which
+    // `formulateNumberedHost` then defaults to the host's own handle, while
+    // `makeChildHost` always passes the parent's — so this test is exhaustive.
+    //
+    // Withholding `@endo` from a non-root (child) host IS a trust boundary:
+    // the `endo` facet's `host()` returns the root principal, so an ambient
+    // `@endo` on a child let `E(child).lookup('@endo')` then `E(endo).host()`
+    // act as the root — making `provideHost` children full-authority peers
+    // rather than lower-trust principals (issue #1128). Because `specialNames`
+    // is recomputed from the formula at every host realization and never
+    // persisted, this load-time guard also fixes already-persisted ("old")
+    // child host formulas — no migration needed. Withholding `@secrets` is by
+    // contrast namespace hygiene, not containment. See #1128 and
+    // designs/daemon-secret-manager.md § Summary.
+    const isRootHost = hostHandleId === undefined || hostHandleId === handleId;
 
     /** @type {Record<string, FormulaIdentifier>} */
     const specialNames = {
@@ -218,12 +524,16 @@ export const makeHostMaker = ({
       '@host': hostHandleId ?? handleId,
       '@main': mainWorkerId,
       '@node': nodeWorkerId,
-      '@endo': endoId,
+      '@registry': registryId,
       '@nets': networksDirectoryId,
+      '@planes': planesDirectoryId,
       '@pins': pinsDirectoryId,
-      '@info': inspectorId,
       '@none': leastAuthorityId,
     };
+    if (isRootHost) {
+      specialNames['@endo'] = endoId;
+      specialNames['@secrets'] = hostId;
+    }
     if (mailHubId !== undefined) {
       specialNames['@mail'] = mailHubId;
     }
@@ -231,12 +541,459 @@ export const makeHostMaker = ({
 
     const getNetworkAddresses = () =>
       getAllNetworkAddresses(networksDirectoryId);
+    const getContentSources = identity =>
+      getAllContentSources(planesDirectoryId, identity);
     const directory = makeDirectoryNode(
       specialStore,
       agentNodeNumber,
       isLocalKey,
       getNetworkAddresses,
+      getContentSources,
     );
+
+    // These owners belong to this host incarnation, not the worker which
+    // requested one. Directory and client references remain daemon-local.
+    let sessionOwnersActive = true;
+    void context.cancelled.catch(() => {
+      sessionOwnersActive = false;
+    });
+    const assertSessionOwnersActive = () => {
+      sessionOwnersActive || Fail`Session owner host is cancelled`;
+    };
+    const sessionOwnerJobs = makeSerialJobs();
+    /** @type {Map<FormulaIdentifier, {owner: ReturnType<typeof makeSessionOwner>, assertActive: () => void, checkConfiguration: (specifier: string | undefined) => Promise<void>}>} */
+    const sessionOwnersById = new Map();
+    /** @type {Map<string, Promise<{identifier: FormulaIdentifier, owner: ReturnType<typeof makeSessionOwner>, assertActive: () => void, checkConfiguration: (specifier: string | undefined) => Promise<void>}>>} */
+    const sessionOwnersByPath = new Map();
+
+    /** @type {EndoHost['provideSessionOwner']} */
+    const provideSessionOwner = async (recordsPath, controllerSpecifier) => {
+      const { namePath } = assertPetNamePath(namePathFrom(recordsPath));
+      const key = JSON.stringify(namePath);
+      assertSessionOwnersActive();
+      let pending = sessionOwnersByPath.get(key);
+      if (pending === undefined) {
+        // Serialize creation across paths as well: two new owners may need
+        // the same missing parent, and makeDirectory replaces existing names.
+        pending = sessionOwnerJobs.enqueue(async () => {
+          assertSessionOwnersActive();
+          let identifier;
+          for (let length = 1; length <= namePath.length; length += 1) {
+            const prefix = namePath.slice(0, length);
+            // eslint-disable-next-line no-await-in-loop
+            identifier = await E(directory).identify(...prefix);
+            assertSessionOwnersActive();
+            if (identifier === undefined) {
+              // The returned directory stays here; it must not cross CapTP
+              // into a worker merely because it initiated this operation.
+              // eslint-disable-next-line no-await-in-loop
+              await E(directory).makeDirectory(prefix);
+              assertSessionOwnersActive();
+              // eslint-disable-next-line no-await-in-loop
+              identifier = await E(directory).identify(...prefix);
+              assertSessionOwnersActive();
+            }
+            if (identifier === undefined) {
+              throw makeError(X`Missing session owner directory`);
+            }
+            assertValidId(identifier);
+            isLocalKey(parseId(identifier).node) ||
+              Fail`Session owner storage must be a local directory`;
+            // Validate each parent before using it to traverse or create the
+            // next segment; an arbitrary NameHub is not administrative storage.
+            // eslint-disable-next-line no-await-in-loop
+            const formula = await getFormulaForId(identifier);
+            assertSessionOwnersActive();
+            formula.type === 'directory' ||
+              Fail`Session owner storage must be a local directory`;
+          }
+          if (identifier === undefined) {
+            throw makeError(X`Missing session owner directory`);
+          }
+          const claimedHost = sessionDirectoryHosts.get(identifier);
+          claimedHost === undefined ||
+            claimedHost.hostId === hostId ||
+            Fail`Session owner directory is already owned by another host`;
+          claimedHost === undefined ||
+            claimedHost.context === context ||
+            Fail`Session owner directory is retained by an earlier host incarnation`;
+          let retainedOwner = sessionOwnersById.get(identifier);
+          if (retainedOwner === undefined) {
+            // Capture value and cancellation from the same controller. A
+            // separate later lookup could observe a successor incarnation.
+            const controller = provideController(identifier);
+            let directoryActive = true;
+            let recordsActive = true;
+            /** @type {FormulaIdentifier | undefined} */
+            let recordsIdentifier;
+            void controller.context.cancelled.catch(() => {
+              directoryActive = false;
+            });
+            const assertActive = () => {
+              assertSessionOwnersActive();
+              directoryActive || Fail`Session owner directory is cancelled`;
+              recordsActive || Fail`Session record directory is cancelled`;
+            };
+            const rootRecords = /** @type {SessionRecordDirectory} */ (
+              await controller.value
+            );
+            assertActive();
+            (await E(rootRecords).maybeReadText('controller-owner')) ===
+              undefined ||
+              Fail`Native session records must be opened through their configured owner directory`;
+            // Reading the marker can yield to another host. Claim only after
+            // refusing nested records, and recheck before this synchronous set.
+            const currentClaim = sessionDirectoryHosts.get(identifier);
+            currentClaim === undefined ||
+              (currentClaim.hostId === hostId &&
+                currentClaim.context === context) ||
+              Fail`Session owner directory is already owned`;
+            sessionDirectoryHosts.set(identifier, harden({ hostId, context }));
+            const storedSpecifier = await E(rootRecords).maybeReadText(
+              'controller-specifier',
+            );
+            assertActive();
+            if (
+              storedSpecifier === undefined &&
+              controllerSpecifier !== undefined
+            ) {
+              controllerSpecifier.length > 0 ||
+                Fail`Controller specifier must not be empty`;
+              (await E(rootRecords).list()).length === 0 ||
+                Fail`Native session configuration requires an empty owner directory`;
+              await E(rootRecords).writeText(
+                'controller-specifier',
+                controllerSpecifier,
+              );
+              assertActive();
+            } else {
+              storedSpecifier === controllerSpecifier ||
+                Fail`Session controller configuration does not match its owner`;
+            }
+            /** @param {string | undefined} specifier */
+            const checkConfiguration = async specifier => {
+              assertActive();
+              specifier === controllerSpecifier ||
+                Fail`Session controller configuration does not match its owner`;
+              const currentSpecifier = await E(rootRecords).maybeReadText(
+                'controller-specifier',
+              );
+              assertActive();
+              currentSpecifier === specifier ||
+                Fail`Session controller configuration changed`;
+              if (recordsIdentifier !== undefined) {
+                const currentRecords =
+                  await E(rootRecords).identify('sessions');
+                assertActive();
+                currentRecords === recordsIdentifier ||
+                  Fail`Session record directory changed`;
+              }
+            };
+            let records = rootRecords;
+            /** @type {NativeSessionConstruction | undefined} */
+            let native;
+            /** @type {Map<FormulaIdentifier, Context>} */
+            const nativeContexts = new Map();
+            if (controllerSpecifier !== undefined) {
+              if ((await E(rootRecords).identify('sessions')) === undefined) {
+                await E(rootRecords).makeDirectory('sessions');
+              }
+              const sessionsId = await E(rootRecords).identify('sessions');
+              if (sessionsId === undefined)
+                throw Fail`Missing session record directory`;
+              assertValidId(sessionsId);
+              isLocalKey(parseId(sessionsId).node) ||
+                Fail`Session records must be local`;
+              const sessionsFormula = await getFormulaForId(sessionsId);
+              sessionsFormula.type === 'directory' ||
+                Fail`Session records require a directory`;
+              const previousClaim = sessionDirectoryHosts.get(sessionsId);
+              previousClaim === undefined ||
+                (previousClaim.hostId === hostId &&
+                  previousClaim.context === context) ||
+                Fail`Session record directory is already owned`;
+              !sessionOwnersById.has(sessionsId) ||
+                Fail`Session record directory is already owned`;
+              sessionDirectoryHosts.set(
+                sessionsId,
+                harden({ hostId, context }),
+              );
+              recordsIdentifier = sessionsId;
+              const recordController = provideController(sessionsId);
+              void recordController.context.cancelled.catch(() => {
+                recordsActive = false;
+              });
+              records = /** @type {SessionRecordDirectory} */ (
+                await recordController.value
+              );
+              assertActive();
+              const recordedOwner =
+                await E(records).maybeReadText('controller-owner');
+              if (recordedOwner === undefined) {
+                (await E(records).list()).length === 0 ||
+                  Fail`Native session records require an empty unowned directory`;
+                await E(records).writeText('controller-owner', identifier);
+              } else {
+                recordedOwner === identifier ||
+                  Fail`Native session records belong to another owner directory`;
+              }
+              assertActive();
+              let inputId = await E(rootRecords).identify('constructor-input');
+              if (inputId === undefined) {
+                /** @type {DeferredTasks<MarshalDeferredTaskParams>} */
+                const inputTasks = makeDeferredTasks();
+                inputTasks.push(ids =>
+                  E(rootRecords).storeIdentifier(
+                    'constructor-input',
+                    ids.marshalId,
+                  ),
+                );
+                const input = await formulateMarshalValue(null, inputTasks);
+                inputId = input.id;
+              }
+              assertValidId(inputId);
+              const inputFormula = await getFormulaForId(inputId);
+              (inputFormula.type === 'marshal' &&
+                inputFormula.slots.length === 0) ||
+                Fail`Native controller construction requires copy-only powers`;
+              const powersId = inputId;
+              native = harden({
+                provideClient: async id => {
+                  assertActive();
+                  assertValidId(id);
+                  const original = provideController(id);
+                  nativeContexts.set(id, original.context);
+                  const value = await original.value;
+                  assertActive();
+                  return value;
+                },
+                construct: (name, publish) => {
+                  let cancelled = false;
+                  /** @type {Map<FormulaIdentifier, Context>} */
+                  const acquired = new Map();
+                  /** @type {Promise<void> | undefined} */
+                  let cancelling;
+                  const check = () => {
+                    assertActive();
+                    !cancelled || Fail`Native session construction cancelled`;
+                  };
+                  /**
+                   * @param {FormulaIdentifier} id
+                   * @param {Context} originalContext
+                   */
+                  const retain = (id, originalContext) => {
+                    nativeContexts.set(id, originalContext);
+                    acquired.set(id, originalContext);
+                  };
+                  // Keep the boxed formulation result separate from its value:
+                  // an inert module constructor can wait for cancellation.
+                  const formulation = Promise.resolve().then(async () => {
+                    check();
+                    await checkConfiguration(controllerSpecifier);
+                    check();
+                    /** @type {DeferredTasks<MakeCapletDeferredTaskParams>} */
+                    const tasks = makeDeferredTasks();
+                    tasks.push(async ids => {
+                      check();
+                      await publish(ids.workerId, ids.capletId);
+                      check();
+                    });
+                    const result = await formulateUnconfined(
+                      hostId,
+                      handleId,
+                      controllerSpecifier,
+                      tasks,
+                      undefined,
+                      powersId,
+                      {},
+                      undefined,
+                      `session:${name}`,
+                      retain,
+                    );
+                    retain(result.id, result.context);
+                    return result;
+                  });
+                  const value = formulation.then(result => {
+                    check();
+                    return result.value;
+                  });
+                  void value.catch(() => {});
+                  const cancelConstruction = () => {
+                    cancelled = true;
+                    if (cancelling) return cancelling;
+                    cancelling = (async () => {
+                      // Cancelling a worker before caplet formulation settles
+                      // could let that pending formulation provide it again.
+                      await formulation.catch(() => {});
+                      const results = await Promise.allSettled(
+                        [...acquired].map(async ([id, original]) => {
+                          await original.cancel(
+                            Error(`Session ${name} construction cancelled`),
+                          );
+                          acquired.delete(id);
+                          if (nativeContexts.get(id) === original) {
+                            nativeContexts.delete(id);
+                          }
+                        }),
+                      );
+                      const errors = results.flatMap(result =>
+                        result.status === 'rejected' ? [result.reason] : [],
+                      );
+                      if (errors.length)
+                        throw AggregateError(
+                          errors,
+                          'Native construction cleanup pending',
+                        );
+                    })().catch(error => {
+                      cancelling = undefined;
+                      throw error;
+                    });
+                    return cancelling;
+                  };
+                  return harden({ value, cancel: cancelConstruction });
+                },
+                cancel: async (id, reason) => {
+                  assertActive();
+                  assertValidId(id);
+                  // Never provide a formula during cancellation. In particular,
+                  // publication failure can leave an identity with no formula.
+                  const original =
+                    nativeContexts.get(id) ?? getActiveContext(id);
+                  if (original !== undefined) {
+                    nativeContexts.set(id, original);
+                    await original.cancel(reason);
+                    nativeContexts.delete(id);
+                  }
+                  assertActive();
+                },
+              });
+            }
+            const owner = makeSessionOwner({
+              directory: records,
+              assertActive,
+              native,
+              provide: async id => {
+                assertActive();
+                assertValidId(id);
+                const value = await provide(id);
+                assertActive();
+                return value;
+              },
+              cancel: async (id, reason) => {
+                assertActive();
+                assertValidId(id);
+                await cancelValue(id, reason);
+                assertActive();
+              },
+            });
+            retainedOwner = harden({ owner, assertActive, checkConfiguration });
+            sessionOwnersById.set(identifier, retainedOwner);
+            if (recordsIdentifier !== undefined) {
+              sessionOwnersById.set(recordsIdentifier, retainedOwner);
+            }
+          }
+          retainedOwner.assertActive();
+          return harden({ identifier, ...retainedOwner });
+        });
+        sessionOwnersByPath.set(key, pending);
+        void pending.catch(() => {
+          if (sessionOwnersByPath.get(key) === pending) {
+            sessionOwnersByPath.delete(key);
+          }
+        });
+      }
+      const retained = await pending;
+      assertSessionOwnersActive();
+      const current = await E(directory).identify(...namePath);
+      assertSessionOwnersActive();
+      current === retained.identifier ||
+        Fail`Session owner directory changed while its owner is retained`;
+      retained.assertActive();
+      await retained.checkConfiguration(controllerSpecifier);
+      return retained.owner;
+    };
+    /**
+     * Inspect one inventory path without resolving its value.
+     * @param {Name[]} path
+     * @returns {Promise<{ grantId: string, path: Name[] } | undefined>}
+     */
+    const identifySecretGrantPath = async path => {
+      const id = await E(directory).identify(...path);
+      if (id === undefined) return undefined;
+      try {
+        const formula = await getFormulaForId(
+          /** @type {FormulaIdentifier} */ (id),
+        );
+        if (
+          formula.type === 'lookup' &&
+          formula.hub === hostId &&
+          formula.path.length === 3 &&
+          formula.path[0] === '@secrets' &&
+          formula.path[1] === 'use'
+        ) {
+          return harden({ grantId: formula.path[2], path: [...path] });
+        }
+      } catch {
+        // A foreign or collected formula is not a locally known secret grant.
+      }
+      return undefined;
+    };
+
+    const listKnownGrantPaths = async () => {
+      await null;
+      const rootNames = (await E(directory).list()).filter(
+        name => !name.startsWith('@'),
+      );
+      /** @type {Name[][]} */
+      const paths = rootNames.map(name => [name]);
+      if (await E(directory).has('secrets')) {
+        try {
+          const secretNames = await E(directory).list('secrets');
+          paths.push(
+            ...secretNames.map(name => namePathFrom(['secrets', name])),
+          );
+        } catch {
+          // `secrets` is an ordinary mutable pet name and may no longer name a
+          // directory. Direct host aliases remain discoverable in that case.
+        }
+      }
+      const entries = await Promise.all(paths.map(identifySecretGrantPath));
+      return harden(entries.filter(entry => entry !== undefined));
+    };
+
+    const removeKnownGrantPaths = async entries => {
+      await null;
+      for (const entry of entries) {
+        // Re-check immediately before removal so a concurrent rename or
+        // overwrite cannot turn catalog cleanup into deletion of another cap.
+        // eslint-disable-next-line no-await-in-loop
+        const current = await identifySecretGrantPath(entry.path);
+        if (current?.grantId === entry.grantId) {
+          // eslint-disable-next-line no-await-in-loop
+          await E(directory).remove(...entry.path);
+        }
+      }
+    };
+
+    // Undefined on a non-root host, which is what the `@secrets` routing
+    // below tests before intercepting a path.
+    const secretManagerDirectory = !isRootHost
+      ? undefined
+      : secretManager.makeHostDirectory({
+          bindGrant: async (grantId, name) => {
+            await null;
+            if (!(await directory.has('secrets'))) {
+              await directory.makeDirectory(['secrets']);
+            }
+            await formulateSecretLookup(
+              hostId,
+              /** @type {NamePath} */ (['@secrets', 'use', grantId]),
+              id => directory.storeIdentifier(['secrets', name], id),
+            );
+          },
+          listKnownGrantPaths,
+          removeKnownGrantPaths,
+        });
     const mailbox = await makeMailbox({
       petStore: specialStore,
       agentNodeNumber,
@@ -290,9 +1047,11 @@ export const makeHostMaker = ({
      * @param {NameOrPath} petName
      * @param {object} [options]
      * @param {boolean} [options.readOnly]
+     * @param {string[]} [options.deniedSegments] - Restricted-segment set that
+     *   replaces the mount's default (an empty array disables denial).
      */
     const provideMount = async (mountPath, petName, options = {}) => {
-      const { readOnly = false } = options;
+      const { readOnly = false, deniedSegments } = options;
       const { namePath } = petNamePathFrom(petName);
 
       /** @type {DeferredTasks<MountDeferredTaskParams>} */
@@ -301,7 +1060,12 @@ export const makeHostMaker = ({
         E(directory).storeIdentifier(namePath, identifiers.mountId),
       );
 
-      const { value } = await formulateMount(mountPath, readOnly, tasks);
+      const { value } = await formulateMount(
+        mountPath,
+        readOnly,
+        tasks,
+        deniedSegments,
+      );
       return value;
     };
 
@@ -353,9 +1117,11 @@ export const makeHostMaker = ({
      * @param {NameOrPath} petName
      * @param {object} [options]
      * @param {boolean} [options.readOnly]
+     * @param {string[]} [options.deniedSegments] - Restricted-segment set that
+     *   replaces the mount's default (an empty array disables denial).
      */
     const provideScratchMount = async (petName, options = {}) => {
-      const { readOnly = false } = options;
+      const { readOnly = false, deniedSegments } = options;
       const { namePath } = petNamePathFrom(petName);
 
       /** @type {DeferredTasks<ScratchMountDeferredTaskParams>} */
@@ -364,7 +1130,87 @@ export const makeHostMaker = ({
         E(directory).storeIdentifier(namePath, identifiers.scratchMountId),
       );
 
-      const { value } = await formulateScratchMount(readOnly, tasks);
+      const { value } = await formulateScratchMount(
+        readOnly,
+        tasks,
+        deniedSegments,
+      );
+      return value;
+    };
+
+    /**
+     * Mint a sub-mount rooted at a subdirectory of an existing mount.
+     *
+     * The child mount gets its own confinement root, so a sub-mount at
+     * `/project/src` cannot reach `/project/.env` via `..`.  The
+     * `subpath` is clamped at the parent root by `formulateSubMount`, so
+     * it can never escape the parent; the parent mount is recorded in
+     * the child formula for dependency tracking.
+     *
+     * Read-only attenuation is monotonic: a sub-mount of a read-only
+     * parent is read-only regardless of `options.readOnly`, so read-only
+     * access cannot be escaped by re-mounting a subtree.  A read-write
+     * parent may still be narrowed to a read-only child.
+     *
+     * Sub-mount creation is a host method (not a `Mount` exo method)
+     * because it mints a new formula: creating a formula in the JS heap
+     * without atomically naming it in a pet store is vulnerable to a GC
+     * race.  The deferred task names the child under `newName` in the
+     * same critical section that formulates it.
+     *
+     * @param {NameOrPath} mountName - Pet name of the parent mount.
+     * @param {string[]} subpath - Segments beneath the parent root.
+     * @param {NameOrPath} newName - Pet name for the new sub-mount.
+     * @param {object} [options]
+     * @param {boolean} [options.readOnly]
+     */
+    const provideSubMount = async (
+      mountName,
+      subpath,
+      newName,
+      options = {},
+    ) => {
+      const { readOnly = false } = options;
+      /** @type {string | undefined} */
+      let mountId;
+      if (typeof mountName === 'string' || Array.isArray(mountName)) {
+        const parentNamePath = namePathFrom(mountName);
+        mountId = await E(directory).identify(...parentNamePath);
+        if (mountId === undefined) {
+          throw makeError(
+            X`provideSubMount: unknown parent mount ${q(mountName)}`,
+          );
+        }
+      } else {
+        // The parent as a capability rather than a name, as `provideGit` and
+        // `provideShell` take theirs: a holder of a mount it was handed, and
+        // never had a name for, can still derive a narrower durable mount
+        // from it. CapTP round-trips preserve exo identity, so only a mount
+        // this daemon minted resolves; a view derived from one (`readOnly()`,
+        // `subView()`) has no formula and is refused. What is derived can
+        // only narrow: `formulateSubMount` clamps the path beneath the
+        // parent's root and never lifts a read-only parent.
+        mountId = getIdForRef(await mountName);
+        if (mountId === undefined) {
+          throw makeError(
+            X`provideSubMount: parent must be a pet name or a daemon-minted mount cap`,
+          );
+        }
+      }
+      const { namePath } = petNamePathFrom(newName);
+
+      /** @type {DeferredTasks<MountDeferredTaskParams>} */
+      const tasks = makeDeferredTasks();
+      tasks.push(identifiers =>
+        E(directory).storeIdentifier(namePath, identifiers.mountId),
+      );
+
+      const { value } = await formulateSubMount(
+        /** @type {FormulaIdentifier} */ (mountId),
+        harden([...subpath]),
+        readOnly,
+        tasks,
+      );
       return value;
     };
 
@@ -383,8 +1229,124 @@ export const makeHostMaker = ({
       return value;
     };
 
-    /** @type {EndoHost['provideGit']} */
-    const provideGit = async (mountCap, petName) => {
+    /**
+     * Validate one commit-identity field.  Beyond the credential-string rules
+     * (non-empty, no NUL), git's commit-ident sanitizer strips control
+     * characters and surrounding whitespace and then refuses an ident that
+     * reduces to empty, so a control-character or blank value would abort every
+     * commit late rather than fail here.  Rejecting them at construction keeps
+     * the identity option strictly additive, and mirrors the backend-side
+     * `commitIdentityEnvOverrides` check so the two boundaries agree.
+     *
+     * The field name is a caller-facing diagnostic label, not a secret, so it
+     * is `q()`-quoted into the error and survives the daemon marshal boundary
+     * (an unquoted `X` substitution would be redacted to `(a string)`, masking
+     * which field was rejected).  The value is never disclosed.
+     *
+     * @param {unknown} value
+     * @param {string} fieldName
+     * @returns {string}
+     */
+    const requireGitIdentityField = (value, fieldName) => {
+      if (typeof value !== 'string' || value.length === 0) {
+        throw makeError(X`${q(fieldName)} must be a non-empty string`);
+      }
+      if (value.includes('\0')) {
+        throw makeError(X`${q(fieldName)} must not contain NUL bytes`);
+      }
+      for (let i = 0; i < value.length; i += 1) {
+        const code = value.charCodeAt(i);
+        if (code <= 0x1f || code === 0x7f) {
+          throw makeError(
+            X`${q(fieldName)} must not contain control characters`,
+          );
+        }
+      }
+      if (value.trim() === '') {
+        throw makeError(X`${q(fieldName)} must not be blank`);
+      }
+      return value;
+    };
+
+    /**
+     * Validate a caller-supplied commit-identity policy for `provideGit` /
+     * `provideGitClone` and normalize it into the formula-owned shape the
+     * `git` formula persists.  The identity is captured at construction and is
+     * never reachable by the guest; omitting it retains the backend's default
+     * `Endo <endo@invalid.local>` attribution, so the option is additive.
+     *
+     * The optional `committerName` / `committerEmail` are passed through when
+     * supplied and omitted otherwise; the native backend defaults an absent
+     * committer to the author, so the default lives in one place.
+     *
+     * @param {unknown} identity
+     * @param {string} label
+     * @returns {import('./types.js').GitCommitIdentity | undefined}
+     */
+    const normalizeGitIdentity = (identity, label) => {
+      if (identity === undefined) {
+        return undefined;
+      }
+      if (typeof identity !== 'object' || identity === null) {
+        throw makeError(
+          X`${q(label)}: identity must be an object with authorName and authorEmail`,
+        );
+      }
+      const { authorName, authorEmail, committerName, committerEmail } =
+        /** @type {Record<string, unknown>} */ (identity);
+      const normalized = {
+        authorName: requireGitIdentityField(
+          authorName,
+          `${label}: identity.authorName`,
+        ),
+        authorEmail: requireGitIdentityField(
+          authorEmail,
+          `${label}: identity.authorEmail`,
+        ),
+      };
+      if (committerName !== undefined) {
+        normalized.committerName = requireGitIdentityField(
+          committerName,
+          `${label}: identity.committerName`,
+        );
+      }
+      if (committerEmail !== undefined) {
+        normalized.committerEmail = requireGitIdentityField(
+          committerEmail,
+          `${label}: identity.committerEmail`,
+        );
+      }
+      return harden(normalized);
+    };
+
+    /**
+     * @overload
+     * @param {EndoMount} mountCap
+     * @param {string | string[]} petName
+     * @param {GitProvisionOptions & {allowHistoryRewrite: true}} options
+     * @returns {Promise<HistoryRewriteEndoGit>}
+     */
+    /**
+     * @overload
+     * @param {EndoMount} mountCap
+     * @param {string | string[]} petName
+     * @param {GitProvisionOptions & {allowHistoryRewrite?: false}} [options]
+     * @returns {Promise<ReadWriteEndoGit>}
+     */
+    /**
+     * @overload
+     * @param {EndoMount} mountCap
+     * @param {string | string[]} petName
+     * @param {GitProvisionOptions & {allowHistoryRewrite: boolean}} options
+     * @returns {Promise<ReadWriteEndoGit | HistoryRewriteEndoGit>}
+     */
+    /**
+     * @param {EndoMount} mountCap
+     * @param {string | string[]} petName
+     * @param {GitProvisionOptions} [options]
+     * @returns {Promise<ReadWriteEndoGit | HistoryRewriteEndoGit>}
+     */
+    const provideGit = async (mountCap, petName, options = {}) => {
       const { namePath } = petNamePathFrom(petName);
       const mountId = getIdForRef(mountCap);
       if (mountId === undefined) {
@@ -399,8 +1361,139 @@ export const makeHostMaker = ({
         E(directory).storeIdentifier(namePath, identifiers.gitId),
       );
 
-      const { value } = await formulateGit(mountId, tasks);
-      return /** @type {EndoGit} */ (value);
+      const { allowHistoryRewrite = false, readOnly = false } = options;
+      // The `git` formula maker derives the returned capability's own
+      // read-only attenuation from the mount's backing (`backing.readOnly`),
+      // so a writable request handed a read-only mount would otherwise
+      // silently downgrade to a read-only Git capability rather than fail —
+      // misrepresenting the authority actually granted, the same rationale as
+      // provideShell's read-only-mount rejection.  A caller that intends a
+      // read-only Git capability opts in with `readOnly: true` to skip this
+      // gate.
+      if (!readOnly) {
+        const backing = getMountBacking(mountCap);
+        if (backing !== undefined && backing.readOnly) {
+          throw makeError(
+            X`provideGit: cannot construct writable Git over a read-only mount`,
+          );
+        }
+      }
+      const identity = normalizeGitIdentity(options.identity, 'provideGit');
+      const { value } = await formulateGit(
+        mountId,
+        allowHistoryRewrite,
+        identity,
+        tasks,
+      );
+      return /** @type {ReadWriteEndoGit | HistoryRewriteEndoGit} */ (value);
+    };
+
+    /** @type {EndoHost['provideShell']} */
+    const provideShell = async (mountCap, petName, policy) => {
+      const { namePath } = petNamePathFrom(petName);
+      const mountId = getIdForRef(mountCap);
+      if (mountId === undefined) {
+        throw makeError(
+          X`provideShell: first argument must be a daemon-minted mount cap`,
+        );
+      }
+      const normalizedPolicy = normalizeShellPolicy(policy);
+      // A child process holds OS-level write authority over its working tree;
+      // a read-only mount cannot bound that, and a "read-only shell" would
+      // misrepresent the authority actually granted.  Reject it before a
+      // formula is persisted (the maker re-checks at reincarnation).
+      const backing = getMountBacking(mountCap);
+      if (backing !== undefined && backing.readOnly) {
+        throw makeError(
+          X`provideShell: cannot construct a shell over a read-only mount`,
+        );
+      }
+
+      /** @type {DeferredTasks<ShellDeferredTaskParams>} */
+      const tasks = makeDeferredTasks();
+      tasks.push(identifiers =>
+        E(directory).storeIdentifier(namePath, identifiers.shellId),
+      );
+
+      const { value } = await formulateShell(mountId, normalizedPolicy, tasks);
+      return value;
+    };
+
+    /** @type {EndoHost['provideEnvironment']} */
+    const provideEnvironment = async (
+      runner,
+      workspace,
+      adminName,
+      shellName,
+      recipe,
+    ) => {
+      assertEnvironmentRecipe(recipe);
+      const adminPath = petNamePathFrom(adminName).namePath;
+      const shellPath = petNamePathFrom(shellName).namePath;
+      if (
+        JSON.stringify(adminPath) === JSON.stringify(shellPath) ||
+        (await E(directory).has(...adminPath)) ||
+        (await E(directory).has(...shellPath))
+      ) {
+        throw makeError(X`Environment names are already bound or identical`);
+      }
+      const runnerId = getIdForRef(runner);
+      const workspaceId = getIdForRef(workspace);
+      if (runnerId === undefined || workspaceId === undefined)
+        throw makeError(
+          X`Environment dependencies require retained daemon identities`,
+        );
+      const backing = getMountBacking(workspace);
+      if (backing?.readOnly)
+        throw makeError(X`Environment requires a writable workspace`);
+      const tasks =
+        /** @type {DeferredTasks<import('./types.js').EnvironmentDeferredTaskParams>} */ (
+          makeDeferredTasks()
+        );
+      tasks.push(async ids => {
+        await E(directory).storeIdentifier(adminPath, ids.adminId);
+        await E(directory).storeIdentifier(shellPath, ids.shellId);
+      });
+      const { value } = await formulateEnvironment(
+        runnerId,
+        workspaceId,
+        recipe,
+        tasks,
+      );
+      return value;
+    };
+
+    /** @type {EndoHost['provideHttpClient']} */
+    const provideHttpClient = async (petName, policy) => {
+      const { namePath } = petNamePathFrom(petName);
+      // Unlike provideShell / provideGit, the HTTP client takes no mount cap:
+      // the Network tier is rooted in a host-owned `fetch` seam, not the mount
+      // (design § Network (HTTP) tier).  The only argument is the policy, which
+      // is normalized (and a bad policyMode rejected) before a formula persists.
+      const normalizedPolicy = normalizeHttpClientPolicy(policy);
+
+      /** @type {DeferredTasks<HttpClientDeferredTaskParams>} */
+      const tasks = makeDeferredTasks();
+      tasks.push(identifiers =>
+        E(directory).storeIdentifier(namePath, identifiers.httpClientId),
+      );
+
+      const { value } = await formulateHttpClient(normalizedPolicy, tasks);
+      return value;
+    };
+
+    /** @type {EndoHost['getHttpClientControl']} */
+    const getHttpClientControl = async clientCap => {
+      await null;
+      const control = getHttpClientControlForClient(clientCap);
+      if (control === undefined) {
+        throw makeError(
+          X`getHttpClientControl: argument must be a daemon-minted HttpClient cap`,
+        );
+      }
+      return /** @type {import('@endo/exo-http-client').HttpClientControl} */ (
+        control
+      );
     };
 
     /** @type {EndoHost['provideBearerCredential']} */
@@ -534,6 +1627,9 @@ export const makeHostMaker = ({
         allowedDirections: harden([...(opts.allowedDirections || ['fetch'])]),
         fetchRefspecs: harden([...(opts.fetchRefspecs || [])]),
         pushRefspecs: harden([...(opts.pushRefspecs || [])]),
+        ...(opts.defaultPullRef !== undefined
+          ? { defaultPullRef: opts.defaultPullRef }
+          : {}),
         ...(opts.allowedBranches !== undefined
           ? { allowedBranches: harden([...opts.allowedBranches]) }
           : {}),
@@ -563,6 +1659,126 @@ export const makeHostMaker = ({
         tasks,
       );
       return value;
+    };
+
+    /** @type {EndoHost['provideGitClone']} */
+    const provideGitClone = async opts => {
+      if (!opts || typeof opts !== 'object') {
+        throw makeError(X`provideGitClone: options must be an object`);
+      }
+      if (typeof opts.endpoint !== 'object' || opts.endpoint === null) {
+        throw makeError(X`provideGitClone: endpoint must be an object`);
+      }
+      const { destMount, endpoint: endpointOptions } = opts;
+      const identity = normalizeGitIdentity(opts.identity, 'provideGitClone');
+      const destMountId = getIdForRef(destMount);
+      if (destMountId === undefined) {
+        throw makeError(
+          X`provideGitClone: destMount must be a daemon-minted mount cap`,
+        );
+      }
+      const destFormula = await getFormulaForId(destMountId);
+      if (
+        (destFormula.type === 'mount' ||
+          destFormula.type === 'scratch-mount') &&
+        destFormula.readOnly
+      ) {
+        throw makeError(
+          X`provideGitClone: destMount must be writable; read-only mounts cannot be clone destinations`,
+        );
+      }
+      const endpointRecord =
+        /** @type {{ url?: unknown, credential?: unknown, allowLocalFileTransport?: unknown }} */ (
+          endpointOptions
+        );
+      if (typeof endpointRecord.url !== 'string') {
+        throw makeError(X`provideGitClone: endpoint.url must be a string`);
+      }
+      if (
+        endpointRecord.allowLocalFileTransport !== undefined &&
+        typeof endpointRecord.allowLocalFileTransport !== 'boolean'
+      ) {
+        throw makeError(
+          X`provideGitClone: endpoint.allowLocalFileTransport must be a boolean`,
+        );
+      }
+      /** @type {FormulaIdentifier | undefined} */
+      let credentialId;
+      if (endpointRecord.credential !== undefined) {
+        credentialId = getIdForRef(endpointRecord.credential);
+        if (credentialId === undefined) {
+          throw makeError(
+            X`provideGitClone: endpoint.credential must be a daemon-minted Git credential cap`,
+          );
+        }
+      }
+      const credential =
+        endpointRecord.credential === undefined
+          ? undefined
+          : /** @type {object} */ (endpointRecord.credential);
+      const endpoint = makeGitRemoteEndpoint({
+        url: endpointRecord.url,
+        credential,
+        allowLocalFileTransport:
+          endpointRecord.allowLocalFileTransport === undefined
+            ? false
+            : endpointRecord.allowLocalFileTransport,
+      });
+      const destPath = await getMountHostPath(
+        /** @type {FormulaIdentifier} */ (destMountId),
+      );
+      /** @type {FormulaIdentifier | undefined} */
+      let clonedGitId;
+      const cloner = makeGitCloner({
+        endpoint,
+        clone: gitClone,
+        makeGit: async () => {
+          /** @type {DeferredTasks<GitDeferredTaskParams>} */
+          const tasks = makeDeferredTasks();
+          const { value, id } = await formulateGit(
+            destMountId,
+            false,
+            identity,
+            tasks,
+          );
+          clonedGitId = id;
+          return value;
+        },
+        makeRemote: async ({ endpoint: remoteEndpoint }) => {
+          await null;
+          if (clonedGitId === undefined) {
+            throw makeError(X`provideGitClone: cloned Git id was not minted`);
+          }
+          const policy = harden({
+            url: remoteEndpoint.url,
+            allowedDirections: harden(
+              /** @type {Array<'fetch' | 'push'>} */ (['fetch', 'push']),
+            ),
+            fetchRefspecs: harden(['+refs/heads/*:refs/remotes/origin/*']),
+            pushRefspecs: harden(['refs/heads/*:refs/heads/*']),
+            allowLocalFileTransport: remoteEndpoint.allowLocalFileTransport,
+          });
+          /** @type {DeferredTasks<GitRemoteDeferredTaskParams>} */
+          const tasks = makeDeferredTasks();
+          const { value } = await formulateGitRemote(
+            clonedGitId,
+            credentialId,
+            'origin',
+            policy,
+            tasks,
+          );
+          return value;
+        },
+      });
+      const { git, remote } = await cloner.clone({
+        destMount,
+        destPath,
+      });
+      const gitCap = /** @type {ReadWriteEndoGit} */ (git);
+      return harden({
+        git: gitCap,
+        remote,
+      });
     };
 
     /** @type {EndoHost['storeValue']} */
@@ -807,7 +2023,6 @@ export const makeHostMaker = ({
           : `unconfined:${specifier}`);
 
       // Behold, recursion:
-      // eslint-disable-next-line no-use-before-define
       const { value } = await formulateUnconfined(
         hostId,
         handleId,
@@ -869,10 +2084,10 @@ export const makeHostMaker = ({
     /**
      * Walk a ReadableTree or Mount and materialise every entry into the
      * destination Mount via `write()`, preserving blob bytes instead
-     * of passing through text decoding. Children are identified by
-     * their advertised method names: anything with `streamBase64` is a
-     * blob/file; anything with `list` is a subtree. Both Mount and
-     * ReadableTree surfaces participate.
+     * of passing through text decoding. Children are identified by their
+     * explicit `kind()` discriminator when available, with the historical
+     * method-name shape as a fallback. Both Mount and ReadableTree surfaces
+     * participate.
      *
      * Why not just `E(dst).write([], src)`? `EndoMount.write()` performs
      * the same discovery shape internally, so the walker reads as
@@ -890,17 +2105,39 @@ export const makeHostMaker = ({
      * @param {string[]} [pathSegments]
      */
     const materializeTree = async (src, dst, pathSegments = []) => {
+      // A daemon mount carries `kind()` on every lookup result. Discover that
+      // protocol once; older readable trees keep the per-child fallback.
+      // eslint-disable-next-line no-underscore-dangle
+      const sourceMethods = await E(src).__getMethodNames__();
+      const kindProtocol = sourceMethods.includes('kind');
       const names = await E(src).list(...pathSegments);
       for (const name of names) {
         assertValidTreeEntryName(name);
         const subPath = [...pathSegments, name];
         // eslint-disable-next-line no-await-in-loop
         const child = await E(src).lookup(subPath);
-        const methodNames =
-          // eslint-disable-next-line no-await-in-loop, no-underscore-dangle
-          await E(child).__getMethodNames__();
-        const looksLikeBlob = methodNames.includes('streamBase64');
-        const looksLikeTree = methodNames.includes('list');
+        let methodNames = [];
+        let kind;
+        if (kindProtocol) {
+          // eslint-disable-next-line no-await-in-loop
+          kind = await E(child).kind();
+        } else {
+          methodNames =
+            // eslint-disable-next-line no-await-in-loop, no-underscore-dangle
+            await E(child).__getMethodNames__();
+          if (methodNames.includes('kind')) {
+            // eslint-disable-next-line no-await-in-loop
+            kind = await E(child).kind();
+          }
+        }
+        const looksLikeBlob =
+          kind === undefined
+            ? methodNames.includes('streamBase64')
+            : kind === 'file';
+        const looksLikeTree =
+          kind === undefined
+            ? methodNames.includes('list')
+            : kind === 'directory';
         if (looksLikeBlob && looksLikeTree) {
           throw makeError(
             X`Tree entry ${q(subPath)} has both streamBase64 and list — ambiguous shape`,
@@ -1065,15 +2302,39 @@ export const makeHostMaker = ({
       const agent = await provide(agentId, 'agent');
       await Promise.all(
         Object.entries(introducedNames).map(async ([parentName, childName]) => {
-          const introducedId = petStore.identifyLocal(
-            /** @type {Name} */ (parentName),
-          );
+          const introducedId = await E(directory).identify(parentName);
           if (introducedId === undefined) {
             return;
           }
           await agent.storeIdentifier([childName], introducedId);
         }),
       );
+    };
+
+    /**
+     * Resolve and validate a caller-selected pins or networks directory.
+     * Hosts and guests deliberately share this option contract.
+     *
+     * @param {'provideHost' | 'provideGuest'} operation
+     * @param {'pins' | 'networks'} kind
+     * @param {EndoDirectory | undefined} candidate
+     * @returns {Promise<FormulaIdentifier | undefined>}
+     */
+    const getAgentDirectoryId = async (operation, kind, candidate) => {
+      if (candidate === undefined) {
+        return undefined;
+      }
+      const id = getIdForRef(candidate);
+      if (id === undefined) {
+        throw makeError(
+          `${operation}: ${kind} must be a daemon-minted directory`,
+        );
+      }
+      const formula = await getFormulaForId(id);
+      if (formula.type !== 'directory') {
+        throw makeError(`${operation}: ${kind} must be a directory`);
+      }
+      return id;
     };
 
     /**
@@ -1135,12 +2396,17 @@ export const makeHostMaker = ({
 
     /**
      * @param {NameOrPath} [petName]
-     * @param {MakeHostOrGuestOptions} [opts]
+     * @param {MakeAgentOptions} [opts]
      * @returns {Promise<{id: FormulaIdentifier, value: Promise<EndoHost>}>}
      */
     const makeChildHost = async (
       petName,
-      { introducedNames = Object.create(null), agentName = undefined } = {},
+      {
+        introducedNames = Object.create(null),
+        agentName = undefined,
+        pins = undefined,
+        networks = undefined,
+      } = {},
     ) => {
       let host = await getNamedAgent(petName, 'host');
       if (host === undefined) {
@@ -1149,12 +2415,22 @@ export const makeHostMaker = ({
           : petName
             ? `host:${petName}`
             : 'host';
+        const selectedPinsDirectoryId = await getAgentDirectoryId(
+          'provideHost',
+          'pins',
+          pins,
+        );
+        const selectedNetworksDirectoryId = await getAgentDirectoryId(
+          'provideHost',
+          'networks',
+          networks,
+        );
         const { value, id } =
           // Behold, recursion:
           await formulateHost(
             endoId,
-            networksDirectoryId,
-            pinsDirectoryId,
+            selectedNetworksDirectoryId ?? networksDirectoryId,
+            selectedPinsDirectoryId ?? pinsDirectoryId,
             getDeferredTasksForAgent(
               petName,
               /** @type {NameOrPath | undefined} */ (agentName),
@@ -1192,12 +2468,17 @@ export const makeHostMaker = ({
 
     /**
      * @param {NameOrPath} [handleName]
-     * @param {MakeHostOrGuestOptions} [opts]
+     * @param {MakeAgentOptions} [opts]
      * @returns {Promise<{id: FormulaIdentifier, value: Promise<EndoGuest>}>}
      */
     const makeGuest = async (
       handleName,
-      { introducedNames = Object.create(null), agentName = undefined } = {},
+      {
+        introducedNames = Object.create(null),
+        agentName = undefined,
+        pins = undefined,
+        networks = undefined,
+      } = {},
     ) => {
       let guest = await getNamedAgent(handleName, 'guest');
       if (guest === undefined) {
@@ -1206,6 +2487,16 @@ export const makeHostMaker = ({
           : handleName
             ? `guest:${handleName}`
             : 'guest';
+        const guestPinsDirectoryId = await getAgentDirectoryId(
+          'provideGuest',
+          'pins',
+          pins,
+        );
+        const guestNetworksDirectoryId = await getAgentDirectoryId(
+          'provideGuest',
+          'networks',
+          networks,
+        );
         const { value, id } =
           // Behold, recursion:
           await formulateGuest(
@@ -1216,6 +2507,8 @@ export const makeHostMaker = ({
               /** @type {NameOrPath | undefined} */ (agentName),
             ),
             guestLabel,
+            guestPinsDirectoryId,
+            guestNetworksDirectoryId,
           );
         guest = { value: Promise.resolve(value), id };
       }
@@ -1292,151 +2585,83 @@ export const makeHostMaker = ({
     };
 
     /**
-     * @param {NameOrPath} guestName
+     * @param {NameOrPath} correspondentName
      */
-    const invite = async guestName => {
-      const { namePath, petName: guestPetName } = petNamePathFrom(guestName);
-      // We must immediately retain a formula under guestName so that we
+    const invite = async correspondentName => {
+      const { namePath, petName: correspondentPetName } =
+        petNamePathFrom(correspondentName);
+      // We must immediately retain a formula under correspondentName so that we
       // preserve the invitation across restarts, but we must replace the
-      // guestName with the handle of the guest that accepts the invitation.
-      // We need to return the locator for the invitation regardless of what
-      // we store.
-      // Overwriting the guestName must cancel the pending invitation (consume
-      // once) so that the invitation can no longer modify the petStore entry
-      // for the guestName.
-      // A path nests the invitation (and, once redeemed, the guest)
+      // correspondentName with the handle of the correspondent that accepts the
+      // invitation. We need to return the locator for the invitation regardless
+      // of what we store.
+      // Overwriting the correspondentName must cancel the pending invitation
+      // (consume once) so that the invitation can no longer modify the petStore
+      // entry for the correspondentName.
+      // A path nests the invitation (and, once redeemed, the correspondent)
       // inside a directory; the parent directory must already exist.
       /** @type {DeferredTasks<InvitationDeferredTaskParams>} */
       const tasks = makeDeferredTasks();
       tasks.push(identifiers =>
         namePath.length === 1
-          ? petStore.storeIdentifier(guestPetName, identifiers.invitationId)
+          ? petStore.storeIdentifier(
+              correspondentPetName,
+              identifiers.invitationId,
+            )
           : E(directory).storeIdentifier(namePath, identifiers.invitationId),
       );
       const { value } = await formulateInvitation(
         hostId,
         handleId,
-        guestName,
+        correspondentName,
         tasks,
       );
       return value;
     };
 
     /**
+     * Redeem an invitation locator into THIS host. Acceptance binds the
+     * inviter's handle reciprocally under `correspondentName` — no synthetic
+     * local guest is minted. Shares one implementation with `EndoGuest.accept`
+     * via the daemon-core `acceptInvitation` helper, which carries the whole
+     * register-peer / record-agent-key / bind sequence so the contract does not
+     * fork by facet.
      * @param {string} invitationLocator
-     * @param {NameOrPath} guestName
+     * @param {NameOrPath} correspondentName
      */
-    const accept = async (invitationLocator, guestName) => {
-      // A path nests the accepted guest inside a directory; the parent
+    const accept = async (invitationLocator, correspondentName) => {
+      // A path nests the accepted connection inside a directory; the parent
       // directory must already exist.
-      const { namePath: guestNamePath, petName: guestLeaf } =
-        petNamePathFrom(guestName);
-      const url = new URL(invitationLocator);
-      const daemonNode = url.hostname;
-      // Path components are `@`-delimited and URL-encoded.  The first
-      // component is the invitation's formula address; the rest are
-      // connection hints.
-      const [invitationNumber, ...addresses] = url.pathname
-        .replace(/^\//, '')
-        .split('@')
-        .map(decodeURIComponent);
-      const remoteHandleNumber = url.searchParams.get('from');
-      // The remote handle's node may differ from the daemon node when
-      // agent keys are used as formula nodes.
-      const remoteHandleNodeParam = url.searchParams.get('fromNode');
-
-      daemonNode || assert.Fail`Invitation must have a hostname`;
-      if (!remoteHandleNumber) {
-        throw makeError(`Invitation must have a "from" parameter`);
-      }
-      if (!invitationNumber) {
-        throw makeError(`Invitation must include a formula number`);
-      }
-      assertNodeNumber(daemonNode);
-      assertFormulaNumber(remoteHandleNumber);
-      assertFormulaNumber(invitationNumber);
-
-      /** @type {PeerInfo} */
-      const peerInfo = {
-        node: daemonNode,
-        addresses,
-      };
-      // eslint-disable-next-line no-use-before-define
-      await addPeerInfo(peerInfo);
-
-      // Register the remote agent key so we can route to its daemon.
-      if (remoteHandleNodeParam && remoteHandleNodeParam !== daemonNode) {
-        writeRemoteAgentKey(remoteHandleNodeParam, daemonNode);
-      }
-
-      const invitationId = formatId({
-        number: invitationNumber,
-        node: daemonNode,
+      const { namePath: correspondentNamePath } =
+        petNamePathFrom(correspondentName);
+      return acceptInvitation({
+        invitationLocator,
+        acceptingHandleId: handleId,
+        acceptingNetworksDirectoryId: networksDirectoryId,
+        bindCorrespondent: async remoteHandleLocator => {
+          await null;
+          // Snapshot whatever `correspondentName` held before this speculative
+          // bind so a rejected invitation can restore it rather than clobber a
+          // pre-existing correspondent bound under the same name.
+          const priorLocator = await E(directory).locate(
+            ...correspondentNamePath,
+          );
+          await E(directory).storeLocator(
+            correspondentNamePath,
+            remoteHandleLocator,
+          );
+          return async () => {
+            if (priorLocator === undefined) {
+              await E(directory).remove(...correspondentNamePath);
+            } else {
+              await E(directory).storeLocator(
+                correspondentNamePath,
+                priorLocator,
+              );
+            }
+          };
+        },
       });
-
-      const { number: handleNumber, node: handleNode } = parseId(handleId);
-      // eslint-disable-next-line no-use-before-define
-      const { addresses: hostAddresses } = await getPeerInfo();
-      // Build the handle locator with `@`-delimited URL-encoded path
-      // components: the first component is the handle's formula number,
-      // and subsequent components are connection hints.
-      const handlePath = [handleNumber, ...hostAddresses]
-        .map(encodeURIComponent)
-        .join('@');
-      const handleUrl = new URL(`endo://${localNodeNumber}/${handlePath}`);
-      handleUrl.searchParams.set('type', 'handle');
-      // Include the handle's node if it differs from the daemon node
-      // (i.e. it uses an agent key).
-      if (handleNode !== localNodeNumber) {
-        handleUrl.searchParams.set('handleNode', handleNode);
-      }
-      const handleLocator = handleUrl.href;
-
-      const invitation = await provide(invitationId, 'invitation');
-      // The remote invitation ignores this name (`_hostNameFromGuest`),
-      // so the leaf pet name suffices for the protocol.
-      await E(invitation).accept(handleLocator, guestLeaf);
-
-      // Create a local guest with a regular pet store.
-      // Pin the guest handle via deferred task to prevent premature
-      // collection, then store the durable name after the lock releases.
-      /** @type {import('./types.js').DeferredTasks<import('./types.js').AgentDeferredTaskParams>} */
-      const guestTasks = makeDeferredTasks();
-      guestTasks.push(async identifiers => pinTransient(identifiers.handleId));
-      const { id: localGuestId } = await formulateGuest(
-        hostId,
-        handleId,
-        guestTasks,
-        `guest:${guestLeaf}`,
-      );
-
-      // Look up the local guest's handle from its formula so we can
-      // name it.  Incarnating the handle transitively incarnates the
-      // guest.
-      const localGuestFormula =
-        /** @type {import('./types.js').GuestFormula} */ (
-          await getFormulaForId(localGuestId)
-        );
-
-      // Store the durable name and release the transient pin.
-      await E(directory).storeIdentifier(
-        ['@pins', `guest-${guestLeaf}`],
-        localGuestFormula.handle,
-      );
-      await unpinTransient(localGuestFormula.handle);
-
-      // Store the remote handle under guestName for mail delivery.
-      // Use the handle's actual node (which may be an agent key) if
-      // provided, falling back to the daemon node.
-      const remoteHandleNode = remoteHandleNodeParam || daemonNode;
-      const remoteHandleId = formatId({
-        number: /** @type {import('./types.js').FormulaNumber} */ (
-          remoteHandleNumber
-        ),
-        node: /** @type {import('./types.js').NodeNumber} */ (remoteHandleNode),
-      });
-      const remoteHandleLocator = formatLocator(remoteHandleId, 'handle');
-      await E(directory).storeLocator(guestNamePath, remoteHandleLocator);
     };
 
     /** @type {EndoHost['cancel']} */
@@ -1494,38 +2719,130 @@ export const makeHostMaker = ({
       return peerInfo;
     };
 
-    /** @type {EndoHost['locateForSharing']} */
-    const locateForSharing = async (...petNamePath) => {
+    /** @type {EndoHost['locateWithHints']} */
+    const locateWithHints = async (...petNamePath) => {
       return E(directory).locate(...petNamePath);
     };
 
     /** @type {EndoHost['adoptFromLocator']} */
     const adoptFromLocator = async (locator, petNameOrPath) => {
       const { namePath } = petNamePathFrom(petNameOrPath);
-      const { id, addresses } = internalizeLocator(locator);
-      if (addresses.length > 0) {
+      const { id, hints } = internalizeLocator(locator);
+      if (hints.length > 0) {
         const { node: nodeNumber } = parseId(id);
         /** @type {PeerInfo} */
         const peerInfo = {
           node: nodeNumber,
-          addresses,
+          addresses: hints,
         };
         await addPeerInfo(peerInfo);
       }
       await E(directory).storeIdentifier(namePath, id);
     };
 
+    /**
+     * Retrieve the formula record for a local formula identifier.
+     *
+     * Per `designs/formula-inspector.md`, this is the host-only
+     * replacement for the prior `@info` name hub. The identifier must
+     * name a formula this daemon hosts locally — either on its own node
+     * or under one of the agent keys it holds (`isLocalKey`); locators
+     * on genuinely remote peers are rejected with a clear error.
+     *
+     * @param {FormulaIdentifier} identifier
+     */
+    const getLocalFormula = async identifier => {
+      await null;
+      if (typeof identifier !== 'string') {
+        throw new TypeError(
+          `getFormula requires a formula identifier string, got ${q(identifier)}`,
+        );
+      }
+      const { number, node } = parseId(identifier);
+      if (!isLocalKey(node)) {
+        throw new Error(
+          `getFormula rejects cross-peer locators: ${q(identifier)}`,
+        );
+      }
+      let formula;
+      try {
+        formula = await getFormulaForId(
+          /** @type {FormulaIdentifier} */ (identifier),
+        );
+      } catch (err) {
+        // Normalize the persistence-layer "No reference exists at path
+        // ..." `ReferenceError` (and any other read failure) into a
+        // surface-level error that cites the requested identifier
+        // rather than the on-disk path. The persistence-layer message
+        // leaks the filesystem layout and does not name the input the
+        // caller used.
+        const cause = /** @type {Error} */ (err);
+        throw makeError(
+          `getFormula could not resolve unknown identifier: ${q(identifier)}`,
+          undefined,
+          { cause },
+        );
+      }
+      return harden({ formula, number });
+    };
+
+    /**
+     * @param {FormulaIdentifier} identifier
+     * @returns {Promise<FormulaRecord>}
+     */
+    const getFormula = async identifier => {
+      const { formula, number } = await getLocalFormula(identifier);
+      // A scratch-mount carries no path on disk; resolve the daemon-
+      // managed host path so the formula record can surface it. Other
+      // formula types (including `mount`, whose path lives in the
+      // formula itself) need no host-side resolution here.
+      let mountHostPath;
+      if (formula.type === 'scratch-mount') {
+        mountHostPath = getMountHostPath(
+          /** @type {FormulaIdentifier} */ (identifier),
+        );
+      }
+      return makeFormulaRecord(formula, number, { mountHostPath });
+    };
+
+    /**
+     * Read construction policy without reviving the formula. Environment values
+     * can include credentials, so this authority is on EndoHost itself, never on
+     * the separately delegable diagnostics facet or ordinary formula records.
+     * @param {FormulaIdentifier} identifier
+     * @returns {Promise<Record<string, string>>}
+     */
+    const getFormulaEnvironment = async identifier => {
+      const { formula } = await getLocalFormula(identifier);
+      if (
+        formula.type !== 'make-unconfined' &&
+        formula.type !== 'make-archive' &&
+        formula.type !== 'make-from-tree'
+      ) {
+        throw makeError(
+          X`Formula ${q(identifier)} has no construction environment`,
+        );
+      }
+      return harden({ ...formula.env });
+    };
+
     const { reverseIdentify } = specialStore;
     const {
-      has,
+      has: directoryHas,
       identify,
-      lookup,
-      maybeLookup,
+      lookup: directoryLookup,
+      maybeLookup: directoryMaybeLookup,
       locate,
       reverseLocate,
-      list,
+      list: directoryList,
+      listValues,
       listIdentifiers,
       listLocators,
+      locateContent,
+      listContent,
+      storeContent,
+      reverseLocateContent,
+      internalizeContentLocator,
       followNameChanges,
       followLocatorNameChanges,
       reverseLookup,
@@ -1540,9 +2857,57 @@ export const makeHostMaker = ({
       writeText: directoryWriteText,
     } = directory;
 
+    /** @type {EndoHost['has']} */
+    const has = async (...petNamePath) => {
+      if (petNamePath[0] === '@secrets' && secretManagerDirectory) {
+        if (petNamePath.length === 1) return true;
+        return E(secretManagerDirectory).has(petNamePath[1]);
+      }
+      return directoryHas(...petNamePath);
+    };
+
+    /** @type {EndoHost['lookup']} */
+    const lookup = petNameOrPath => {
+      const path = namePathFrom(petNameOrPath);
+      if (path[0] === '@secrets' && secretManagerDirectory) {
+        if (path.length === 1) return Promise.resolve(secretManagerDirectory);
+        return E(secretManagerDirectory).lookup(path.slice(1));
+      }
+      return directoryLookup(petNameOrPath);
+    };
+
+    /** @type {EndoHost['maybeLookup']} */
+    const maybeLookup = petNameOrPath => {
+      const path = namePathFrom(petNameOrPath);
+      if (path[0] === '@secrets' && secretManagerDirectory) {
+        if (path.length === 1) return Promise.resolve(secretManagerDirectory);
+        return E(secretManagerDirectory)
+          .lookup(path.slice(1))
+          .catch(() => undefined);
+      }
+      return directoryMaybeLookup(petNameOrPath);
+    };
+
+    /** @type {EndoHost['list']} */
+    const list = async (...petNamePath) => {
+      if (petNamePath[0] === '@secrets' && secretManagerDirectory) {
+        if (petNamePath.length !== 1) throw new TypeError('Unknown path');
+        return /** @type {Promise<Name[]>} */ (
+          E(secretManagerDirectory).list()
+        );
+      }
+      return directoryList(...petNamePath);
+    };
+
     const makeDirectory = async petNameOrPath => {
       const namePath = namePathFrom(petNameOrPath);
       return makeDirectoryLocal(namePath);
+    };
+    /** @type {EndoHost['createDirectory']} */
+    const createDirectory = async petNameOrPath => {
+      // A supervisor must be able to own storage without receiving its formula
+      // presence: collecting that presence would terminate its entire worker.
+      await makeDirectoryLocal(namePathFrom(petNameOrPath));
     };
     const {
       listMessages,
@@ -1558,6 +2923,7 @@ export const makeHostMaker = ({
       deliver,
       form,
       submit,
+      submitOnce,
       sendValue,
       deliverValueById,
       editMessage,
@@ -1642,6 +3008,33 @@ export const makeHostMaker = ({
     };
 
     /**
+     * Returns the privileged trace facet for this daemon. The facet is
+     * a fresh Exo each call so that pet-store revocation tracks per
+     * call site, but the underlying aggregator is shared across all
+     * facets the daemon hands out.
+     */
+    const traces = async () => {
+      if (traceAggregator === undefined) {
+        throw makeError(
+          X`The error-trace aggregator is unavailable in this daemon`,
+        );
+      }
+      return makeExo('EndoTraces', TracesInterface, {
+        help: () =>
+          'Privileged error-trace lookup. Use lookup(errorId) to fetch a trace report, recent({workerId, limit}) for a recent list, clear() to drop everything, stats() for accounting.',
+        /** @param {string} errorId */
+        lookup: async errorId => traceAggregator.lookup(errorId),
+        /**
+         * @param {{ workerId?: string, limit?: number }} [opts]
+         */
+        recent: async opts => traceAggregator.recent(opts),
+        /** @param {string} [workerId] */
+        clear: async workerId => traceAggregator.clear(workerId),
+        stats: async () => traceAggregator.stats(),
+      });
+    };
+
+    /**
      * Returns a snapshot of the formula dependency graph for all formulas
      * reachable from this agent's pet store entries.
      */
@@ -1662,6 +3055,74 @@ export const makeHostMaker = ({
       return getFormulaGraphSnapshot(seedIds);
     };
 
+    /**
+     * Snapshot every retention path from a GC root to the target,
+     * named by an endo:// locator. Pet-store edges along each path
+     * render as `pet:<name>` labels by reverse-resolving the
+     * referencing store's name table; other labels (field names,
+     * `retention`, `transient`) pass through. See
+     * `designs/daemon-retention-paths.md` § Notation.
+     *
+     * @param {string} locator
+     * @returns {Promise<import('./graph.js').RetentionPath[]>}
+     */
+    const listRetentionPathsForHost = async locator => {
+      const { id } = internalizeLocator(locator);
+      return listRetentionPaths(
+        /** @type {import('./types.js').FormulaIdentifier} */ (id),
+      );
+    };
+
+    /**
+     * Subscribe to retention-path changes for the target locator.
+     * First delta is a `{ snapshot }`; subsequent deltas are
+     * `{ added, removed }` diffs over a microtask-coalesced batch
+     * window. Drop the returned far reference to release the
+     * subscription, matching `followNameChanges` /
+     * `followLocatorNameChanges`.
+     *
+     * @param {string} locator
+     * @returns {AsyncGenerator<
+     *   import('./retention-path-accumulator.js').RetentionPathDelta,
+     *   undefined,
+     *   undefined
+     * >}
+     */
+    const followRetentionPathsForHost =
+      async function* followRetentionPathsForHost(locator) {
+        const { id } = internalizeLocator(locator);
+        yield* followRetentionPaths(
+          /** @type {import('./types.js').FormulaIdentifier} */ (id),
+        );
+        return undefined;
+      };
+
+    /**
+     * Returns the privileged diagnostics facet for this daemon: formula
+     * records, the formula dependency graph, and the error-trace
+     * aggregator. A fresh Exo each call so that pet-store revocation
+     * tracks per call site, while the underlying functions and trace
+     * aggregator are shared across all facets the daemon hands out.
+     */
+    const diagnostics = async () =>
+      // Cast as for the host exo below: `getFormula` takes a branded
+      // `FormulaIdentifier`, which the `IdShape` (plain string) method
+      // guard cannot express, so the exo methods cannot be checked
+      // structurally against the guard.
+      /** @type {EndoDiagnostics} */ (
+        makeExo(
+          'EndoDiagnostics',
+          DiagnosticsInterface,
+          /** @type {any} */ ({
+            help: () =>
+              'Privileged read-only diagnostics. Use getFormula(id) for a formula record, getFormulaGraph() for the dependency graph reachable from this agent, and traces() for the error-trace aggregator.',
+            getFormula,
+            getFormulaGraph,
+            traces,
+          }),
+        )
+      );
+
     /** @type {EndoHost} */
     const host = {
       // Directory
@@ -1673,8 +3134,15 @@ export const makeHostMaker = ({
       locate,
       reverseLocate,
       list,
+      listValues,
       listIdentifiers,
       listLocators,
+      locateContent,
+      listContent,
+      storeContent,
+      reverseLocateContent,
+      internalizeContentLocator,
+      loadContent,
       followLocatorNameChanges,
       followNameChanges,
       lookup,
@@ -1686,6 +3154,7 @@ export const makeHostMaker = ({
       move,
       copy,
       makeDirectory,
+      createDirectory,
       readText: directoryReadText,
       maybeReadText: directoryMaybeReadText,
       writeText: directoryWriteText,
@@ -1710,8 +3179,15 @@ export const makeHostMaker = ({
       storeTree,
       provideMount,
       provideScratchMount,
+      provideSessionOwner,
+      provideSubMount,
       provideGit,
+      provideShell,
+      provideEnvironment,
+      provideHttpClient,
+      getHttpClientControl,
       provideGitRemote,
+      provideGitClone,
       provideBearerCredential,
       provideBasicCredential,
       getGitCredentialController,
@@ -1734,7 +3210,7 @@ export const makeHostMaker = ({
       addPeerInfo,
       listKnownPeers,
       followPeerChanges,
-      locateForSharing,
+      locateWithHints,
       adoptFromLocator,
       deliver,
       makeChannel: makeChannelCmd,
@@ -1743,16 +3219,20 @@ export const makeHostMaker = ({
       accept,
       endow,
       submit,
+      submitOnce,
       sendValue,
-      // Graph
-      getFormulaGraph,
+      // Diagnostics (formula records, dependency graph, error traces)
+      diagnostics,
+      getFormulaEnvironment,
+      listRetentionPaths: listRetentionPathsForHost,
+      followRetentionPaths: followRetentionPathsForHost,
     };
 
     const hostExo = makeExo(
       'EndoHost',
       HostInterface,
       /** @type {any} */ ({
-        help: makeHelp(hostHelp),
+        help: makeHelp(hostHelp, [mailHelp]),
         ...host,
         /** @param {string} locator */
         followLocatorNameChanges: async locator => {
@@ -1761,14 +3241,23 @@ export const makeHostMaker = ({
         },
         followMessages: async () => {
           const iterator = host.followMessages();
-          return readerFromIterator(/** @type {any} */ (iterator));
+          return readerFromIterator(/** @type {any} */ (iterator), {
+            cancelPending: () => cancelPendingIterator(iterator),
+          });
         },
         followNameChanges: async () => {
           const iterator = host.followNameChanges();
-          return readerFromIterator(iterator);
+          return readerFromIterator(iterator, {
+            cancelPending: () => cancelPendingIterator(iterator),
+          });
         },
         followPeerChanges: async () => {
           const iterator = await host.followPeerChanges();
+          return readerFromIterator(iterator);
+        },
+        /** @param {string} locator */
+        followRetentionPaths: async locator => {
+          const iterator = host.followRetentionPaths(locator);
           return readerFromIterator(iterator);
         },
       }),
@@ -1782,3 +3271,4 @@ export const makeHostMaker = ({
 
   return makeHost;
 };
+harden(makeHostMaker);

@@ -6,8 +6,50 @@ This file provides conventions and constraints for AI agents working in this rep
 
 - Monorepo managed with Yarn workspaces
 - Packages live in `packages/`
-- Tests use `ava` (runtime) and `tsd` (types)
+- Workspace dependencies use `"workspace:^"` version specifiers.
+- Each package has its own `tsconfig.json` and `tsconfig.build.json`.
+- Tests use `ava` (runtime) and type-contract fixtures.
+- All type-contract suites use `expect-type` assertions compiled by
+  checked-in `tsconfig.test-types.json` projects.
 - Linting: `eslint` with project-specific rules; run `yarn lint` per-package
+- No copyright headers in source files; license is declared in `package.json`.
+
+## Hardened JavaScript (SES) conventions
+
+### `harden()` is mandatory
+
+- Every named export MUST have a corresponding `harden(exportName)` call
+  immediately after the declaration.
+  This is enforced by the `@endo/harden-exports` ESLint rule.
+- Objects returned from factory functions should be hardened:
+  `return harden({ ... })`.
+- Module-level constant data structures (arrays, objects) should be hardened at
+  declaration: `const foo = harden([...])`.
+
+### Modernisms
+
+- Prefer `{ __proto__: Proto }` over `Object.create(Proto)` when all you want
+  is a syntactic prototype link.
+  The former depends only on syntax; the latter depends on the current binding
+  of `Object.create`.
+- Prefer `Uint8Array` + `TextEncoder`/`TextDecoder`/`atob`/`btoa` over Node
+  `Buffer`.
+  `Buffer` is Node-only; the others are portable across XS, browsers, and SES
+  realms.
+
+### Error handling
+
+- Use `@endo/errors` for structured errors:
+  `import { makeError, q, X } from '@endo/errors'`.
+- Use `q()` to safely quote values in error messages.
+- Use tagged template errors where appropriate:
+  `throw makeError(X\`No formula for ${ref}\`)`.
+- Name an assertion helper `assertXxx`, never `insistXxx`.
+  "Insist" belongs to an older vocabulary; here the vocabulary is `assert` and
+  `Fail` from `@endo/errors`.
+  Reaching for the name `insistFoo` is a reliable signal that what you want is
+  an `assertFoo` built on `@endo/errors` — usually the one-line
+  `condition || Fail\`...\`` form.
 
 ## TypeScript usage
 
@@ -59,6 +101,30 @@ Use `/** @import */` JSDoc comments to import types without runtime module loadi
 /** @import { Pattern, MatcherNamespace } from './types.js' */
 ```
 
+Every `.js` source file must start with `// @ts-check`.
+Use `@param`, `@returns`, `@typedef`, and `@type` annotations throughout.
+Prefer `@import` over dynamic `import()` in type positions.
+Use `/** @import { Foo } from './bar.js' */` at the top of the file instead of
+inline `/** @type {import('./bar.js').Foo} */`.
+Cast `catch` error variables before reading error properties:
+`/** @type {Error} */ (e).message`.
+Cast untyped inputs from external APIs with inline `/** @type {T} */`
+assertions.
+
+### Type-assertion discipline
+
+Before reaching for `/** @type {T} */ (v)` or `@ts-expect-error`, try type
+narrowing, an additional overload, or an `assertXxx` helper that returns the
+refined type.
+`@ts-expect-error` is brittle because it flips to an error as soon as the
+upstream types improve.
+
+For strings that have been validated (pet names, name paths, formula ids, file
+URLs), prefer a branded return type from the validator over raw `string` in the
+rest of the code.
+This pushes assertions to the boundary where they are cheap and makes
+downstream sites check-free.
+
 ## Exo `this` context
 
 Exo methods receive a `this` context (via `ThisType<>`) that differs between single-facet and multi-facet exos:
@@ -78,13 +144,287 @@ When writing `ThisType<>` annotations in `types-index.d.ts`:
 
 Never mix `self` and `facets` in the same context type.
 
-## Testing
+## Code style
 
-- Runtime tests: `yarn test` (uses `ava`)
-- Type tests: `yarn lint:types` (uses `tsd` — test files are `test/types.test-d.ts`)
-- Lint: `yarn lint` (runs both `lint:types` and `lint:eslint`)
+### Numeric domain
 
-Always run `yarn lint` in each package you've modified before committing.
+- Choose the type that matches the domain, not the one that is cheapest to type.
+  For a quantity constrained to natural numbers, use `bigint` unless the range
+  genuinely fits in four bytes, in which case `number` is exact and honest.
+  Establish that range from the domain being modeled, and state the reason
+  accurately: an array index really is capped at `2**32 - 1` by the language, but
+  a typed-array length is spec-bounded at `2**53 - 1`, and a protocol quantity
+  such as a CBOR tag number is not a JavaScript quantity at all. Narrowing one of
+  those to four bytes is a defensible profile choice; describing the narrowing as
+  something JavaScript forces is the same error as the int53 guard below, just
+  pointed the other way, and it forecloses revisiting the choice later.
+- `Number.isSafeInteger` guards and int53 arithmetic are an aberration of
+  JavaScript, not a fact about the domain being modeled.
+  A safe-integer range check on a value whose real domain is wider (a 64-bit wire
+  argument, say) advertises the language's limitation as if it were the
+  protocol's, and silently truncates at 2**53 rather than failing.
+- Do not decompose a wide integer with `Math.floor(x / 0x100)`.
+  That is neither idiom it resembles: if the value needs more than 32 bits it is
+  a `bigint` and shifts (`>> 8n`) express the intent directly; if it fits in 32
+  bits, bitwise operators (`>>> 8`) do.
+  The asm.js integer-coercion idiom is `x | 0`, not `Math.floor`, and it is not
+  what wide-integer decomposition wants either.
+- Substantiate a numeric-representation choice made for speed with a benchmark.
+  Absent evidence, prefer the clearer expression; an unmeasured
+  micro-optimization is a cost with no demonstrated benefit.
+- Prefer expressing a narrow range as a TypeScript JSDoc type over a defensive
+  runtime check inside a package.
+  We only need strong runtime safety at the Exo boundary and at a parser's input
+  edge, where the values genuinely arrive untyped.
+
+### Imports
+
+Group imports: external `@endo/*` packages first, then local imports, separated
+by a blank line.
+Sort imports within each group.
+Prefer named imports from Node built-ins and other modules, especially when a
+file needs only one capability.
+Example: `import { stat } from 'node:fs/promises';` over `import * as fs from 'fs';` and `fs.promises.stat()`
+
+### Modules and exports
+
+Unconfined guest modules export `make(powers)` as their entry point.
+Prefer `makeExo()` with an `M.interface()` guard over `Far()` for remotable
+objects.
+`makeExo` automatically provides `__getMethodNames__()`, which CapTP
+introspection relies on, and enforces method guards at the boundary.
+`Far()` is still appropriate for lightweight one-off remotables that do not need
+runtime type checking.
+The `help()` method is conventional on capabilities and should return a
+descriptive string.
+
+### Eventual send
+
+Always use `E(ref).method()` for remote/eventual calls, never direct
+invocation.
+`E()` calls return promises; chain with `await` or further `E()` sends.
+
+### CapTP introspection
+
+Use `E(ref).__getMethodNames__()` to discover a remote object's interface rather
+than duck-typing by calling individual methods.
+Duck-typing generates noisy failed CapTP calls for each method that does not
+exist on the target.
+`makeExo` objects provide `__getMethodNames__()` automatically.
+
+```js
+const methods = await E(ref).__getMethodNames__();
+if (methods.includes('followNameChanges')) {
+  // NameHub — live registry
+} else if (methods.includes('list')) {
+  // ReadableTree — immutable snapshot
+}
+```
+
+## ESLint
+
+The project uses `plugin:@endo/internal` for Endo's internal rules and
+`plugin:@endo/strict` for the shared legacy style, import, and recommended
+rules.
+Jessie is configured separately in the root flat config, where its processor
+and `safe-await-separator` rule are applied explicitly.
+This enforces harden-exports, restricts plus operands, and requires PascalCase
+for interfaces.
+
+## Commands
+
+- Install dependencies with `corepack yarn install`.
+  CI enables Corepack shims before running an immutable Yarn install; use the
+  direct Corepack form in locked-down shells that cannot write global shims.
+- Run `yarn format` at the root to apply Prettier to `.github` and `packages`.
+- Run root lint with `yarn lint` when the change is cross-cutting.
+  Root lint runs Prettier, repository ESLint, and shell checks; it does not run
+  typechecking.
+- Run package lint with `yarn workspace <pkg-name> lint` or
+  `yarn --cwd packages/<name> lint`.
+  Package lint usually runs `lint:types` and `lint:eslint`; check the package
+  scripts when the distinction matters.
+- Run typechecking with `yarn lint:types` in the changed package, or
+  `yarn build:types` at the root when exported declarations or cross-package
+  types may have changed.
+- Run `yarn test:types` after `yarn build:types` when public type contracts or
+  `.test-d.ts` fixtures may have changed.
+  The root task uses Turbo to run only packages that opt in with a `test:types`
+  script.
+- Run `yarn docs` at the root when API docs or exported type surfaces may have
+  changed.
+  This is a CI gate, including for documentation-only PRs, and catches broken
+  `@import` specifiers, missing exported members, and cross-package type drift.
+- Run package tests from the root with
+  `yarn workspace <pkg-name> test <file>`, or equivalently with
+  `yarn --cwd packages/<name> test <file>`.
+  Test timeouts are configured per package; do not add ad-hoc AVA timeout
+  overrides unless you are deliberately changing that package's test behavior.
+
+Full module loading may require the Endo daemon because SES lockdown provides
+`harden` as a global.
+
+### Pre-PR checklist
+
+Reviewers repeatedly flag the same classes of fix-up.
+Running the following before pushing avoids the churn:
+
+- The relevant commands from the Commands section above.
+  At minimum, format, package lint, typechecking, and the nearest package tests.
+- Root `yarn docs` when public API docs or exported type surfaces may have
+  changed.
+- If the change adds or updates a dependency, commit `yarn.lock` in its own
+  commit, separately from the `package.json` change, with the message
+  `chore: Update yarn.lock`.
+  A separate lock-file commit can be dropped and regenerated cleanly on rebase;
+  a combined commit turns lock-file churn into merge conflicts.
+
+### Lint-rule gotchas
+
+- Do **not** rename an intentionally unused identifier solely to silence
+  `no-unused-vars`.
+  Caught errors matching `^_` are explicitly ignored by
+  `caughtErrorsIgnorePattern`, so a form such as `catch (_err)` is allowed.
+  For other declarations, use `// eslint-disable-next-line no-unused-vars` or
+  delete the unused declaration rather than adding a leading underscore.
+- `/** @type {T} */` binds to the next declaration, not the enclosing block.
+  When refactoring, keep the tag adjacent to the thing it annotates; hoisting a
+  local above its type comment silently retypes the local.
+
+### Testing with AVA
+
+- Register a teardown for every resource a test acquires:
+  `t.teardown(() => cleanup())` for `fs.mkdtemp`, forked processes, opened
+  ports, spawned daemons.
+  Leaked temp directories and daemons are the usual cause of local-only flakes.
+- Put an explicit `t.timeout(...)` on any test guarding a deadlock, hang, or
+  stall regression, so CI fails fast rather than waiting for the global AVA
+  timeout.
+- Prefer `t.throwsAsync(fn, { message: /.../, instanceOf: X })` over bare
+  `t.throws`/`try/catch`.
+  The regex form gives a usable failure message when the guard regresses.
+- Prefer inline assertions (`t.is`, `t.deepEqual`, `t.like`) over `t.snapshot`
+  when the expected value is small enough to fit in the test file.
+  Snapshots are appropriate for large structured output where the volume of
+  assertions would obscure the intent.
+- Gateway, daemon, and fork-based tests must be `test.serial` because they fork
+  a full daemon per test and share filesystem state.
+
+### Diagnostic discipline
+
+Libraries should be silent by default.
+Do not use `console.log` from library code.
+Use `console.error` for diagnostics so output lands on stderr and does not
+interleave with a caller's stdout.
+When rendering a passable value for a log message, use `passableAsJustin` from
+`@endo/marshal` rather than `JSON.stringify`, which produces ambiguous output
+for remotables and promises.
+
+## Running CI locally
+
+Use `.github/act.sh` to emulate the practical Linux portion of GitHub Actions
+locally with `act`. The wrapper forwards the current GitHub credential from
+`GITHUB_TOKEN`, `GH_TOKEN`, or `gh auth token` through a temporary secret file;
+it does not write credentials into the repository.
+
+The default runner image is `catthehacker/ubuntu:full-latest` because the
+lighter image is missing tools that GitHub's `ubuntu-latest` runner has, such as
+`shellcheck`. The wrapper also keeps Yarn's global cache inside the mounted
+workspace so Yarn can hardlink packages during `yarn install --immutable`.
+
+For broad local coverage, use the core preset:
+
+```sh
+ACT_DRYRUN=1 .github/act.sh ci-core  # prove the practical jobs schedule
+.github/act.sh ci-core > /tmp/endo-ci-core.log 2>&1; status=$?
+tail -200 /tmp/endo-ci-core.log
+exit $status
+```
+
+Prefer logging long `act` runs to a file and inspecting the tail after the
+command exits. Do not stream the full output into an agent conversation unless
+you need it; the tool does not reason while waiting, but the returned output
+still consumes tokens.
+
+Use `.github/act.sh --help` to see the available presets and which narrower
+presets are included in broader presets such as `ci-core` and `ci-heavy`. Run a
+narrower preset while iterating, for example:
+
+```sh
+.github/act.sh lint
+.github/act.sh test22
+.github/act.sh test24
+.github/act.sh depcheck
+```
+
+Known limits:
+
+- `act` needs Docker access. In restricted environments, rerun through the
+  approved Docker-capable execution path rather than treating Docker permission
+  errors as test failures.
+- `act` cannot faithfully emulate macOS runners; use explicit local
+  package/workspace commands for macOS-specific risk.
+- `.github/act.sh zizmor` is available but may spend time fetching nested action
+  dependencies. Keep it separate from the default `ci-core` pass.
+- `.github/act.sh ci-heavy` covers expensive or environment-sensitive jobs such
+  as release smoke tests, XS, OCapN Python interop, and browser tests. Treat it
+  as optional follow-up validation.
+
+## Dependabot security findings
+
+When addressing GitHub Dependabot security findings, also known as
+"Dependabotany", optimize for clearing the largest safe group of open findings
+with the fewest private branches while keeping the branch easy to bisect:
+
+Before asking for help, exhaust the local best-shot work in the current branch.
+The absence of a draft security advisory is not a reason to stop local work:
+make the bisectable local commits first, then use `.github/act.sh` to emulate as
+much of GitHub Actions CI as possible with the current `gh` credentials. Stop
+only when blocked by information, permissions, or a required external decision
+that cannot be inferred or safely handled locally.
+
+1. Start from the [Dependabot security page](./security/dependabot) and work
+   open findings in descending severity order: critical, high, medium, then low.
+   Ignore fixed, dismissed, or otherwise closed findings unless they explain why
+   an open finding remains.
+2. DO NOT create any security-sensitive PRs in a public repository! You will
+   probably prematurely leak a bunch of vulnerabilities that have not been fixed.
+   Work in the current local branch and do not push to a public branch until the
+   security-sensitive fix plan is ready for a draft security advisory review
+   path.
+3. Group findings by ecosystem, manifest or lockfile, and dependency tree. Prefer
+   one branch for all findings that can be resolved by a compatible set of upgrades
+   in the same manifest or lockfile, especially when multiple findings collapse
+   to the same transitive upgrade.
+4. Within that branch, use separate commits for each direct manifest change,
+   lockfile-only transitive upgrade family, or toolchain/runtime family. This
+   keeps the overall branch count low while allowing CI failures to be bisected,
+   reverted, or tweaked at commit granularity.
+5. Resolve the highest-severity direct dependency findings first, then add
+   transitive lockfile resolutions that clear findings at the same severity, then
+   include lower-severity findings only when they ride on the same upgrade path
+   without materially increasing risk.
+6. Avoid one-alert-per-branch churn. Split into separate branches only when upgrades are
+   behaviorally unrelated and high risk, require incompatible major-version
+   migrations, touch different package managers or generated lockfiles, or need
+   different reviewers and test plans.
+7. After each commit, check which findings should be cleared and run the narrowest
+   relevant validation first. Before asking for review, run the lint/test
+   commands for each modified package and any workspace-level checks affected by
+   lockfile or dependency graph changes.
+8. Use the [local CI workflow](#running-ci-locally) instead of creating a DSA
+   solely to get CI. Start with narrow package/workspace checks while iterating,
+   then use `.github/act.sh ci-core` for broader private validation when
+   Docker/time allow.
+9. When the local branch is ready to share, create a
+   [draft security advisory](./security/advisories) (DSA) and create the private
+   PR from that advisory. Use the DSA only as the private collaboration and
+   review surface for security-sensitive code; do not expect GitHub-hosted CI to
+   run there. Include the local `act` results, package checks, and any known CI
+   gaps in the advisory or private PR notes.
+10. In the private review summary, summarize counts by severity and scope rather
+   than naming vulnerabilities. Call out the commit structure so reviewers can
+   bisect or request targeted adjustments without splitting the branch.
 
 ## Composite TypeScript build
 
@@ -123,13 +463,29 @@ silently excluded; their types resolve through normal `package.json`
 output locations but track build state independently. If you've run `prepack`
 for any package and then switch to the composite build (or vice versa), you
 may see TS5055 "would overwrite input file" errors caused by stale outputs.
-Run `yarn clean` to reset.
+Run `yarn clean` instead of `yarn build:types:clean` to reset in this case:
+`yarn build:types:clean` only runs TypeScript's project-reference clean, so it
+does not remove stale declaration files that TypeScript has started treating as
+inputs.
+
+## Markdown style
+
+- Wrap lines at 80 to 100 columns.
+- Start each sentence on a new line so that diffs are per-sentence.
+- See `CONTRIBUTING.md` § "Markdown Style Guide" for full details.
 
 ## Commit conventions
 
 - Use conventional commits: `feat(pkg):`, `fix(pkg):`, `refactor(pkg):`, `chore:`, `test(pkg):`
 - Breaking changes: `feat(pkg)!:` or `fix(pkg)!:`
 - File conversions (`.js` to `.ts`) get their own `refactor:` commit
+
+## Pull requests
+
+- When merging a pull request, **rebase** (rebase-and-merge) by default.
+- Do **not** squash-merge, and do not create a merge commit, unless the pull
+  request author explicitly asks for that method.
+- If the intended merge method is unclear, confirm it before merging.
 
 ## Thunk modules
 
@@ -145,3 +501,14 @@ When auditing thunk modules:
 
 - If the thunk re-exports `*` (or every named export) from `./src/foo.js`, consider deleting it and pointing `main`/`exports` at `./src/foo.js` directly.
 - If the thunk re-exports a strict subset, document the filtering intent in a comment at the top of the file so future maintainers understand why the indirection is load-bearing.
+
+<!-- BEGIN:turborepo-agent-rules -->
+
+# This is NOT the Turborepo you know
+
+Turborepo configuration, task behavior, and CLI commands can vary between installed versions and may differ from your training data. Resolve the `turbo` package from this file's directory or relevant workspace; in monorepos, it may not be visible from the repository root. For example, run `node -p "require.resolve('turbo/package.json')"` from a workspace that depends on `turbo`.
+
+Read `docs/README.md` inside that installed package first, then read the relevant pages from its `docs/` directory before changing Turborepo configuration or commands. Heed deprecation notices. These bundled docs match the installed package version and are available without network access.
+
+This block is written and re-added by `turbo` before repository-scoped commands when an AI agent is detected. In the Turborepo source repository, its template is defined in `crates/turborepo-cli/src/cli/agent_guidance.rs`. Removing the managed block while updates are enabled means a later qualifying invocation will add it again. Set `"agentGuidance": false` in the root `turbo.json` or `turbo.jsonc` to opt out; this does not remove an existing block. Keep the block committed with your work to avoid an uncommitted change on the next agent invocation.
+<!-- END:turborepo-agent-rules -->

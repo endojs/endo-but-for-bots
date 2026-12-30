@@ -17,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import test from 'ava';
-import { E } from '@endo/far';
+import { E } from '@endo/eventual-send';
 import { iterateBytesReader } from '@endo/exo-stream/iterate-bytes-reader.js';
 import { iterateBytesWriter } from '@endo/exo-stream/iterate-bytes-writer.js';
 import { iterateReader } from '@endo/exo-stream/iterate-reader.js';
@@ -278,8 +278,7 @@ test("snapshot() on a layer file reflects the layer's content, not the backing",
   const file = await E(root).lookup('shared');
   const blob = await E(file).snapshot();
   t.truthy(blob);
-  const info = await E(blob).getInfo();
-  t.is(info.size, BigInt('layer-content'.length));
+  t.is(await E(blob).size(), BigInt('layer-content'.length));
 });
 
 // ---------- watch through composition (weakness probe) ----------

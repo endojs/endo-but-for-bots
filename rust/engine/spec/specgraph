@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+
+node -e '
+  const [major, minor] = process.versions.node.split(".").map(Number);
+  if (major < 22 || (major === 22 && minor < 18)) {
+    process.stderr.write("SpecGraph requires Node 22.18 or newer\n");
+    process.exitCode = 1;
+  }
+'
+
+exec node "$root/spec/cli.ts" --root "$root" "$@"

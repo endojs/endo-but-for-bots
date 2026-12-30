@@ -1,0 +1,22 @@
+# engine=ironhorse features=default corpus=staging/sm/syntax tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/syntax/bug1863308.js sloppy pass
+staging/sm/syntax/bug1863308.js strict pass
+staging/sm/syntax/class-error.js sloppy pass
+staging/sm/syntax/class-error.js strict pass
+staging/sm/syntax/declaration-forbidden-in-label.js sloppy skip:shared-positive-test-failure
+staging/sm/syntax/declaration-forbidden-in-label.js strict skip:shared-positive-test-failure
+staging/sm/syntax/escaped-let-static-identifier.js sloppy pass
+staging/sm/syntax/escaped-let-static-identifier.js strict pass
+staging/sm/syntax/keyword-unescaped-requirement.js sloppy fail:"ironhorse failed a harness assertion the oracle passed: Test262Error: Expected a SyntaxError to be thrown but no exception was thrown at all"
+staging/sm/syntax/keyword-unescaped-requirement.js strict fail:"ironhorse failed a harness assertion the oracle passed: Test262Error: Expected a SyntaxError to be thrown but no exception was thrown at all"
+staging/sm/syntax/let-as-label.js sloppy pass
+staging/sm/syntax/linefeed-at-eof-in-unterminated-string-or-template.js sloppy pass
+staging/sm/syntax/linefeed-at-eof-in-unterminated-string-or-template.js strict pass
+staging/sm/syntax/omitted-catch-binding.js sloppy pass
+staging/sm/syntax/omitted-catch-binding.js strict pass
+staging/sm/syntax/syntax-parsed-arrow-then-bigint.js sloppy pass
+staging/sm/syntax/syntax-parsed-arrow-then-bigint.js strict pass
+staging/sm/syntax/syntax-parsed-arrow-then-directive.js sloppy pass
+staging/sm/syntax/syntax-parsed-arrow-then-directive.js strict pass
+staging/sm/syntax/yield-as-identifier.js sloppy skip:shared-positive-test-failure
+staging/sm/syntax/yield-as-identifier.js strict skip:shared-positive-test-failure
