@@ -16,23 +16,19 @@
   },
   "type": "module",
   "exports": {
-    ".": "./factory.js",
+    "./src/claude-tool-input.js": "./src/claude-tool-input.js",
     "./setup-host.js": "./setup-host.js",
-    "./setup-peer.js": "./setup-peer.js",
-    "./factory.js": "./factory.js",
-    "./credentials.js": "./credentials.js",
+    "./setup-hosted.js": "./setup-hosted.js",
+    "./src/container-mount-bridge.js": "./src/container-mount-bridge.js",
     "./package.json": "./package.json"
   },
   "scripts": {
     "build": "exit 0",
     "test": "ava",
     "test:integration": "ava test/integration.test.js --timeout=180s",
-    "test:live": "ava test/live-daemon.test.js --timeout=180s",
     "test:ninep": "ava test/ninep-flow.test.js --timeout=180s",
     "setup:host": "endo run --UNCONFINED setup-host.js --powers @agent",
-    "setup:peer": "endo run --UNCONFINED setup-peer.js --powers @agent",
-    "factory": "endo run --UNCONFINED factory.js --powers @agent",
-    "credentials": "endo run --UNCONFINED credentials.js --powers @agent",
+    "setup:hosted": "endo run --UNCONFINED setup-hosted.js --powers @agent",
     "lint": "yarn lint:eslint",
     "lint-fix": "yarn lint:eslint --fix",
     "lint:eslint": "eslint '**/*.js'"
@@ -45,8 +41,10 @@
     "@endo/exo": "workspace:^",
     "@endo/exo-stream": "workspace:^",
     "@endo/far": "workspace:^",
+    "@endo/hosted-agent": "workspace:^",
     "@endo/init": "workspace:^",
     "@endo/patterns": "workspace:^",
+    "@endo/platform": "workspace:^",
     "@endo/sandbox": "workspace:^",
     "@endo/stream": "workspace:^"
   },
@@ -56,9 +54,11 @@
     "eslint": "catalog:dev"
   },
   "ava": {
+    "require": [
+      "./test/_preload-concordance.js"
+    ],
     "files": [
       "test/**/*.test.js",
-      "!test/live-daemon.test.js",
       "!test/ninep-flow.test.js"
     ],
     "timeout": "60s"

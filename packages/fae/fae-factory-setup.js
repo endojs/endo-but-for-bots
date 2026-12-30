@@ -6,6 +6,10 @@
 
 import { E } from '@endo/eventual-send';
 
+import { AUTH_SECRET_PETNAME } from './src/credentials.js';
+import { selectFaeWorkloadEnv } from './src/subagent.js';
+import { readFaeWorkloadConfig } from './src/workload-config.js';
+
 const faeFactorySpecifier = new URL('agent.js', import.meta.url).href;
 
 /**
@@ -44,10 +48,13 @@ const resolveProvider = async (agent, providerName) => {
  * spawn a default "fae" agent instance for direct mailbox chat.
  *
  * @param {import('@endo/eventual-send').ERef<object>} agent
+ * @param {Record<string,string|undefined>} [env]
  */
-export const main = async agent => {
-  const providerName = process.env.PROVIDER_NAME || 'default';
-  const factoryName = process.env.FACTORY_NAME || 'fae-factory';
+export const main = async (agent, env = process.env) => {
+  const workloadEnv = selectFaeWorkloadEnv(env);
+  readFaeWorkloadConfig(workloadEnv);
+  const providerName = env.PROVIDER_NAME || 'default';
+  const factoryName = env.FACTORY_NAME || 'fae-factory';
   const guestName = `${factoryName}-handle`;
   const agentName = `profile-for-${guestName}`;
 
@@ -68,10 +75,32 @@ export const main = async agent => {
   const factoryPowers = await E(agent).lookup(agentName);
   await E(factoryPowers).storeIdentifier('llm-provider', providerId);
 
+  // The provider config names the pet name its token was bound to under
+  // `secrets/`. A name means nothing to the factory — it has no `secrets`
+  // directory — so resolve it here, where it does mean something, and delegate
+  // the `SecretBlob` capability itself.
+  const providerConfig = /** @type {any} */ (
+    await E(agent).lookup(providerName)
+  );
+  const authSecretName = providerConfig?.authSecretName;
+  if (typeof authSecretName === 'string' && authSecretName !== '') {
+    const secretLocator = await E(agent).locate('secrets', authSecretName);
+    if (typeof secretLocator !== 'string') {
+      throw new Error(
+        `Provider "${providerName}" names secret "${authSecretName}", which does not exist.`,
+      );
+    }
+    await E(factoryPowers).storeLocator(AUTH_SECRET_PETNAME, secretLocator);
+  } else if (await E(factoryPowers).has(AUTH_SECRET_PETNAME)) {
+    // Switching to a tokenless provider withdraws the factory's old binding.
+    await E(factoryPowers).remove(AUTH_SECRET_PETNAME);
+  }
+
   // Launch the fae-factory caplet.
   await E(agent).makeUnconfined('@main', faeFactorySpecifier, {
     powersName: agentName,
     resultName: factoryName,
+    env: workloadEnv,
   });
 
   console.log(

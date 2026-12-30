@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Created** | 2026-05-19 |
-| **Updated** | 2026-05-22 |
+| **Updated** | 2026-12-30 |
 | **Author** | endolinbot (designer; prompted) |
 | **Status** | Proposed |
 | **Source** | [`familiar-release`](familiar-release.md) G13 (designer pass) |
@@ -19,7 +19,7 @@ The Familiar's release-readiness audit at [`familiar-release`](familiar-release.
 the gap at row `G13` ("Telemetry and Crash Reporting") classifies this work as **Nice-to-have** for the **Minimum Viable Release** ("MVR", the smallest Familiar a maintainer would ship to an early adopter).
 The G13 entry stages two follow-ups:
 
-1. Document the log locations in the README so a user can attach a file to a bug report (MVR work; this design does not block).
+1. Rename the shell log to `familiar-shell.log` and document the log locations in the README so a user can attach a file to a bug report (MVR work).
 2. Ship an opt-in crash reporter and an opt-in telemetry pipeline (multi-week work; this design is the prerequisite shape).
 
 This document is the second item's shape.
@@ -47,13 +47,13 @@ the backend that ingests crash reports is a separate question (sibling design or
 ```mermaid
 flowchart LR
   subgraph Familiar[Familiar process tree]
-    L[Electron shell + renderer<br/>familiar.log]
+    L[Electron shell + renderer<br/>familiar-shell.log]
     D[Daemon + workers<br/>endo.log]
     C[uncaughtException /<br/>unhandledRejection /<br/>Electron crashReporter]
   end
 
   subgraph Local[Endo state directory]
-    LF[familiar/familiar.log]
+    LF[familiar/familiar-shell.log]
     DF[familiar/endo.log<br/>relayed from daemon]
     CD[familiar/crash-dumps/]
     PD[familiar/diagnostics-pending/]
@@ -82,15 +82,16 @@ Nothing queues itself for retransmission across runs.
 
 #### Pipeline 1: error logs (always local)
 
-Already implemented in [`packages/familiar/src/logger.js`](../packages/familiar/src/logger.js): ISO-timestamped lines at `info` / `warn` / `error` written to both stderr and `familiar.log`.
+[`packages/familiar/src/logger.js`](../packages/familiar/src/logger.js) already writes ISO-timestamped lines at `info` / `warn` / `error` to both stderr and the log file selected by the shell.
+The MVR renames that file from `familiar.log` to `familiar-shell.log`.
 The daemon's `endo.log` is the parallel shape on the daemon side.
 
-This design relocates both files under a Familiar-owned subtree at `<state>/familiar/familiar.log` and `<state>/familiar/endo.log`, so § Storage and processing locality's claim that every Familiar diagnostic lives under `<state>/familiar/` survives.
+This design relocates both files under a Familiar-owned subtree at `<state>/familiar/familiar-shell.log` and `<state>/familiar/endo.log`, so § Storage and processing locality's claim that every Familiar diagnostic lives under `<state>/familiar/` survives.
 The relocation is a one-time path move at the writer (`makeLogger`'s configured target) and the daemon's diagnostic-log target;
 no change to the writers' code shape, and no log-rotation semantics change.
 The MVR follow-up doc that records the path under § G13 picks up the new location.
 
-The Electron-shell side reads `<state>/familiar/familiar.log` directly (its own log).
+The Electron-shell side reads `<state>/familiar/familiar-shell.log` directly (its own log).
 For `endo.log` (written by the daemon), the bundle assembler does **not** open the daemon's file directly across the process boundary.
 Instead, the daemon exposes a capability the Electron shell holds, `DiagnosticLogReader`, with `readRecentLines(maxBytes: number): Promise<string>`;
 the shell calls this capability when assembling a bundle.
@@ -145,7 +146,7 @@ sequenceDiagram
   participant S as Receiving service
 
   Note over F,D: Steady state: logs accumulate locally
-  F->>FS: familiar/familiar.log lines
+  F->>FS: familiar/familiar-shell.log lines
   D->>FS: familiar/endo.log lines
 
   Note over C: Crash occurs (JS or native)
@@ -226,7 +227,7 @@ interface CrashReportPayload {
   source: 'js-uncaught' | 'js-unhandled-rejection' | 'native-minidump';
   stack?: string;
   minidumpRef?: string;      // local path under crash-dumps/
-  errorLogSlice: string;     // redacted slice of familiar.log + endo.log
+  errorLogSlice: string;     // redacted slice of familiar-shell.log + endo.log
   platform: { os: string; arch: string };
   versions: { familiar: string; electron: string; node: string };
 }
@@ -246,7 +247,7 @@ This is the same structural posture as the Familiar's other out-of-process integ
 
 The `DiagnosticsBundle.kind` enum carries only the values that correspond to bundles that ever transmit;
 `'error-log'` is **not** a bundle kind, because pipeline 1's error logs never leave the machine on their own.
-What flows in a crash report's `payload.errorLogSlice` is the relevant slice of `familiar.log` and `endo.log` content (redacted), riding inside a `crash-report` bundle;
+What flows in a crash report's `payload.errorLogSlice` is the relevant slice of `familiar-shell.log` and `endo.log` content (redacted), riding inside a `crash-report` bundle;
 the slice is content, not a separate bundle kind.
 
 ### Consent surface
@@ -311,7 +312,7 @@ Each bullet is a declarative sentence in the same shape ("The Familiar [verb] ..
 - The Familiar **includes no agent transcripts** in any bundle.
   The contents of conversations between the user and `lal` (or any future bundled agent) are never included in a crash report or telemetry event.
   The redactor drops every line whose source is the agent's transcript module (the daemon's CapTP traffic carrying form submissions, message bodies, or tool calls).
-  This is a redaction *and* a structural exclusion: the logger module that writes `familiar.log` and `endo.log` does not receive transcript content in the first place;
+  This is a redaction *and* a structural exclusion: the logger module that writes `familiar-shell.log` and `endo.log` does not receive transcript content in the first place;
   the redactor is a belt-and-braces second pass.
 - The Familiar **includes no secrets**.
   The `lal` form-provisioning flow marks the LLM auth token `secret: true` ([`lal-fae-form-provisioning`](lal-fae-form-provisioning.md));
@@ -336,7 +337,7 @@ Each bullet is a declarative sentence in the same shape ("The Familiar [verb] ..
 
 | Stage | Where it lives | What touches it |
 |---|---|---|
-| Steady-state logs (shell) | `<state>/familiar/familiar.log` | Shell-side writers; shell-side bundle assembler reads directly |
+| Steady-state logs (shell) | `<state>/familiar/familiar-shell.log` | Shell-side writers; shell-side bundle assembler reads directly |
 | Steady-state logs (daemon) | `<state>/familiar/endo.log` | Daemon writers; shell reads via `DiagnosticLogReader` capability the daemon holds |
 | Crash dumps (JS) | `<state>/familiar/crash-dumps/<id>.json` | Crash handler writes; uploader reads on user action |
 | Crash dumps (native) | `<state>/familiar/crash-dumps/<id>.dmp` | Electron crashReporter writes (uploadToServer false); uploader reads on user action |
@@ -372,7 +373,7 @@ This design slots into the existing Familiar design family:
 
 - [`familiar-release`](familiar-release.md) G13: the gap this design closes.
   The release doc's G13 entry compresses to "see [`familiar-telemetry-crash-reporting`](familiar-telemetry-crash-reporting.md)" once both documents land.
-- [`familiar-electron-shell`](familiar-electron-shell.md): the Electron-shell design that owns `familiar.log`, the IPC surface the preview pane uses, and the menu structure that hosts **Submit Diagnostics...**.
+- [`familiar-electron-shell`](familiar-electron-shell.md): the Electron-shell design that owns the shell log, the IPC surface the preview pane uses, and the menu structure that hosts **Submit Diagnostics...**.
   The shell holds the sole reference to the uploader capability.
   This design names `DiagnosticLogReader` as a new daemon-held capability the shell uses to read `endo.log`;
   the shell-side surface is the same IPC surface this sibling defines.
@@ -386,16 +387,16 @@ This design slots into the existing Familiar design family:
 
 ## Phased plan
 
-### Phase 0 (MVR): documentation, no code change
+### Phase 0 (MVR): log naming and documentation
 
-Already covered in [`familiar-release`](familiar-release.md) MVR ("Document log locations and state directory in the package README").
+[`familiar-release`](familiar-release.md) G13 covers renaming the shell log to `familiar-shell.log` and documenting both log locations in the package README.
 This design does not add anything to that.
 
 ### Phase 1: crash capture without upload
 
 - Land the JS-side `uncaughtException` / `unhandledRejection` handlers that write to `<state>/familiar/crash-dumps/`.
 - Wire `Electron crashReporter` with `uploadToServer: false`.
-- Relocate `familiar.log` and `endo.log` writers to the `<state>/familiar/` subtree.
+- Relocate `familiar-shell.log` and `endo.log` writers to the `<state>/familiar/` subtree.
 - Add a log-rotation cap to `makeLogger`.
 - No UI, no uploader, no consent surface yet.
   Crash dumps accumulate for users who report bugs to attach manually.
@@ -405,7 +406,7 @@ This design does not add anything to that.
 
 - Implement the redaction pipeline (`secret:` honoring, pattern scrub, path tokenization, transcript exclusion).
 - Implement the `DiagnosticLogReader` capability on the daemon side.
-- Implement the bundle assembler that gathers a kind-stamped JSON envelope plus the relevant slice of `familiar.log` and `endo.log` (the daemon-side log read through `DiagnosticLogReader`).
+- Implement the bundle assembler that gathers a kind-stamped JSON envelope plus the relevant slice of `familiar-shell.log` and `endo.log` (the daemon-side log read through `DiagnosticLogReader`).
 - Implement the preview pane in the Electron shell (no transmission yet;
   copy-to-clipboard and reveal-in-file-manager as the user affordances).
 - Effort: multi-day to a week.

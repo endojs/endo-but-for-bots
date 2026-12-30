@@ -26,7 +26,10 @@
   "module": "./index.js",
   "exports": {
     ".": "./index.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./native-adapter.js": "./native-adapter.js",
+    "./node-powers.js": "./node-powers.js",
+    "./guest.js": "./guest.js"
   },
   "scripts": {
     "build": "exit 0",
@@ -37,28 +40,44 @@
     "test": "ses-ava",
     "test:c8": "c8 ${C8_OPTIONS:-} ses-ava",
     "test:xs": "exit 0",
-    "build:xs-bundles": "node scripts/bundle-xs-worker.mjs"
+    "build:xs-bundles": "node scripts/bundle-xs-worker.mjs",
+    "build:ironhorse-bundles": "node scripts/bundle-ironhorse-worker.mjs",
+    "demo:ironhorse": "node scripts/ironhorse-demo.mjs counter",
+    "test:ironhorse": "ava --config ava.ironhorse.config.mjs",
+    "demo:ironhorse:counter": "node scripts/ironhorse-demo.mjs counter",
+    "demo:ironhorse:promise": "node scripts/ironhorse-demo.mjs promise",
+    "thix": "node bin/thix.js",
+    "mail-ui": "node scripts/mail-ui.mjs"
   },
   "dependencies": {
     "@endo/base64": "workspace:^",
+    "@endo/compartment-mapper": "workspace:^",
     "@endo/errors": "workspace:^",
     "@endo/eventual-send": "workspace:^",
+    "@endo/exo": "workspace:^",
     "@endo/far": "workspace:^",
     "@endo/harden": "workspace:^",
+    "@endo/hex": "workspace:^",
     "@endo/immutable-arraybuffer": "workspace:^",
+    "@endo/init": "workspace:^",
+    "@endo/ironhorse-prelude": "workspace:^",
     "@endo/ocapn": "workspace:^",
+    "@endo/pass-style": "workspace:^",
+    "@endo/patterns": "workspace:^",
+    "@endo/preact-container": "workspace:^",
+    "@endo/promise-kit": "workspace:^",
     "@endo/stream": "workspace:^",
-    "@noble/hashes": "^2.3.0"
+    "@noble/hashes": "^2.4.0",
+    "preact": "^11.1.1",
+    "ses": "workspace:^"
   },
   "devDependencies": {
-    "@endo/compartment-mapper": "workspace:^",
-    "@endo/init": "workspace:^",
     "@endo/lockdown": "workspace:^",
     "@endo/ses-ava": "workspace:^",
     "ava": "catalog:dev",
     "c8": "catalog:dev",
+    "esbuild": "^0.28.2",
     "eslint": "catalog:dev",
-    "ses": "workspace:^",
     "typescript": "catalog:dev"
   },
   "files": [
@@ -67,7 +86,9 @@
     "./*.map",
     "LICENSE*",
     "SECURITY*",
-    "src"
+    "src",
+    "resources",
+    "bin"
   ],
   "publishConfig": {
     "access": "public"
@@ -76,5 +97,8 @@
     "lockdown": "../../ava-endo-lockdown.config.mjs",
     "unsafe": "../../ava-endo-lockdown-unsafe.config.mjs",
     "endo": "../../ava-endo-shims-only.config.mjs"
+  },
+  "bin": {
+    "thix": "./bin/thix.js"
   }
 }

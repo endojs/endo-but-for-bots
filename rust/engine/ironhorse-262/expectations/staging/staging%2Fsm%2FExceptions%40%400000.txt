@@ -1,0 +1,5 @@
+# engine=ironhorse features=default corpus=staging/sm/Exceptions tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Exceptions/error-expando-reconfigure.js sloppy pass
+staging/sm/Exceptions/error-expando-reconfigure.js strict pass
+staging/sm/Exceptions/error-property-enumerability.js sloppy pass
+staging/sm/Exceptions/error-property-enumerability.js strict pass

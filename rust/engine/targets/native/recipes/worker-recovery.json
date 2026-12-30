@@ -1,0 +1,1303 @@
+{
+  "node": "worker-checkpoint-recovery",
+  "requirements": {
+    "IH-RECOVERY-BOOT-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/Cargo.toml": "name = \"thixotrope-ironhorse-worker\"",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn supervise_lock(",
+        "packages/thixotrope/src/ironhorse/ironhorse-runtime.js": "const checkSavedManifest =",
+        "packages/thixotrope/scripts/bundle-ironhorse-worker.mjs": "const prologue =",
+        "packages/ironhorse-prelude/prelude.js": "delete (/** @type {any} */ (globalThis).harden);",
+        "packages/ironhorse-prelude/codec-polyfill.js": "export const readCodecPolyfill =",
+        "packages/thixotrope/src/core/worker-peer-xs.js": "const dispatch =",
+        "packages/thixotrope/src/core/worker-peer.js": "export const makeWorkerPeer ="
+      },
+      "bundles": {
+        "packages/thixotrope/dist-ironhorse/boot.js": "thixotropeTakeOutbound",
+        "packages/thixotrope/dist-ironhorse/worker-peer.js": "thixotropeDispatch"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "incremental_heap_modes_refuse_missing_existing_or_damaged_files",
+        "packages/thixotrope/test/ironhorse/reliability.js": "runtime is pinned during use and incompatible restart preserves stored state"
+      }
+    },
+    "IH-RECOVERY-INPUT-1": {
+      "sources": {
+        "packages/thixotrope/src/core/durable-worker-transport.js": [
+          "for (const { hubSequence } of store.readJournal())",
+          "BigInt(hubSequence) <= receivedHubSequence",
+          "store.appendJournal(",
+          "if (n > receivedHubSequence) receivedHubSequence = n;"
+        ],
+        "packages/thixotrope/src/store/store-fs.js": [
+          "const readJournalFile =",
+          "const reopenJournal =",
+          "const repairAppend =",
+          "appendJournal: entry =>",
+          "inspectJournal: () =>",
+          "syncFiles.writeTextAtomic(journalPath, text);",
+          "writeJournalFile(journal);"
+        ],
+        "packages/thixotrope/src/platform/node/sync-files.js": [
+          "writeTextAtomic: (path, text,",
+          "fs.renameSync(scratch, path)",
+          "appendTextDurable:",
+          "syncFileAndDirectory:"
+        ],
+        "packages/thixotrope/src/core/daemon.js": [
+          "workerStore.journalLength() >",
+          "const journal = workerStore.inspectJournal?.();"
+        ],
+        "packages/thixotrope/src/net/hub.js": [
+          "function flushOutbox(sessionKey)",
+          "decodeHex(session.queue[0]),",
+          "(session.requireAcceptance && accepted !== true)",
+          "session.queueSequences.shift()"
+        ],
+        "packages/thixotrope/src/platform/sync-files.js": "syncFileAndDirectory",
+        "packages/thixotrope/src/store/store.js": "[inspectJournal]"
+      },
+      "checks": {
+        "packages/thixotrope/test/daemon-journal-recovery.test.js": "startup resumes healthy journal work despite a newly quarantined worker",
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": [
+          "boundary('journal')",
+          "boundary('effect-repair-rename',",
+          "text.slice(0, text.length - omitted)"
+        ],
+        "packages/thixotrope/test/ironhorse/reliability.js": "SIGKILL recovery at ${phase} preserves exactly one increment",
+        "packages/thixotrope/test/worker-journal-append.test.js": "numbered journal append retries under the same lease",
+        "packages/thixotrope/test/worker-store-journal.test.js": [
+          "reopening an intact journal syncs the file and directory once",
+          "reopening ${tail} retries after failed ${phase} sync",
+          "a failed append blocks journal use until the acknowledged prefix is durable",
+          "reconciles the journal base after failed truncate ${phase} sync",
+          "inspection does no journal I/O",
+          "inspection does not sync the trim"
+        ],
+        "rust/engine/targets/native/virtual_power.py": [
+          "sync = start(\"effect-recovery-sync\")",
+          "interrupted = start(variant)",
+          "sync = start(\"effect-repair-rename\")",
+          "\"repair-writeback\": (*SHORT_APPENDS, \"effect-repair-rename\")",
+          "report[\"checks\"] = verify_repair_writeback(observations)"
+        ],
+        "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
+        "rust/engine/targets/native/power_oracle.py": [
+          "def verify_effects(",
+          "def verify_short_journal(",
+          "def verify_short_appends(",
+          "def verify_repair_writeback(",
+          "def verify_repair_rename(",
+          "def writeback_witness("
+        ],
+        "rust/engine/targets/native/test_power_oracle.py": [
+          "class EffectOracleTest(",
+          "class ShortAppendOracleTest(",
+          "class RepairWritebackOracleTest("
+        ],
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
+          "const waitForPowerCut =",
+          "const observeWriteback =",
+          "const shortAppend =",
+          "action === 'effect-repair-rename' ||",
+          "const child = fork("
+        ],
+        "rust/engine/targets/native/test_writeback_evidence.py": [
+          "def test_recorded_writeback_survivors(",
+          "def test_recorded_short_append_repair(",
+          "def test_recorded_repair_writeback("
+        ],
+        "rust/engine/targets/native/test_virtual_power.py": [
+          "def test_writeback_flag_only_reaches_delayed_cuts_and_heap_reads(",
+          "def test_short_append_clones_one_seed_and_preserves_rejected_observations(",
+          "def test_delayed_repair_waits_at_both_and_only_both_cuts("
+        ],
+        "rust/engine/targets/native/recovery.py": "def verify_transport(",
+        "rust/engine/targets/native/evidence/virtual-power-short-append.json": "\"suite\": \"short-append\"",
+        "rust/engine/targets/native/evidence/virtual-power-writeback.json": "\"suite\": \"writeback\"",
+        "rust/engine/targets/native/evidence/virtual-power-repair-writeback.json": "\"suite\": \"repair-writeback\""
+      }
+    },
+    "IH-RECOVERY-EFFECT-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn deliver(",
+        "packages/thixotrope/scripts/bundle-ironhorse-worker.mjs": "globalThis.thixotropeTakeOutbound =",
+        "packages/thixotrope/src/core/worker-peer-xs.js": "send: frame =>",
+        "packages/thixotrope/src/core/durable-worker-transport.js": [
+          "sequenceNumber: outboundBase + seenOutbound,",
+          "if (n > receivedHubSequence) receivedHubSequence = n;",
+          "BigInt(hubSequence) <= receivedHubSequence",
+          "store.appendJournal("
+        ],
+        "packages/thixotrope/src/net/hub.js": [
+          "deliverBatch: frames =>",
+          "decodeHex(session.queue[0]),",
+          "(session.requireAcceptance && accepted !== true)",
+          "session.queueSequences.shift()"
+        ],
+        "packages/thixotrope/src/core/daemon.js": "holder.sink.deliverBatch(frames)",
+        "packages/thixotrope/src/store/store-fs.js": [
+          "setHubState: state =>",
+          "const reopenJournal =",
+          "syncFiles.writeTextAtomic(journalPath, text);",
+          "writeJournalFile(journal);"
+        ],
+        "packages/thixotrope/src/net/hub-state.js": "processedUpTo: String(session.processedUpTo)",
+        "packages/thixotrope/src/platform/node/sync-files.js": [
+          "appendTextDurable:",
+          "fs.renameSync(scratch, path)"
+        ]
+      },
+      "bundles": {
+        "packages/thixotrope/dist-ironhorse/boot.js": "globalThis.thixotropeTakeOutbound =",
+        "packages/thixotrope/dist-ironhorse/worker-peer.js": ".thixotropeDispatch = dispatch"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn combined_delivery_includes_jobs_and_finalizer_frames_before_extracting(",
+        "packages/thixotrope/test/ironhorse/scenarios.js": "acknowledged mutations survive crash replay without duplication",
+        "packages/thixotrope/test/ironhorse/observed-daemon.mjs": "const hook = registerHooks(",
+        "packages/thixotrope/test/ironhorse/observed-hub.mjs": "sink.deliverBatch(frames)",
+        "packages/thixotrope/test/ironhorse/effect-replay.js": "const readMarker =",
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": [
+          "boundary('before-replay-sink')",
+          "boundary('effect-repair-rename',",
+          "text.slice(0, text.length - omitted)"
+        ],
+        "packages/thixotrope/test/ironhorse/reliability.js": "multi-frame worker effects replay across SIGKILL boundaries",
+        "packages/thixotrope/test/worker-journal-append.test.js": "numbered journal append recovers after restart",
+        "rust/engine/targets/native/virtual_power.py": [
+          "interrupted = start(APPEND)",
+          "interrupted = start(variant)",
+          "sync = start(\"effect-repair-rename\")",
+          "\"repair-writeback\": (*SHORT_APPENDS, \"effect-repair-rename\")",
+          "report[\"checks\"] = verify_repair_writeback(observations)"
+        ],
+        "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
+        "rust/engine/targets/native/power_oracle.py": [
+          "def verify_effects(",
+          "def verify_short_journal(",
+          "def verify_short_appends(",
+          "def verify_repair_writeback(",
+          "def verify_repair_rename(",
+          "def writeback_witness("
+        ],
+        "rust/engine/targets/native/test_power_oracle.py": [
+          "class EffectOracleTest(",
+          "class ShortAppendOracleTest(",
+          "class RepairWritebackOracleTest("
+        ],
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
+          "const waitForPowerCut =",
+          "const observeWriteback =",
+          "const shortAppend =",
+          "action === 'effect-repair-rename' ||",
+          "const child = fork("
+        ],
+        "rust/engine/targets/native/test_writeback_evidence.py": [
+          "def test_recorded_writeback_survivors(",
+          "def test_recorded_short_append_repair(",
+          "def test_recorded_repair_writeback("
+        ],
+        "rust/engine/targets/native/test_virtual_power.py": [
+          "def test_writeback_flag_only_reaches_delayed_cuts_and_heap_reads(",
+          "def test_short_append_clones_one_seed_and_preserves_rejected_observations(",
+          "def test_delayed_repair_waits_at_both_and_only_both_cuts("
+        ],
+        "rust/engine/targets/native/evidence/virtual-power-short-append.json": "\"suite\": \"short-append\"",
+        "rust/engine/targets/native/evidence/virtual-power-writeback.json": "\"suite\": \"writeback\"",
+        "rust/engine/targets/native/evidence/virtual-power-repair-writeback.json": "\"suite\": \"repair-writeback\""
+      }
+    },
+    "IH-RECOVERY-ARRAYS-1": {
+      "sources": {
+        "packages/thixotrope/src/core/worker-peer-xs.js": "send: frame =>",
+        "packages/thixotrope/scripts/bundle-ironhorse-worker.mjs": "globalThis.thixotropeTakeOutbound =",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "drainBudget: limits.crankBudget,",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "sequenceNumber: outboundBase + seenOutbound,",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "\"JSON.stringify(thixotropeTakeOutbound())\",",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs": "fn new_array(&mut self)",
+        "rust/engine/ironhorse-vm/src/interp/state.rs": "SnapshotSection::Arrays.mask()",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs": [
+          "pub fn arrays_snapshot(",
+          "pub fn arrays_rows("
+        ],
+        "rust/engine/ironhorse-snapshot/src/snapshot_roster.rs": "if dirty.contains(ironhorse_vm::SnapshotSection::Arrays)",
+        "rust/engine/ironhorse-snapshot/src/image.rs": "fn encode_array_rows_into<",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": [
+          "dirty.without(ironhorse_vm::SnapshotSection::Arrays)",
+          "let rows = interp.arrays_rows();",
+          "(digest != prior_sections[id]).then(||"
+        ],
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": [
+          "fn write_section_updates(",
+          "const ARRAY_PAYLOAD_BAND:",
+          "write_section_updates(&tx, updates)?;"
+        ],
+        "rust/engine/ironhorse-vm/src/side_tables.rs": "Arrays = 6,",
+        "rust/engine/ironhorse-snapshot/src/slot_codec.rs": "pub const SLOT_RECORD_BYTES: usize = 20;",
+        "rust/engine/ironhorse-snapshot/src/store_sections.rs": "fn section_digest(",
+        "rust/engine/ironhorse-snapshot/src/store.rs": "v.extend_from_slice(&self.token.0);",
+        "packages/thixotrope/src/observable-map.js": "values.set(key, value);",
+        "packages/thixotrope/src/control/workspaces.js": "globalThis.inventory ??="
+      },
+      "bundles": {
+        "packages/thixotrope/dist-ironhorse/boot.js": "globalThis.thixotropeTakeOutbound =",
+        "packages/thixotrope/dist-ironhorse/worker-peer.js": ".thixotropeDispatch = dispatch"
+      },
+      "checks": {
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": [
+          "fn sparse_checkpoints_write_only_changes_and_retry_from_persisted_sections(",
+          "fn mixed_arrays_and_arguments_survive_rollback_retry_and_reopen("
+        ],
+        "rust/engine/targets/native/measure_array_encoding.py": "def trial(",
+        "packages/thixotrope/scripts/measure-ironhorse-arrays.mjs": "const measureArrays =",
+        "rust/engine/targets/native/worker_arrays.py": "def measure_worker_arrays(",
+        "rust/engine/targets/native/array_results.py": "def verify_arrays(",
+        "rust/engine/targets/native/test_array_results.py": "class ArrayResultsTest(",
+        "rust/engine/targets/native/recovery.py": [
+          "if arrays[\"checks\"] != verify_arrays(arrays):",
+          "\"packages/thixotrope/scripts/workspace-arrays.test.mjs\""
+        ],
+        "packages/thixotrope/test/ironhorse/service-files.mjs": "SELECT id, length(bytes) AS bytes FROM small_sections ORDER BY id",
+        "rust/engine/targets/native/test_service_files.py": "def test_recorded_startup_sections_are_below_the_array_reserve_band(",
+        "rust/engine/targets/native/evidence/service-files.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/evidence/service-files-inventory.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/virtual_power.py": "report[\"checks\"] = verify_arrays(report[\"observations\"], report[\"captures\"])",
+        "rust/engine/targets/native/virtual-power-init.sh": [
+          "node packages/thixotrope/test/ironhorse/workspace-arrays.mjs",
+          "inventory.set('answer', 42)"
+        ],
+        "rust/engine/targets/native/test_virtual_power.py": "def test_workspace_captures_straddle_edit_and_verify_restore(",
+        "rust/engine/targets/native/service_sizes.py": "def verify_sizes(",
+        "rust/engine/targets/native/workspace_arrays.py": [
+          "def verify_arrays(",
+          "def compare_rows("
+        ],
+        "rust/engine/targets/native/test_workspace_arrays.py": [
+          "class WorkspaceArraysTest(",
+          "def test_recorded_inventory_edit("
+        ],
+        "packages/thixotrope/test/ironhorse/workspace-arrays.mjs": [
+          "const arrayRows =",
+          "const readArrays ="
+        ],
+        "packages/thixotrope/scripts/workspace-arrays.test.mjs": "rejects a mismatched token and stale stored digest",
+        "rust/engine/targets/native/evidence/workspace-arrays.json": "\"suite\": \"workspace-arrays\"",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": [
+          "fn dirty_array_checkpoint_encodes_borrowed_rows(",
+          "fn unchanged_bulk_sections_are_neither_extracted_nor_encoded("
+        ]
+      }
+    },
+    "IH-RECOVERY-RESERVE-1": {
+      "sources": {
+        "rust/engine/ironhorse-snapshot/src/image.rs": "fn encode_array_rows_into<",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "crate::image::encode_array_rows_into(&rows, &mut bytes);",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": [
+          "fn array_section_reserve(",
+          "const ARRAY_PAYLOAD_BAND:"
+        ],
+        "packages/thixotrope/src/ironhorse/ironhorse-runtime.js": "const identity = {",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "close: first,",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "await checkpointInternal(true);",
+        "packages/thixotrope/src/store/store-fs.js": "truncateJournal: upTo =>",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn close_store(",
+        "rust/engine/ironhorse-vm/src/side_tables.rs": "Arrays = 6,",
+        "rust/engine/ironhorse-snapshot/src/slot_codec.rs": "pub const SLOT_RECORD_BYTES: usize = 20;",
+        "rust/engine/ironhorse-snapshot/src/store_sections.rs": "fn section_digest(",
+        "rust/engine/ironhorse-snapshot/src/store.rs": "v.extend_from_slice(&self.token.0);",
+        "packages/thixotrope/src/observable-map.js": "values.set(key, value);",
+        "packages/thixotrope/src/control/workspaces.js": "globalThis.inventory ??="
+      },
+      "checks": {
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn array_reserve_keeps_size_changing_wal_sparse(",
+        "rust/engine/targets/native/recovery.py": [
+          "verify_rust(sqlite, \"array_reserve_preserves_old_sql_and_rolls_back_schema_creation\")",
+          "\"packages/thixotrope/scripts/workspace-arrays.test.mjs\""
+        ],
+        "rust/engine/targets/native/worker_arrays.py": "def observe_resident_checkpoints(",
+        "packages/thixotrope/scripts/measure-ironhorse-arrays.mjs": "const readArrayReserveBytes =",
+        "rust/engine/targets/native/test_array_results.py": "def test_reserved_worker_preserves_outputs_and_reduces_wal(",
+        "packages/thixotrope/scripts/device-sample.mjs": "export const measureDeviceSample =",
+        "rust/engine/targets/native/virtual_power.py": [
+          "report[\"checks\"] = verify_array_writes(",
+          "report[\"checks\"] = verify_arrays(report[\"observations\"], report[\"captures\"])"
+        ],
+        "rust/engine/targets/native/virtual-power-init.sh": [
+          "node packages/thixotrope/scripts/measure-ironhorse-arrays.mjs --device-writes",
+          "node packages/thixotrope/test/ironhorse/workspace-arrays.mjs",
+          "inventory.set('answer', 42)"
+        ],
+        "rust/engine/targets/native/array_writes.py": "def verify_array_writes(",
+        "rust/engine/targets/native/test_array_writes.py": "class ArrayWritesTest(",
+        "rust/engine/targets/native/device_writes.py": "def _sample_deltas(",
+        "rust/engine/targets/native/array_results.py": "def meter(",
+        "rust/engine/targets/native/test_virtual_power.py": [
+          "def test_array_measurement_requires_one_report_and_clean_unmount(",
+          "def test_workspace_captures_straddle_edit_and_verify_restore("
+        ],
+        "packages/thixotrope/test/ironhorse/service-files.mjs": "SELECT id, length(bytes) AS bytes FROM small_sections ORDER BY id",
+        "rust/engine/targets/native/test_service_files.py": "def test_recorded_startup_sections_are_below_the_array_reserve_band(",
+        "rust/engine/targets/native/evidence/service-files.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/evidence/service-files-inventory.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/service_sizes.py": "def verify_sizes(",
+        "rust/engine/targets/native/workspace_arrays.py": [
+          "def verify_arrays(",
+          "def compare_rows("
+        ],
+        "rust/engine/targets/native/test_workspace_arrays.py": [
+          "class WorkspaceArraysTest(",
+          "def test_recorded_inventory_edit("
+        ],
+        "packages/thixotrope/test/ironhorse/workspace-arrays.mjs": [
+          "const arrayRows =",
+          "const readArrays ="
+        ],
+        "packages/thixotrope/scripts/workspace-arrays.test.mjs": "rejects a mismatched token and stale stored digest",
+        "rust/engine/targets/native/evidence/workspace-arrays.json": "\"suite\": \"workspace-arrays\""
+      }
+    },
+    "IH-RECOVERY-INVENTORY-1": {
+      "sources": {
+        "packages/thixotrope/src/control/supervisor.js": "} = makeWorkspaces({",
+        "packages/thixotrope/src/control/workspaces.js": [
+          "export const splitInventorySource = source => {",
+          "const openWorkspace = async name => {",
+          "// req: IH-RECOVERY-INVENTORY-1"
+        ],
+        "packages/thixotrope/src/observable-map.js": "export const makeObservableMap =",
+        "packages/thixotrope/src/core/worker-peer.js": "const makeResult = compartment.evaluate(",
+        "packages/thixotrope/src/core/worker-peer-xs.js": "const dispatch = json =>",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const source = `thixotropeDispatch(",
+        "packages/ocapn/src/syrup/encode.js": "function writeString(bufferWriter, value)",
+        "packages/ocapn/src/syrup/decode.js": "type: 'string', value: textDecoder.decode(valueBytes)",
+        "packages/thixotrope/scripts/bundle-ironhorse-worker.mjs": "const polyfills = readCodecPolyfill();",
+        "packages/ironhorse-prelude/codec-polyfill.js": "export const readCodecPolyfill =",
+        "rust/endo/xsnap/src/polyfills.js": "globalThis.TextDecoder = class TextDecoder",
+        "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs": "NativeMethod::ArrayJoin => {",
+        "rust/engine/ironhorse-vm/src/value.rs": "fn alloc_with_address_ceiling(",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": ".map(|e| (e, interp.chunks().extent_bytes(e)))",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "INSERT INTO chunk_exts (ext, bytes) VALUES"
+      },
+      "bundles": {
+        "packages/thixotrope/dist-ironhorse/boot.js": "globalThis.TextDecoder = class TextDecoder",
+        "packages/thixotrope/dist-ironhorse/worker-peer.js": ".thixotropeDispatch = dispatch"
+      },
+      "checks": {
+        "packages/thixotrope/test/workspaces.test.js": [
+          "inventory source chunks preserve UTF-16 boundaries",
+          "workspace inventory bootstrap preserves identity and entries across restart"
+        ],
+        "rust/engine/targets/native/recovery.py": "\"test/workspaces.test.js\"",
+        "packages/thixotrope/test/ironhorse/service-files.mjs": [
+          "const chunkSpace =",
+          "const report ="
+        ],
+        "rust/engine/targets/native/service_files.py": [
+          "def verify_databases(",
+          "def verify_files("
+        ],
+        "rust/engine/targets/native/virtual-power-init.sh": "node packages/thixotrope/test/ironhorse/service-files.mjs finish",
+        "rust/engine/targets/native/virtual_power.py": [
+          "shutil.copyfile(args.baseline_workspaces,",
+          "(\"workspaces\", source / \"control/workspaces.js\")",
+          "report[\"checks\"] = verify_files("
+        ],
+        "rust/engine/targets/native/test_virtual_power.py": "def test_file_trace_suite_hashes_inputs_and_keeps_raw_records_on_rejection(",
+        "rust/engine/targets/native/test_service_files.py": "def test_workspace_inventory_savings(",
+        "rust/engine/targets/native/evidence/service-files-inventory.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/evidence/service-files.json": "\"suite\": \"service-files\""
+      }
+    },
+    "IH-RECOVERY-IDLE-1": {
+      "sources": {
+        "packages/thixotrope/src/control/supervisor.js": "workers: daemon.inspectWorkers(),",
+        "packages/thixotrope/src/control/measured-engine.js": "const worker = await timed('wake',",
+        "packages/thixotrope/src/core/daemon.js": [
+          "timings: entry.transport.timings(),",
+          "pending: entry.transport.isPending() || journal?.pending === true,",
+          "const journal = workerStore.inspectJournal?.();",
+          "const inspectWorkers =",
+          "const ENDPOINT_ID = 'e'.repeat(32);"
+        ],
+        "packages/thixotrope/src/core/durable-worker-transport.js": [
+          "const recordTiming =",
+          "const operationSettled =",
+          "pendingOperations += 1n;",
+          "isPending: () =>",
+          "publishSnapshot(snapshot, base, hubDelivery);",
+          "store.appendJournal(",
+          "const entries = store.readJournal(cut);",
+          "if (index < deliveredUpTo)",
+          "const startPhase = snapshotRef === null",
+          "recordTiming('replay', replayAt);",
+          "recordTiming(sleeping ? 'sleepSnapshot'",
+          "recordTiming('sleep', sleepAt);"
+        ],
+        "packages/thixotrope/src/net/hub.js": [
+          "const persist = () =>",
+          "if (session.discardOnRestart) {"
+        ],
+        "packages/thixotrope/src/net/hub-state.js": "state.publications = Object.fromEntries(publications);",
+        "packages/thixotrope/src/store/store-fs.js": [
+          "setHubState: state =>",
+          "inspectJournal: () =>",
+          "syncFiles.writeTextAtomic(tablesPath,"
+        ],
+        "packages/thixotrope/src/platform/node/sync-files.js": "writeTextAtomic:",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": [
+          "const source = `thixotropeDispatch(",
+          "await rename(heap, destination);",
+          "const images = resolvePath(storePath, 'snapshots');"
+        ],
+        "rust/thixotrope-ironhorse-worker/src/main.rs": [
+          "fn deliver(",
+          "fn open_heap_with_sync(",
+          "close_store(store)?;"
+        ],
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn commit_verified(",
+        "rust/engine/ironhorse-vm/src/value.rs": "pub fn compact_local(",
+        "packages/thixotrope/bin/thix.js": "const result = await client.call(command);",
+        "packages/thixotrope/src/store/store.js": "[inspectJournal]",
+        "packages/thixotrope/resources/control/ephemeral.js": "const facet = await E(spec.admin).connect();",
+        "packages/thixotrope/src/control/local-control.js": "export const connectLocalControl ="
+      },
+      "bundles": {
+        "packages/thixotrope/dist-ironhorse/boot.js": "globalThis.thixotropeTakeOutbound =",
+        "packages/thixotrope/dist-ironhorse/worker-peer.js": ".thixotropeDispatch = dispatch"
+      },
+      "checks": {
+        "packages/thixotrope/src/ironhorse/demo-counter-vats.js": "read: () => E(counter).read()",
+        "packages/thixotrope/test/incremental-checkpoint-transport.test.js": [
+          "per-worker timings measure settled operations without queue wait",
+          "settling one delivery leaves the next pending",
+          "a detached worker remains pending until termination succeeds"
+        ],
+        "packages/thixotrope/test/start-notice.test.js": "worker timing rows follow transport lifetime across retirement and restart",
+        "packages/thixotrope/test/ironhorse/supervisor.js": "observable inventory crosses a persistent guest and ephemeral views without retaining closed subscriptions",
+        "packages/thixotrope/scripts/measure-ironhorse-daemon.mjs": "const workerTimings =",
+        "packages/thixotrope/scripts/device-sample.mjs": "export const measureDeviceSample =",
+        "rust/engine/targets/native/virtual_power.py": [
+          "if args.suite == \"daemon\":",
+          "report[\"checks\"] = compare_series(report[\"observations\"])",
+          "report[\"checks\"] = verify_files(",
+          "report[\"checks\"] = verify_sizes(",
+          "report[\"checks\"] = verify_status_writes("
+        ],
+        "rust/engine/targets/native/virtual-power-init.sh": [
+          "node packages/thixotrope/scripts/measure-ironhorse-daemon.mjs",
+          "node packages/thixotrope/scripts/sample-ironhorse-service.mjs",
+          "node packages/thixotrope/test/ironhorse/service-files.mjs start",
+          "echo 1 > \"$service_cgroup/cgroup.freeze\"",
+          "node packages/thixotrope/test/ironhorse/service-files.mjs finish",
+          "node packages/thixotrope/test/ironhorse/service-files.mjs report",
+          "node packages/thixotrope/bin/thix.js attach",
+          "node packages/thixotrope/bin/thix.js status",
+          "node packages/thixotrope/test/ironhorse/status-writes.mjs"
+        ],
+        "rust/engine/targets/native/test_virtual_power.py": [
+          "def test_daemon_measurement_is_one_report_on_the_quiet_volume(",
+          "def test_service_measurement_requires_four_json_objects_and_clean_unmount(",
+          "def test_file_trace_requires_the_four_service_windows_and_clean_unmount(",
+          "def test_size_trial_preserves_observations_on_comparison_failure(",
+          "def test_status_probe_requires_one_observation_and_unmount("
+        ],
+        "rust/engine/targets/native/device_writes.py": [
+          "def verify_worker_timings(",
+          "def timing_delta("
+        ],
+        "rust/engine/targets/native/test_device_writes.py": "class DaemonWritesTest(",
+        "packages/thixotrope/test/durable-worker-crash-loop.test.js": [
+          "the worker is waiting for its retry",
+          "the owed retry was cancelled"
+        ],
+        "packages/thixotrope/scripts/sample-ironhorse-service.mjs": [
+          "const readIdentity =",
+          "const readCounters =",
+          "const projectStatus =",
+          "const sample =",
+          "const readStatusWithHeapBytes =",
+          "const readHeapBytes =",
+          "const withStatusClient =",
+          "const withStatusTimeout ="
+        ],
+        "packages/thixotrope/scripts/sample-ironhorse-service.test.mjs": [
+          "keeps all cgroup devices and exact write counters",
+          "filters for the exact control listener and refuses ambiguity",
+          "brackets all heap stats with two status queries",
+          "worker activity and replacement across heap stats omit size",
+          "uses one connection for both status brackets and closes it",
+          "releases the single status client when identity verification fails"
+        ],
+        "rust/engine/targets/native/service_window.py": [
+          "def compare_window(",
+          "def classify_workers(",
+          "def compare_series(",
+          "def size_linked_timings("
+        ],
+        "rust/engine/targets/native/test_service_window.py": [
+          "class ServiceWindowTest(",
+          "def test_recorded_service_series(",
+          "def test_heap_timings_for_restore_and_sleep_in_one_window("
+        ],
+        "rust/engine/targets/native/evidence/service-windows.json": "\"suite\": \"service\"",
+        "packages/thixotrope/test/ironhorse/service-files.mjs": [
+          "const inventory =",
+          "const finish =",
+          "const report =",
+          "const chunkSpace ="
+        ],
+        "rust/engine/targets/native/service_files.py": [
+          "def verify_databases(",
+          "def verify_files(",
+          "sampled heap size differs from closed file"
+        ],
+        "rust/engine/targets/native/test_service_files.py": [
+          "class ServiceFilesTest(",
+          "def test_sleeping_size_matches_closed_file_by_worker("
+        ],
+        "rust/engine/targets/native/evidence/service-files.json": "\"suite\": \"service-files\"",
+        "packages/thixotrope/test/worker-store-journal.test.js": [
+          "a failed append blocks journal use until the acknowledged prefix is durable",
+          "reconciles the journal base after failed truncate ${phase} sync",
+          "inspection does no journal I/O",
+          "inspection does not sync the trim"
+        ],
+        "rust/engine/targets/native/service_sizes.py": "def verify_sizes(",
+        "rust/engine/targets/native/test_service_sizes.py": [
+          "class ServiceSizesTest(",
+          "def test_shared_connection_capture("
+        ],
+        "rust/engine/targets/native/evidence/service-size.json": "\"suite\": \"service-size\"",
+        "packages/thixotrope/test/ironhorse/status-writes.mjs": [
+          "const recordWrite =",
+          "const findNativeListener ="
+        ],
+        "rust/engine/targets/native/status_writes.py": "def verify_status_writes(",
+        "rust/engine/targets/native/test_status_writes.py": [
+          "def test_status_connections(",
+          "def test_repeat_on_final_sampler("
+        ],
+        "rust/engine/targets/native/evidence/status-writes.json": "\"suite\": \"status-writes\"",
+        "rust/engine/targets/native/evidence/service-size-shared.json": "\"suite\": \"service-size\"",
+        "rust/engine/targets/native/evidence/status-writes-repeat.json": "\"suite\": \"status-writes\""
+      }
+    },
+    "IH-RECOVERY-OPEN-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn open_heap_with_sync(",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": ".query_row(\"PRAGMA locking_mode=EXCLUSIVE\""
+      },
+      "checks": {
+        "rust/endo/ironhorse-store-sqlite/tests/engine_lifecycle.rs": "fn read_only_store_is_refused_at_open(",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn foreign_sqlite_database_is_refused_as_foreign(",
+        "rust/endo/ironhorse-store-sqlite/tests/writer_exclusion.rs": "fn a_clean_reopen_keeps_the_wal_index_in_memory(",
+        "packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs": "const deviceBoot =",
+        "rust/engine/targets/native/device_writes.py": "def verify_device_writes(",
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut =",
+        "rust/engine/targets/native/power_oracle.py": "def verify_published_fold("
+      }
+    },
+    "IH-RECOVERY-EDGES-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "checkpoint_to_store(session, signature, store)",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "page_edges.push((page, derive_page_edges(page, &records)));",
+        "rust/engine/ironhorse-snapshot/src/store.rs": "pub fn derive_page_edges(",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "page_edges.targets IS NOT excluded.targets"
+      },
+      "checks": {
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn scalar_checkpoint_reuses_unchanged_page_edges(",
+        "rust/endo/ironhorse-store-sqlite/tests/query_gc.rs": "fn stale_store_rebuilds_before_its_first_commit_attests_the_index(",
+        "rust/engine/targets/native/recovery.py": "verify_rust(sqlite, \"page_edge_changes_survive_retry_and_shrink\")",
+        "packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs": "const deviceBoot =",
+        "rust/engine/targets/native/device_writes.py": "def verify_device_writes("
+      }
+    },
+    "IH-RECOVERY-HEAP-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": [
+          "fn serve_heap(",
+          "fn open_heap_with_sync(",
+          "close_store(store)?;",
+          "fn close_store("
+        ],
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "fn checkpoint_to_store_core(",
+        "rust/engine/ironhorse-snapshot/src/store.rs": "pub fn mint_token(",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": [
+          "fn commit_verified(",
+          ".query_row(\"PRAGMA journal_mode=WAL\","
+        ],
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": [
+          "snapshot: async (prepare, sleeping = false) =>",
+          "await rename(heap, destination);"
+        ],
+        "rust/engine/ironhorse-vm/src/value.rs": [
+          "fn payload_range_mut(",
+          "pub fn compact_local("
+        ],
+        "rust/engine/ironhorse-vm/src/interp/natives/base64.rs": "fn call_uint8_array_base64(",
+        "rust/engine/ironhorse-vm/src/interp/natives/buffer.rs": "fn ta_indexed_element_set(",
+        "packages/thixotrope/src/core/durable-worker-transport.js": [
+          "cut === snapshotCut &&",
+          "publishSnapshot(snapshot, base, hubDelivery);"
+        ],
+        "packages/thixotrope/src/ironhorse/ironhorse-runtime.js": "incremental: locked.incremental === true",
+        "packages/thixotrope/src/platform/node/files.js": "copyFile: (from, to) => fsp.copyFile(from, to)",
+        "packages/thixotrope/src/platform/node/hashes.js": "sha256File: async path =>",
+        "packages/thixotrope/src/store/store-fs.js": "truncateJournal:"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": [
+          "reserved_token_selects_the_durable_heap_after_process_failure",
+          "fn supervised_bootstrap_is_durable_only_after_an_explicit_checkpoint("
+        ],
+        "packages/thixotrope/test/ironhorse/delivery.js": "native first sleep publishes without relaunch and restores the published heap directly",
+        "rust/engine/ironhorse-vm/src/interp/tests/buffer_checkpoint.rs": "fn restored_buffer_native_writes_dirty_only_destination_extents(",
+        "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "incremental sleep preserves a clean cut-zero snapshot and checkpoints deliveries",
+        "packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs": "heapCopySamples.push(",
+        "packages/thixotrope/scripts/device-sample.mjs": "export const measureDeviceSample =",
+        "rust/engine/targets/native/virtual_power.py": [
+          "interrupted = start(initial)",
+          "report[\"checks\"] = verify_files(",
+          "report[\"checks\"] = verify_publication_power(observations)"
+        ],
+        "rust/engine/targets/native/virtual-power-init.sh": [
+          "mount -t ext4 ",
+          "node packages/thixotrope/test/ironhorse/service-files.mjs start",
+          "echo 1 > \"$service_cgroup/cgroup.freeze\"",
+          "node packages/thixotrope/test/ironhorse/service-files.mjs finish",
+          "node packages/thixotrope/test/ironhorse/service-files.mjs report"
+        ],
+        "rust/engine/targets/native/power_oracle.py": [
+          "def verify_initial_checkpoint(",
+          "def publication_trace(",
+          "def verify_publication_power("
+        ],
+        "rust/engine/targets/native/test_virtual_power.py": [
+          "def test_writeback_uses_fresh_volumes_and_keeps_unverified_observations(",
+          "def test_file_trace_requires_the_four_service_windows_and_clean_unmount(",
+          "def test_publication_restarts_use_each_interrupted_disk("
+        ],
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
+          "const firstSeed = action === 'first-seed';",
+          "'first-delete-before-sync',",
+          "'first-wal-after-sync',"
+        ],
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int file_control_probe(",
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": [
+          "boundary('first-rename',",
+          "const journalModeCut =",
+          "const start = journalModeCut(phase)"
+        ],
+        "rust/engine/targets/native/test_power_oracle.py": [
+          "class InitialCheckpointOracleTest(",
+          "class PublicationPowerTest("
+        ],
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/build.py": "artifacts /= args.target",
+        "rust/engine/targets/native/device_writes.py": "def verify_heap_copies(",
+        "rust/engine/targets/native/test_device_writes.py": "def test_device_wake_lengths_follow_the_published_heap(",
+        "rust/engine/targets/native/test_workflow.py": "def test_host_wakes_must_match_the_preceding_snapshot(",
+        "rust/engine/targets/native/recovery.py": "def verify_measurements(",
+        "rust/engine/targets/native/test_writeback_evidence.py": "def test_recorded_writeback_survivors(",
+        "rust/engine/targets/native/evidence/virtual-power-writeback.json": "\"suite\": \"writeback\"",
+        "packages/thixotrope/test/ironhorse/service-files.mjs": [
+          "const inventory =",
+          "const finish =",
+          "const report =",
+          "const chunkSpace ="
+        ],
+        "rust/engine/targets/native/service_files.py": [
+          "def verify_databases(",
+          "def verify_files(",
+          "def measure_files("
+        ],
+        "rust/engine/targets/native/test_service_files.py": "class ServiceFilesTest(",
+        "rust/engine/targets/native/evidence/service-files.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/experiments/first-publication.patch": "+            let first_publication = first_checkpoint && close;",
+        "rust/engine/targets/native/experiments/publication-io.c": [
+          "static int publication_write(",
+          "static int publication_sync("
+        ],
+        "rust/engine/targets/native/measure_sparse_checkpoint.py": "def publish_closed(",
+        "rust/engine/targets/native/measure_first_publication.py": [
+          "def compare_probes(",
+          "def trial("
+        ],
+        "rust/engine/targets/native/test_first_publication.py": [
+          "def test_recorded_comparison(",
+          "def test_guest_first_publication(",
+          "def test_publication_fault_report(",
+          "def test_publication_rename_survivors(",
+          "def test_journal_transition_interruptions("
+        ],
+        "rust/engine/targets/native/evidence/first-publication.json": "\"worker_sha256\":",
+        "rust/engine/targets/native/evidence/publication-wal.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/evidence/publication-rollback.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/publication_recovery.py": [
+          "def build(directory, include, revision):",
+          "def exercise(directory):"
+        ],
+        "rust/engine/targets/native/experiments/publication-cuts.patch": [
+          "+                        cuts.cut(\"before-delete\")?;",
+          "+                        cuts.cut(\"before-wal\")?;",
+          "+        cuts.cut(\"after-close\")?;",
+          "+    let extra_owner = match publication_cuts {"
+        ],
+        "rust/engine/targets/native/experiments/publication-token.patch": "+        CommitToken([0xa5; 16])",
+        "rust/engine/targets/native/experiments/publication-fault.c": [
+          "static int inject_fault(",
+          "static const Fault faults[] = {"
+        ],
+        "packages/thixotrope/test/ironhorse/storage-faults.js": [
+          "const publicationFaults = harden(",
+          "native SQLite first publication recovers after",
+          "t.deepEqual(retry.outputBytes, control.bytes);"
+        ],
+        "rust/engine/targets/native/evidence/publication-ordinary.json": "\"suite\": \"ordinary\"",
+        "rust/engine/targets/native/evidence/publication-writeback.json": "\"suite\": \"writeback\"",
+        "rust/engine/targets/native/evidence/publication-recovery.json": "\"rust_revision\":",
+        "rust/engine/targets/native/experiments/publication-power.c": [
+          "static int power_write(",
+          "static int power_sync("
+        ],
+        "rust/engine/targets/native/evidence/virtual-power-publication.json": "\"suite\": \"publication\"",
+        "rust/engine/targets/native/test_tokyo_checkpoints.py": [
+          "def test_scalar_protocols(",
+          "def test_incremental_idle_cycles(",
+          "def test_recorded_sparse_checkpoint("
+        ],
+        "rust/engine/targets/native/evidence/tokyo-checkpoints.json": "\"revision\": \"1b7d43d892ebe738a83a72edc70b112bd4779946\"",
+        "rust/engine/targets/native/evidence/tokyo-checkpoints-57f2953a1.json": "\"revision\": \"57f2953a1e959f5364fb4f029c6685798964bc0e\""
+      }
+    },
+    "IH-RECOVERY-CUT-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn reserve_token(",
+        "packages/thixotrope/src/core/durable-worker-transport.js": [
+          "const checkpointInternal =",
+          "store.setMeta({ ...store.getMeta(), pendingSnapshot: prepared });",
+          "running.snapshot(prepare, sleeping)"
+        ],
+        "packages/thixotrope/src/core/worker-engine.js": "snapshot capture the guest heap",
+        "packages/thixotrope/src/control/measured-engine.js": "worker.snapshot(prepare, sleeping)",
+        "packages/thixotrope/src/store/store.js": "@typedef {object} WorkerPendingSnapshot",
+        "packages/thixotrope/src/platform/node/sync-files.js": "writeTextAtomic:",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": [
+          "prepare?.(ref, nextToken)",
+          "op: 'checkpoint',",
+          "token: nextToken,"
+        ]
+      },
+      "checks": {
+        "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "a failed intent write never asks the worker to commit",
+        "packages/thixotrope/test/ironhorse/reliability.js": "a failed intent write leaves the journal recoverable",
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('promotion-rename')",
+        "rust/engine/targets/native/virtual_power.py": "interrupted = start(phase)",
+        "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
+        "rust/engine/targets/native/power_oracle.py": "def verify_checkpoint(",
+        "rust/engine/targets/native/test_power_oracle.py": "class CheckpointOracleTest(",
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut ="
+      }
+    },
+    "IH-RECOVERY-REPLAY-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn open_heap(",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "pub fn resume_from_store_lazy<",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const acceptTokens =",
+        "packages/thixotrope/src/core/durable-worker-transport.js": [
+          "const recoverSnapshot =",
+          "const entries = store.readJournal(cut);"
+        ],
+        "packages/thixotrope/src/core/daemon.js": "const retireWorkerNow =",
+        "packages/thixotrope/src/store/store-fs.js": "truncateJournal: upTo =>",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn stored_manifest("
+      },
+      "checks": {
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('checkpoint-commit')",
+        "packages/thixotrope/test/ironhorse/reliability.js": "repeated SIGKILL recovery at ${phase} selects the matching heap token",
+        "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "an unknown checkpoint token fails closed before replay",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "fn eager_restore_reuses_the_owned_chunk_allocation(",
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn lost_torn_and_complete_successor_wal_select_the_matching_checkpoint(",
+        "rust/engine/targets/native/virtual_power.py": [
+          "interrupted = start(phase)",
+          "gate.arm()",
+          "gate.wait_held()",
+          "gate.release()",
+          "report[\"checks\"] = verify_flushes(observations)"
+        ],
+        "rust/engine/targets/native/virtual-power-init.sh": [
+          "mount -t ext4 ",
+          "mount -t tracefs tracefs /sys/kernel/tracing"
+        ],
+        "rust/engine/targets/native/power_oracle.py": [
+          "def verify_checkpoint(",
+          "def native_flush_result(",
+          "def verify_flushes("
+        ],
+        "rust/engine/targets/native/test_power_oracle.py": [
+          "class CheckpointOracleTest(",
+          "class FlushOracleTest("
+        ],
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
+          "beforeRead.entries.slice(offset)",
+          "nativeSync = await observeWalFlush({"
+        ],
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": [
+          "static int sync_for_power_cut(",
+          "if (commit && (cut == BEFORE_SYNC || cut == PENDING_SYNC))",
+          "int rc = p->native->xSync(file, flags);",
+          "if (commit && cut == PENDING_SYNC) {"
+        ],
+        "packages/thixotrope/test/ironhorse/flush-witness.mjs": [
+          "const readTrace =",
+          "export const observeWalFlush =",
+          "const syscallRaw = readFileSync("
+        ],
+        "rust/engine/targets/native/flush_gate.py": [
+          "self._monitor(\"break flush_to_os\", deadline)",
+          "self._monitor(\"wait_break\", monotonic() + self._timeout)",
+          "self._monitor(\"resume\", monotonic() + self._timeout)"
+        ],
+        "rust/engine/targets/native/flush_witness.py": "def verify_pending(",
+        "rust/engine/targets/native/test_flush_gate.py": "class FlushGateTest(",
+        "rust/engine/targets/native/test_flush_witness.py": "class FlushEvidenceTest(",
+        "rust/engine/targets/native/evidence/virtual-power-flush.json": "\"suite\": \"flush\""
+      }
+    },
+    "IH-RECOVERY-INTENT-1": {
+      "sources": {
+        "packages/thixotrope/src/core/durable-worker-transport.js": "pendingSnapshot.ref === snapshot.ref &&",
+        "packages/thixotrope/src/store/store.js": "@typedef {object} WorkerPendingSnapshot"
+      },
+      "checks": {
+        "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "restart rejects a checkpoint intent with a ${invalid}"
+      }
+    },
+    "IH-RECOVERY-FRAME-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "eval(&mut session, &source, limits.bootstrap_budget)",
+        "packages/thixotrope/scripts/bundle-ironhorse-worker.mjs": "const ses = await makeBundle(",
+        "packages/ironhorse-prelude/prelude.js": "delete (/** @type {any} */ (globalThis).harden);",
+        "packages/ses/src/make-hardener.js": "const descs = purelyIndexed",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const source = `thixotropeDispatch(",
+        "packages/thixotrope/src/core/worker-peer-xs.js": "const frame = decodeBase64(message.b64);",
+        "packages/thixotrope/src/core/worker-peer.js": "deliver: pipe.deliver,",
+        "packages/thixotrope/src/net/pipe-network.js": "inbound.put(harden({ done: false, value: bytes }));"
+      },
+      "checks": {
+        "rust/engine/ironhorse-vm/tests/harden_large_bytes.rs": "fn hardening_large_byte_frames_mints_no_names_and_fits_the_worker_heap("
+      },
+      "bundles": {
+        "packages/thixotrope/dist-ironhorse/boot.js": "const descs = purelyIndexed",
+        "packages/thixotrope/dist-ironhorse/worker-peer.js": "inbound.put(harden({ done: false, value: bytes }));"
+      }
+    },
+    "IH-RECOVERY-TEXT-1": {
+      "sources": {
+        "packages/thixotrope/src/net/hub.js": "deliverBatch: frames =>",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const source = `thixotropeDispatch(",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn deliver(",
+        "packages/thixotrope/src/core/worker-peer-xs.js": "const frame = decodeBase64(message.b64);",
+        "packages/thixotrope/src/core/worker-peer.js": "deliver: pipe.deliver,",
+        "packages/ocapn/src/syrup/decode.js": "type: 'string', value: textDecoder.decode(valueBytes)",
+        "packages/thixotrope/scripts/bundle-ironhorse-worker.mjs": "const polyfills = readCodecPolyfill();",
+        "packages/ironhorse-prelude/codec-polyfill.js": "export const readCodecPolyfill =",
+        "rust/endo/xsnap/src/polyfills.js": "return out.join('');",
+        "rust/engine/ironhorse-vm/src/interp/natives/string.rs": "NativeMethod::StringFromCharCode => {",
+        "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs": [
+          "NativeMethod::ArrayPush => {",
+          "NativeMethod::ArrayJoin => {"
+        ]
+      },
+      "bundles": {
+        "packages/thixotrope/dist-ironhorse/boot.js": "return out.join('');",
+        "packages/thixotrope/dist-ironhorse/worker-peer.js": "type: 'string', value: textDecoder.decode(valueBytes)"
+      },
+      "checks": {
+        "packages/thixotrope/test/ironhorse/_fixture.js": "export const makeFixture = async (",
+        "packages/thixotrope/test/ironhorse/scenarios.js": "native worker decodes repeated 23000-byte text arguments at default limits",
+        "rust/engine/targets/native/recovery.py": "\"native worker decodes repeated 23000-byte text arguments at default limits\",",
+        "rust/engine/targets/native/test_tokyo_checkpoints.py": "def test_recorded_text_delivery(",
+        "rust/engine/targets/native/evidence/tokyo-checkpoints-57f2953a1.json": "\"title\": \"native worker decodes repeated 23000-byte text arguments at default limits\""
+      }
+    },
+    "IH-RECOVERY-STORAGE-1": {
+      "sources": {
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "await rename(heap, destination);",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "publishSnapshot(snapshot, base, hubDelivery);",
+        "packages/thixotrope/src/store/store-fs.js": "syncFiles.writeTextAtomic(journalPath, text);",
+        "packages/thixotrope/src/platform/node/files.js": "const syncPath = async path =>",
+        "packages/thixotrope/src/platform/node/sync-files.js": "fs.renameSync(scratch, path);",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": [
+          "closing the heap left a WAL sidecar",
+          "fn checkpoint(",
+          "fn close_store(",
+          "fn sync_heap_wal(",
+          "SqliteHeapStore::open_with_wal_fence("
+        ],
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": [
+          "conn.execute_batch(\"PRAGMA synchronous = FULL\")",
+          ".query_row(\"PRAGMA journal_mode=WAL\",",
+          "pub fn open_with_wal_fence(",
+          "fence(Path::new(",
+          "PRAGMA wal_autocheckpoint = 1000"
+        ]
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn complete_wal_recovers_a_partially_folded_changed_heap_page(",
+        "packages/thixotrope/test/ironhorse/storage-faults.js": [
+          "native SQLite first close fold sync error retains the unpublished journal",
+          "const publicationFaults = harden(",
+          "native SQLite first publication recovers after",
+          "t.deepEqual(retry.outputBytes, control.bytes);"
+        ],
+        "rust/engine/targets/native/test_worker_io.py": "def verify_wal_write_failure(binary, directory):",
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/build.py": "def main():",
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": [
+          "static int sync_probe(",
+          "if (commit && (cut == BEFORE_SYNC || cut == PENDING_SYNC))",
+          "int rc = p->native->xSync(file, flags);",
+          "if (commit && cut == PENDING_SYNC) {"
+        ],
+        "packages/thixotrope/test/ironhorse/reliability.js": "await verifyInterruption('failed-destination-append');",
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": [
+          "boundary('failed-destination-append')",
+          "const journalModeCut =",
+          "const start = journalModeCut(phase)"
+        ],
+        "rust/engine/targets/native/virtual_power.py": [
+          "interrupted = start(phase)",
+          "gate.arm()",
+          "gate.wait_held()",
+          "gate.release()",
+          "report[\"checks\"] = verify_flushes(observations)",
+          "report[\"checks\"] = verify_publication_power(observations)"
+        ],
+        "rust/engine/targets/native/virtual-power-init.sh": [
+          "mount -t ext4 ",
+          "mount -t tracefs tracefs /sys/kernel/tracing"
+        ],
+        "rust/engine/targets/native/power_oracle.py": [
+          "def verify_checkpoint(",
+          "def native_flush_result(",
+          "def verify_flushes(",
+          "def publication_trace(",
+          "def verify_publication_power("
+        ],
+        "rust/engine/targets/native/test_power_oracle.py": [
+          "class SqliteCutOracleTest(",
+          "class FlushOracleTest(",
+          "class PublicationPowerTest("
+        ],
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
+          "const waitForPowerCut =",
+          "nativeSync = await observeWalFlush({",
+          "'first-delete-before-sync',",
+          "'first-wal-after-sync',"
+        ],
+        "rust/engine/targets/native/test_virtual_power.py": [
+          "def test_missing_or_unrelated_cut(",
+          "def test_publication_restarts_use_each_interrupted_disk("
+        ],
+        "packages/thixotrope/test/ironhorse/flush-witness.mjs": [
+          "const readTrace =",
+          "export const observeWalFlush =",
+          "const syscallRaw = readFileSync("
+        ],
+        "rust/engine/targets/native/flush_gate.py": [
+          "self._monitor(\"break flush_to_os\", deadline)",
+          "self._monitor(\"wait_break\", monotonic() + self._timeout)",
+          "self._monitor(\"resume\", monotonic() + self._timeout)"
+        ],
+        "rust/engine/targets/native/flush_witness.py": "def verify_pending(",
+        "rust/engine/targets/native/test_flush_gate.py": "class FlushGateTest(",
+        "rust/engine/targets/native/test_flush_witness.py": "class FlushEvidenceTest(",
+        "rust/engine/targets/native/evidence/virtual-power-flush.json": "\"suite\": \"flush\"",
+        "rust/engine/targets/native/experiments/first-publication.patch": "+            let first_publication = first_checkpoint && close;",
+        "rust/engine/targets/native/experiments/publication-io.c": [
+          "static int publication_write(",
+          "static int publication_sync("
+        ],
+        "rust/engine/targets/native/measure_sparse_checkpoint.py": "def publish_closed(",
+        "rust/engine/targets/native/measure_first_publication.py": [
+          "def compare_probes(",
+          "def trial("
+        ],
+        "rust/engine/targets/native/test_first_publication.py": [
+          "def test_recorded_comparison(",
+          "def test_guest_first_publication(",
+          "def test_publication_fault_report(",
+          "def test_publication_rename_survivors(",
+          "def test_journal_transition_interruptions("
+        ],
+        "rust/engine/targets/native/evidence/first-publication.json": "\"worker_sha256\":",
+        "rust/engine/targets/native/service_files.py": [
+          "def measure_files("
+        ],
+        "rust/engine/targets/native/evidence/publication-wal.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/evidence/publication-rollback.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/publication_recovery.py": [
+          "def build(directory, include, revision):",
+          "def exercise(directory):"
+        ],
+        "rust/engine/targets/native/experiments/publication-cuts.patch": [
+          "+                        cuts.cut(\"before-delete\")?;",
+          "+                        cuts.cut(\"before-wal\")?;",
+          "+        cuts.cut(\"after-close\")?;",
+          "+    let extra_owner = match publication_cuts {"
+        ],
+        "rust/engine/targets/native/experiments/publication-token.patch": "+        CommitToken([0xa5; 16])",
+        "rust/engine/targets/native/experiments/publication-fault.c": [
+          "static int inject_fault(",
+          "static const Fault faults[] = {"
+        ],
+        "rust/engine/targets/native/evidence/publication-ordinary.json": "\"suite\": \"ordinary\"",
+        "rust/engine/targets/native/evidence/publication-writeback.json": "\"suite\": \"writeback\"",
+        "rust/engine/targets/native/evidence/publication-recovery.json": "\"rust_revision\":",
+        "rust/engine/targets/native/experiments/publication-power.c": [
+          "static int power_write(",
+          "static int power_sync("
+        ],
+        "rust/engine/targets/native/evidence/virtual-power-publication.json": "\"suite\": \"publication\"",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": [
+          "fn empty_wal_syncs_directory_before_ready(",
+          "fn recovered_wal_sync_failure_preserves_main_and_wal("
+        ],
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn wal_fence_precedes_stamp_and_schema_initialization("
+      }
+    },
+    "IH-RECOVERY-FOLD-1": {
+      "sources": {
+        "packages/thixotrope/src/core/durable-worker-transport.js": "publishSnapshot(snapshot, base, hubDelivery);",
+        "packages/thixotrope/src/store/store-fs.js": "writeJournalFile(trimmed);",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "child?.input(0)?.end();",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "match decide(limits.heap_mode, Event::Disconnect,",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "PRAGMA wal_autocheckpoint = 1000",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "pub fn resume_from_store_lazy<"
+      },
+      "checks": {
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "const journalBeforeTrim = publishedFold",
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
+          "beforeTrim = inspectJournal(",
+          "const partialPageWitness =",
+          "const rawPage ="
+        ],
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": [
+          "static int file_control_probe(",
+          "static void maybe_stop_on_partial_fold("
+        ],
+        "rust/engine/targets/native/virtual_power.py": [
+          "interrupted = start(PUBLISHED_FOLD)",
+          "observations[\"interrupted\"] = start(PARTIAL_FOLD)"
+        ],
+        "rust/engine/targets/native/test_virtual_power.py": [
+          "def test_published_fold_requires_its_own_cut(",
+          "def test_partial_fold_passes_only_page_geometry_to_remount("
+        ],
+        "rust/engine/targets/native/power_oracle.py": [
+          "def verify_published_fold(",
+          "def verify_partial_fold(",
+          "def verify_prefix_trace(",
+          "def verify_fold("
+        ],
+        "rust/engine/targets/native/test_power_oracle.py": [
+          "def test_published_fold_recovers_exact_token_after_trimming(",
+          "def test_verifies_mixed_page(",
+          "def test_rejects_inconsistent_evidence(",
+          "def test_partial_fold_requires_a_sector_boundary_beyond_the_header("
+        ],
+        "rust/engine/targets/native/test_writeback_evidence.py": "def test_recorded_partial_fold(",
+        "rust/engine/targets/native/evidence/virtual-power-partial-fold.json": "\"suite\": \"partial-fold\""
+      }
+    },
+    "IH-RECOVERY-COPY-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "if request[\"op\"] == \"close\"",
+        "packages/thixotrope/src/ironhorse/ironhorse-runtime.js": "incremental: locked.incremental === true",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": ".stat(`${heap}-wal`, { followLinks: false })",
+        "packages/thixotrope/src/platform/node/files.js": "stat: async (path, { followLinks = true } = {})",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "? running.snapshot()",
+        "packages/thixotrope/src/platform/node/hashes.js": "for await (const chunk of readChunks(path))"
+      },
+      "checks": {
+        "packages/thixotrope/test/ironhorse/storage-faults.js": "native legacy snapshot rejects a WAL left by a failed SQLite fold",
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int write_probe(",
+        "rust/engine/targets/native/recovery.py": "native legacy snapshot preserves recovery state when WAL stat fails",
+        "packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs": "heapCopySamples.push(",
+        "rust/engine/targets/native/device_writes.py": "def verify_heap_copies(",
+        "rust/engine/targets/native/test_device_writes.py": "def test_device_wake_lengths_follow_the_published_heap(",
+        "rust/engine/targets/native/test_workflow.py": "def test_host_wakes_must_match_the_preceding_snapshot("
+      }
+    },
+    "IH-RECOVERY-RESYNC-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": [
+          "// req: IH-RECOVERY-RESYNC-1",
+          "fn sync_heap_wal(",
+          "SqliteHeapStore::open_with_wal_fence(",
+          "sync(parent).map_err("
+        ],
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": [
+          "pub fn open_with_wal_fence(",
+          "PRAGMA locking_mode=EXCLUSIVE",
+          "// req: IH-RECOVERY-RESYNC-1",
+          "fence(Path::new(",
+          "SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)"
+        ],
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const ready = await request();",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "const recovered = recoverSnapshot(started.checkpointToken);"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": [
+          "fn empty_wal_syncs_directory_before_ready(",
+          "fn recovered_wal_sync_failure_preserves_main_and_wal("
+        ],
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": [
+          "_exit(73);",
+          "if (commit && (cut == BEFORE_SYNC || cut == PENDING_SYNC))",
+          "int rc = p->native->xSync(file, flags);",
+          "if (commit && cut == PENDING_SYNC) {"
+        ],
+        "packages/thixotrope/test/ironhorse/storage-faults.js": "native SQLite WAL stop before sync recovers the surviving commit",
+        "rust/engine/targets/native/virtual_power.py": [
+          "interrupted = start(phase)",
+          "gate.arm()",
+          "gate.wait_held()",
+          "gate.release()",
+          "report[\"checks\"] = verify_flushes(observations)"
+        ],
+        "rust/engine/targets/native/virtual-power-init.sh": [
+          "mount -t ext4 ",
+          "mount -t tracefs tracefs /sys/kernel/tracing"
+        ],
+        "rust/engine/targets/native/power_oracle.py": [
+          "def verify_checkpoint(",
+          "def native_flush_result(",
+          "def verify_flushes("
+        ],
+        "rust/engine/targets/native/test_power_oracle.py": [
+          "class CheckpointOracleTest(",
+          "class FlushOracleTest("
+        ],
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
+          "const waitForPowerCut =",
+          "nativeSync = await observeWalFlush({"
+        ],
+        "packages/thixotrope/test/ironhorse/flush-witness.mjs": [
+          "const readTrace =",
+          "export const observeWalFlush =",
+          "const syscallRaw = readFileSync("
+        ],
+        "rust/engine/targets/native/flush_gate.py": [
+          "self._monitor(\"break flush_to_os\", deadline)",
+          "self._monitor(\"wait_break\", monotonic() + self._timeout)",
+          "self._monitor(\"resume\", monotonic() + self._timeout)"
+        ],
+        "rust/engine/targets/native/flush_witness.py": "def verify_pending(",
+        "rust/engine/targets/native/test_flush_gate.py": "class FlushGateTest(",
+        "rust/engine/targets/native/test_flush_witness.py": "class FlushEvidenceTest(",
+        "rust/engine/targets/native/evidence/virtual-power-flush.json": "\"suite\": \"flush\"",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn wal_fence_precedes_stamp_and_schema_initialization("
+      }
+    },
+    "IH-RECOVERY-WAKE-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "resume_from_store_lazy(Rc::clone(&store), signature)",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "pub fn resume_from_store_lazy<",
+        "rust/engine/ironhorse-snapshot/src/store.rs": "pub(crate) fn open_store(",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn read_slot_page(",
+        "rust/engine/ironhorse-vm/src/value.rs": "pub(crate) fn payload_range(",
+        "rust/engine/ironhorse-vm/src/interp/natives/buffer.rs": "fn buffer_bytes(",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "heapMode: stableRef == null ? 'create' : 'resume'"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn supervised_wake_faults_only_sparse_buffer_extents(",
+        "rust/engine/ironhorse-vm/src/interp/tests/buffer_checkpoint.rs": "fn lazy_view_reads_fault_only_intersecting_interior_extents(",
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int read_probe(",
+        "rust/engine/targets/native/test_worker_reads.py": "def verify_worker_reads(",
+        "rust/engine/targets/native/test_worker_resume.py": "def verify_delivery_parity("
+      }
+    },
+    "IH-RECOVERY-OBJECTS-1": {
+      "sources": {
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "heapMode: stableRef == null ? 'create' : 'resume'",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "pub fn resume_from_store_lazy<",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": [
+          "fn stored_manifest(",
+          "fn check_point_manifest(",
+          "fn invalidate_point_manifest(",
+          "fn read_slot_page(",
+          "fn read_chunk_extent(",
+          "fn read_free_seg(",
+          "fn commit_verified(",
+          "fn replace_for_migration("
+        ],
+        "rust/engine/ironhorse-vm/src/interp/persist.rs": "pub(super) fn restore_bulk_side_tables(",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn sweep_and_notify(",
+        "rust/engine/ironhorse-vm/src/interp/gc.rs": "pub fn collect_garbage(",
+        "rust/engine/ironhorse-vm/src/gc.rs": "pub fn collect_full("
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": [
+          "static int read_probe(",
+          "static int select_probe("
+        ],
+        "rust/engine/targets/native/test_worker_reads.py": "def measure_reads(",
+        "rust/engine/targets/native/test_worker_objects.py": [
+          "def verify_object_reads(",
+          "def measure_object_probe("
+        ],
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": [
+          "fn point_reads_recheck_the_manifest_after_each_write_attempt(",
+          "fn shared_cache_uri_observes_another_connections_manifest_changes("
+        ],
+        "rust/engine/targets/native/test_object_wake.py": "def test_paired_observations(",
+        "rust/engine/targets/native/measure_object_wake.py": "def measure_shape(",
+        "rust/engine/targets/native/recovery.py": "def verify_queries(",
+        "rust/engine/targets/native/test_workflow.py": "def test_query_gate_rejects_missing_trace_and_repeated_lookups(",
+        "rust/engine/targets/native/evidence/object-wake.json": "\"objects_per_shape\": 100000",
+        "rust/engine/targets/native/evidence/object-wake-repeat.json": "\"objects_per_shape\": 100000"
+      }
+    },
+    "IH-RECOVERY-FAULT-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "Err(payload) if payload.is::<StoreFault>()",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "fn raise_store_fault(",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn read_chunk_extent(",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const ended = code =>",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "const abandonIncarnation ="
+      },
+      "checks": {
+        "rust/engine/targets/native/test_worker_resume.py": "def verify_missing_extent(",
+        "packages/thixotrope/test/ironhorse/storage-faults.js": "native deferred heap read failure preserves the input for replay"
+      }
+    }
+  },
+  "callers": {
+    "IH-POLICY-BOOT-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "Event::Boot,"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn supervised_bootstrap_is_durable_only_after_an_explicit_checkpoint("
+      }
+    },
+    "IH-POLICY-STOP-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "Event::Close,"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn reserved_token_selects_the_durable_heap_after_process_failure(",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn cranks_are_committed_at_close_and_not_before("
+      }
+    },
+    "IH-POLICY-REQUEST-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "let event = Event::Checkpoint {"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn reserved_token_selects_the_durable_heap_after_process_failure("
+      }
+    }
+  }
+}

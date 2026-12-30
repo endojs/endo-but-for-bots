@@ -1,5 +1,5 @@
 // @ts-check
-/* eslint-disable no-use-before-define */
+
 /* eslint-disable no-await-in-loop */
 
 import harden from '@endo/harden';
@@ -12,6 +12,7 @@ import harden from '@endo/harden';
 import { E } from '@endo/eventual-send';
 import { assertValidLocator } from '@endo/spaces-util/locator.js';
 import { petNamePathsAutocomplete } from '@endo/spaces-util/petname-paths-autocomplete.js';
+import { importFlootObjects } from './floot-transfer.js';
 import { ALL_ICONS, IconSelector } from './icon-selector.js';
 import { createSchemePicker } from './scheme-picker.js';
 import { Fragment, h, renderConfined } from './setup-preact-container.js';
@@ -52,7 +53,7 @@ The scene runs in a sandboxed iframe with no network access.`;
  * @property {string} name - Display name for the space
  * @property {string} icon - Emoji or letter icon
  * @property {string[]} profilePath - Pet name path to the profile
- * @property {'mailbox' | 'channel' | 'whylip' | 'graph' | 'peers' | 'files' | 'floot'} layout - Layout type
+ * @property {'mailbox' | 'channel' | 'whylip' | 'graph' | 'peers' | 'files' | 'floot' | 'workflow' | 'secrets' | 'management'} layout - Layout type
  * @property {ColorScheme} [scheme] - Color scheme preference
  * @property {string} [channelPetName] - Pet name for the channel object (channel mode)
  * @property {string} [proposedName] - Display name for the channel creator
@@ -61,6 +62,7 @@ The scene runs in a sandboxed iframe with no network access.`;
  * @property {boolean} [ownedPersona] - Whether the space owns the persona (for cleanup)
  * @property {string[]} [audioPath] - Pet name path to a speech-to-text object (floot mic)
  * @property {string[]} [ttsPath] - Pet name path to a text-to-speech object (floot spoken replies)
+ * @property {string[]} [workflowPath] - Pet name path to a workflow service (workflow mode)
  */
 
 // ── Confined Preact view ──────────────────────────────────────────────────
@@ -100,8 +102,10 @@ The scene runs in a sandboxed iframe with no network access.`;
  * @property {Array<{ id: string, name: string, icon: string, profilePath: string[] }>} existingChannelSpaces
  * @property {string} whylipName
  * @property {string} whylipAgentName
+ * @property {string} flootImport
  * @property {string} flootAudioPath
  * @property {string} flootTtsPath
+ * @property {string} workflowServicePath
  * @property {string | null} error
  * @property {boolean} isSubmitting
  */
@@ -166,6 +170,24 @@ const SPACE_TYPE_CARDS = harden([
     icon: '💬',
     title: 'Floot Chat',
     desc: 'Chat with a Floot streaming agent and watch its reply arrive token by token',
+  },
+  {
+    mode: 'workflow',
+    icon: '🗺️',
+    title: 'Workflows',
+    desc: 'Watch durable workflow runs: live statechart, event timeline, time-travel scrubber',
+  },
+  {
+    mode: 'secrets',
+    icon: '🔐',
+    title: 'Secret Blobs',
+    desc: 'Create, replace, revoke, and audit secret capabilities without revealing values',
+  },
+  {
+    mode: 'management',
+    icon: '🛠️',
+    title: 'Hosted Endo',
+    desc: 'Update and restart a self-hosted Endo daemon from the UI',
   },
 ]);
 
@@ -836,6 +858,30 @@ const FlootForm = ({ view, on }) =>
   h(
     FormShell,
     { title: 'Floot Chat', on },
+    h(
+      'div',
+      { class: 'add-space-field' },
+      h(
+        'label',
+        { htmlFor: 'floot-import' },
+        'Import Floot objects from another Endo',
+      ),
+      h('textarea', {
+        id: 'floot-import',
+        class: 'add-space-input',
+        value: view.flootImport,
+        placeholder:
+          'Paste the export from Floot settings, or select local objects below.',
+        onInput: (/** @type {{target: {value: string}}} */ event) =>
+          on.flootImportInput(event.target.value),
+      }),
+      h(
+        'div',
+        { class: 'field-hint' },
+        'Imports references into this Endo. The agent and voice services continue running on their original host.',
+      ),
+    ),
+
     h(IconField, { view, on }),
     h(PathSelectorField, {
       label: 'Floot Agent Path',
@@ -931,6 +977,88 @@ const FilesForm = ({ view, on }) =>
   );
 harden(FilesForm);
 
+/** @param {{ view: AddSpaceView, on: AddSpaceHandlers }} props */
+const SecretsForm = ({ view, on }) =>
+  h(
+    FormShell,
+    { title: 'Secret Blobs', on },
+    h(IconField, { view, on }),
+    h(
+      'div',
+      { class: 'field-hint' },
+      'Manage secret metadata and lifecycle. This Space never reveals stored values.',
+    ),
+    h(SchemeSlot, null),
+    h(ErrorBlock, { error: view.error }),
+    h(Actions, {
+      isSubmitting: view.isSubmitting,
+      label: 'Create Space',
+      busyLabel: 'Creating...',
+      onCancel: on.close,
+    }),
+  );
+harden(SecretsForm);
+
+/** @param {{ view: AddSpaceView, on: AddSpaceHandlers }} props */
+const WorkflowForm = ({ view, on }) =>
+  h(
+    FormShell,
+    { title: 'Workflows', on },
+    h(IconField, { view, on }),
+    h(
+      'div',
+      { class: 'add-space-field' },
+      h('label', null, 'Workflow Service Path (optional)'),
+      h('input', {
+        type: 'text',
+        id: 'workflow-service-path',
+        class: 'add-space-input',
+        placeholder: 'workflow',
+        value: view.workflowServicePath,
+        /** @param {{ target: { value: string } }} e */
+        onInput: e => on.workflowServiceInput(e.target.value),
+      }),
+      h(
+        'div',
+        { class: 'field-hint' },
+        'Pet-name path to a provisioned @endo/workflow service (slash-separated). Defaults to workflow.',
+      ),
+    ),
+    h(SchemeSlot, null),
+    h(ErrorBlock, { error: view.error }),
+    h(Actions, {
+      isSubmitting: view.isSubmitting,
+      label: 'Create Space',
+      busyLabel: 'Creating...',
+      onCancel: on.close,
+    }),
+  );
+harden(WorkflowForm);
+
+/** @param {{ view: AddSpaceView, on: AddSpaceHandlers }} props */
+const ManagementForm = ({ view, on }) =>
+  h(
+    FormShell,
+    { title: 'Hosted Endo', on },
+    h(IconField, { view, on }),
+    h(
+      'div',
+      { class: 'field-hint' },
+      'Manage a self-hosted Endo daemon: view deploy status and trigger ',
+      'updates/restarts from the UI. Requires the daemon to be provisioned ',
+      'for hosted management.',
+    ),
+    h(SchemeSlot, null),
+    h(ErrorBlock, { error: view.error }),
+    h(Actions, {
+      isSubmitting: view.isSubmitting,
+      label: 'Create Space',
+      busyLabel: 'Creating...',
+      onCancel: on.close,
+    }),
+  );
+harden(ManagementForm);
+
 /**
  * The root view: dispatch on `view.mode` to the matching screen.
  *
@@ -958,6 +1086,12 @@ const AddSpaceView = ({ view, on }) => {
       return h(FilesForm, { view, on });
     case 'floot':
       return h(FlootForm, { view, on });
+    case 'workflow':
+      return h(WorkflowForm, { view, on });
+    case 'secrets':
+      return h(SecretsForm, { view, on });
+    case 'management':
+      return h(ManagementForm, { view, on });
     default:
       return h(ChooseMode, { view, on });
   }
@@ -981,8 +1115,10 @@ harden(AddSpaceView);
  * @property {(mode: 'new' | 'existing') => void} channelPersonaMode
  * @property {(value: string) => void} whylipNameInput
  * @property {(value: string) => void} whylipAgentNameInput
+ * @property {(value: string) => void} flootImportInput
  * @property {(value: string) => void} flootAudioInput
  * @property {(value: string) => void} flootTtsInput
+ * @property {(value: string) => void} workflowServiceInput
  * @property {(value: string) => void} connectLocatorInput
  * @property {(value: string) => void} connectSpaceNameInput
  * @property {(value: string) => void} connectProposedNameInput
@@ -1026,16 +1162,19 @@ export const createAddSpaceModal = ({
   };
 
   let visible = false;
-  /** @type {'choose' | 'new-agent' | 'existing' | 'new-channel' | 'connect-channel' | 'whylip' | 'graph' | 'peers' | 'files' | 'floot'} */
+  /** @type {'choose' | 'new-agent' | 'existing' | 'new-channel' | 'connect-channel' | 'whylip' | 'graph' | 'peers' | 'files' | 'floot' | 'workflow' | 'secrets' | 'management'} */
   let mode = 'choose';
   /** @type {string} */
   let whylipName = '';
   /** @type {string} */
   let whylipAgentName = '';
   /** @type {string} */
+  let flootImport = '';
   let flootAudioPath = '';
   /** @type {string} */
   let flootTtsPath = '';
+  /** @type {string} */
+  let workflowServicePath = '';
   // Auto-detected default for the Floot controller path picker (the well-known
   // `floot/controller`, or a probed entry under `floot/`). Null until detection
   // runs / finds nothing, in which case the picker falls back to `['@agent']`.
@@ -1120,8 +1259,10 @@ export const createAddSpaceModal = ({
         : [],
       whylipName,
       whylipAgentName,
+      flootImport,
       flootAudioPath,
       flootTtsPath,
+      workflowServicePath,
       error,
       isSubmitting,
     });
@@ -1147,7 +1288,10 @@ export const createAddSpaceModal = ({
       mode === 'graph' ||
       mode === 'peers' ||
       mode === 'files' ||
-      mode === 'floot'
+      mode === 'floot' ||
+      mode === 'workflow' ||
+      mode === 'secrets' ||
+      mode === 'management'
     ) {
       const $slot = /** @type {HTMLElement | null} */ (
         $container.querySelector('#scheme-picker-slot')
@@ -1232,12 +1376,11 @@ export const createAddSpaceModal = ({
         const names = await E(host).list('floot');
         for (const name of names) {
           try {
-            // eslint-disable-next-line no-await-in-loop
             const obj =
               /** @type {{ __getMethodNames__: () => Promise<string[]> }} */ (
                 await E(host).lookup(['floot', name])
               );
-            // eslint-disable-next-line no-await-in-loop, no-underscore-dangle
+            // eslint-disable-next-line no-underscore-dangle
             const methods = await E(obj).__getMethodNames__();
             if (
               methods.includes('createSession') &&
@@ -1418,6 +1561,24 @@ export const createAddSpaceModal = ({
         useLetterIcon = false;
         error = null;
         render();
+      } else if (selectedMode === 'workflow') {
+        mode = 'workflow';
+        selectedIcon = '🗺️';
+        useLetterIcon = false;
+        error = null;
+        render();
+      } else if (selectedMode === 'secrets') {
+        mode = 'secrets';
+        selectedIcon = '🔐';
+        useLetterIcon = false;
+        error = null;
+        render();
+      } else if (selectedMode === 'management') {
+        mode = 'management';
+        selectedIcon = '🛠️';
+        useLetterIcon = false;
+        error = null;
+        render();
       } else if (selectedMode === 'floot') {
         mode = 'floot';
         selectedIcon = '💬';
@@ -1466,8 +1627,14 @@ export const createAddSpaceModal = ({
         handlePeersSubmit();
       } else if (mode === 'files') {
         handleFilesSubmit();
+      } else if (mode === 'management') {
+        handleManagementSubmit();
       } else if (mode === 'floot') {
         handleFlootSubmit();
+      } else if (mode === 'workflow') {
+        handleWorkflowSubmit();
+      } else if (mode === 'secrets') {
+        handleSecretsSubmit();
       }
     },
     selectIcon: icon => {
@@ -1536,11 +1703,17 @@ export const createAddSpaceModal = ({
     whylipAgentNameInput: value => {
       whylipAgentName = value;
     },
+    flootImportInput: value => {
+      flootImport = value;
+    },
     flootAudioInput: value => {
       flootAudioPath = value;
     },
     flootTtsInput: value => {
       flootTtsPath = value;
+    },
+    workflowServiceInput: value => {
+      workflowServicePath = value;
     },
     connectLocatorInput: value => {
       connectLocator = value;
@@ -2191,9 +2364,60 @@ export const createAddSpaceModal = ({
   };
 
   /**
+   * Handle workflow space form submission.
+   */
+  const handleWorkflowSubmit = async () => {
+    isSubmitting = true;
+    error = null;
+    render();
+
+    const workflowPath = workflowServicePath.split('/').filter(Boolean);
+
+    try {
+      await onSubmit({
+        name: 'workflows',
+        icon: selectedIcon,
+        profilePath: [],
+        layout: 'workflow',
+        scheme: schemePicker ? schemePicker.getValue() : 'auto',
+        ...(workflowPath.length ? { workflowPath } : {}),
+      });
+      hide({ restoreScheme: false });
+      onClose();
+    } catch (err) {
+      error = `Failed to create workflow space: ${/** @type {Error} */ (err).message}`;
+      isSubmitting = false;
+      render();
+    }
+  };
+
+  /**
    * Handle floot chat form submission.
    */
   const handleFlootSubmit = async () => {
+    if (isSubmitting) return;
+    if (flootImport.trim()) {
+      isSubmitting = true;
+      error = null;
+      render();
+      try {
+        const paths = await importFlootObjects(powers, flootImport.trim());
+        await onSubmit({
+          name: 'Imported Floot',
+          icon: selectedIcon,
+          layout: 'floot',
+          scheme: schemePicker ? schemePicker.getValue() : 'auto',
+          ...paths,
+        });
+        hide({ restoreScheme: false });
+        onClose();
+      } catch (err) {
+        error = `Import failed: ${/** @type {Error} */ (err).message}`;
+        isSubmitting = false;
+        render();
+      }
+      return;
+    }
     if (!pathAutocomplete) return;
 
     const paths = pathAutocomplete.getValue();
@@ -2266,6 +2490,31 @@ export const createAddSpaceModal = ({
   };
 
   /**
+   * Handle secret management space submission.
+   */
+  const handleSecretsSubmit = async () => {
+    isSubmitting = true;
+    error = null;
+    render();
+
+    try {
+      await onSubmit({
+        name: 'secrets',
+        icon: selectedIcon,
+        profilePath: [],
+        layout: 'secrets',
+        scheme: schemePicker ? schemePicker.getValue() : 'auto',
+      });
+      hide({ restoreScheme: false });
+      onClose();
+    } catch (err) {
+      error = `Failed to create secrets space: ${/** @type {Error} */ (err).message}`;
+      isSubmitting = false;
+      render();
+    }
+  };
+
+  /**
    * Handle file explorer form submission.
    */
   const handleFilesSubmit = async () => {
@@ -2285,6 +2534,31 @@ export const createAddSpaceModal = ({
       onClose();
     } catch (err) {
       error = `Failed to create files space: ${/** @type {Error} */ (err).message}`;
+      isSubmitting = false;
+      render();
+    }
+  };
+
+  /**
+   * Handle hosted-Endo management form submission.
+   */
+  const handleManagementSubmit = async () => {
+    isSubmitting = true;
+    error = null;
+    render();
+
+    try {
+      await onSubmit({
+        name: 'hosted-endo',
+        icon: selectedIcon,
+        profilePath: [],
+        layout: 'management',
+        scheme: schemePicker ? schemePicker.getValue() : 'auto',
+      });
+      hide({ restoreScheme: false });
+      onClose();
+    } catch (err) {
+      error = `Failed to create management space: ${/** @type {Error} */ (err).message}`;
       isSubmitting = false;
       render();
     }
@@ -2373,8 +2647,10 @@ export const createAddSpaceModal = ({
     connectExistingSpaceId = null;
     whylipName = '';
     whylipAgentName = '';
+    flootImport = '';
     flootAudioPath = '';
     flootTtsPath = '';
+    workflowServicePath = '';
     error = null;
     isSubmitting = false;
     schemePicker = null;

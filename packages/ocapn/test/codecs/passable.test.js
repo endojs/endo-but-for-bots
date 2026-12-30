@@ -1,6 +1,7 @@
 // @ts-check
 
 /**
+ * @import { RemotableObject } from '@endo/pass-style'
  * @import { CodecTestEntry } from './_codecs_util.js'
  */
 
@@ -170,7 +171,14 @@ const table = [
     name: 'tagged with reference (local object)',
     makeValue: testKit => makeTagged('myTag', testKit.makeLocalObject(100n)),
     makeExpectedValue: testKit =>
-      makeTagged('myTag', testKit.referenceKit.provideRemoteObjectValue(100n)),
+      makeTagged(
+        'myTag',
+        // The reference kit types its remote presences as bare `object`;
+        // at this boundary they are remotables.
+        /** @type {RemotableObject} */ (
+          testKit.referenceKit.provideRemoteObjectValue(100n)
+        ),
+      ),
   },
   {
     name: 'tagged with reference (local promise)',
@@ -189,7 +197,12 @@ const table = [
     makeExpectedValue: testKit =>
       makeTagged(
         'listTag',
-        harden([testKit.referenceKit.provideRemoteObjectValue(102n), 'hello']),
+        harden([
+          /** @type {RemotableObject} */ (
+            testKit.referenceKit.provideRemoteObjectValue(102n)
+          ),
+          'hello',
+        ]),
       ),
   },
   {
@@ -242,22 +255,44 @@ test('error on unknown record type in passable [syrup]', t => {
   });
 });
 
-test('passable fails with unordered keys [syrup]', t => {
+test('passable fails with noncanonical struct key order [syrup]', t => {
   const codec = PassableCodec;
+  // The keys have equal-length Syrup prefixes, so `cat` precedes `dog`.
   const syrup = '{3"dog20+3"cat10+}';
   const syrupBytes = textEncoder.encode(syrup);
   const syrupReader = SyrupCodec.makeReader(syrupBytes, {
-    name: 'passable with unordered keys',
+    name: 'passable with noncanonical keys',
   });
   throws(t, () => codec.read(syrupReader), {
     message:
-      'OcapnPassable: read failed at index 0 of passable with unordered keys',
+      'OcapnPassable: read failed at index 0 of passable with noncanonical keys',
     cause: {
       message:
-        'OcapnStruct: read failed at index 0 of passable with unordered keys',
+        'OcapnStruct: read failed at index 0 of passable with noncanonical keys',
       cause: {
         message:
-          'OcapnStruct keys must be in bytewise sorted order, got "cat" immediately after "dog" at index 9 of passable with unordered keys',
+          'OcapnStruct keys must be in canonical Syrup order, got "cat" immediately after "dog" at index 9 of passable with noncanonical keys',
+      },
+    },
+  });
+});
+
+test('passable fails with repeated keys that are not adjacent [syrup]', t => {
+  const codec = PassableCodec;
+  const syrup = '{3"cat10+3"dog20+3"cat30+}';
+  const syrupBytes = textEncoder.encode(syrup);
+  const syrupReader = SyrupCodec.makeReader(syrupBytes, {
+    name: 'passable with repeated keys',
+  });
+  throws(t, () => codec.read(syrupReader), {
+    message:
+      'OcapnPassable: read failed at index 0 of passable with repeated keys',
+    cause: {
+      message:
+        'OcapnStruct: read failed at index 0 of passable with repeated keys',
+      cause: {
+        message:
+          'OcapnStruct must have unique keys, got repeated "cat" at index 17 of passable with repeated keys',
       },
     },
   });

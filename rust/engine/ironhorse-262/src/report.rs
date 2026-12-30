@@ -49,7 +49,7 @@ pub enum Verdict {
     /// negative abort).
     Covered,
     /// Skipped before running — a declared-unimplemented feature or an
-    /// unmodelable structural shape (`module`, `onlyStrict`, an SES mode).
+    /// unmodelable host shape (`CanBlockIsFalse`, an SES mode).
     PreSkip,
     /// Skipped after attempting the run, named by the exact opcode/value/reason
     /// that stopped it — the honest coverage-gap split.
@@ -97,9 +97,11 @@ pub enum Category {
     /// Ironhorse did not implement the feature/opcode/surface the case reached
     /// — a genuine language-implementation gap (the actionable backlog).
     Unsupported,
+    /// A supported operation rejected by the execution profile or resource limits.
+    Refused,
     /// Declared or structural skip the run never attempted (a `feature:` on the
-    /// skip list, a `module`/`async`/`can-block` shape). Note that `onlyStrict`
-    /// and the SES lockdown/compartment modes are *engine gaps* classed as
+    /// skip list or a host shape such as multi-agent blocking). Note that the
+    /// SES lockdown/compartment modes are *engine gaps* classed as
     /// [`Category::Unsupported`], not skips — see [`classify`].
     Skipped,
     /// The oracle, the harness, or the infrastructure could not produce a
@@ -115,6 +117,7 @@ impl Category {
             Category::Covered => "covered",
             Category::IronhorseFailure => "ironhorse-failure",
             Category::Unsupported => "unsupported",
+            Category::Refused => "refused",
             Category::Skipped => "skipped",
             Category::Infrastructure => "infrastructure",
         }
@@ -122,11 +125,12 @@ impl Category {
 
     /// The categories in report order (covered first, then the failure the bar
     /// forbids, then the coverage gap, then the honest skips, then infra).
-    pub fn all() -> [Category; 5] {
+    pub fn all() -> [Category; 6] {
         [
             Category::Covered,
             Category::IronhorseFailure,
             Category::Unsupported,
+            Category::Refused,
             Category::Skipped,
             Category::Infrastructure,
         ]
@@ -173,7 +177,12 @@ pub fn classify(outcome: Verdict, reason: &str) -> Category {
             }
         }
         Verdict::RunSkip => {
-            if reason == "oracle-host-missing-intl" || reason == "oracle-host-missing-temporal" {
+            if reason.starts_with("refused:") {
+                return Category::Refused;
+            } else if reason == "oracle-host-missing-intl"
+                || reason == "oracle-host-missing-temporal"
+                || reason.starts_with("oracle-host-missing-global:")
+            {
                 return Category::Skipped;
             }
             // Harness/oracle/infrastructure non-results — not an Ironhorse gap.
@@ -194,15 +203,21 @@ pub fn classify(outcome: Verdict, reason: &str) -> Category {
                 || reason.starts_with("non-primitive-completion")
                 || reason.starts_with("builtin-coercion-computron-gap")
                 || reason.starts_with("abort-value-differs")
+                || reason.starts_with("error-message-differs:")
                 || reason.starts_with("ironhorse-aborted")
+                || reason.starts_with("ironhorse-missing-global:")
                 || reason.starts_with("negative-")
                 || reason.starts_with("async:")
                 || reason == "shared-test262-failure"
+                || reason == "shared-positive-test-failure"
                 || reason.starts_with("compiler-unimplemented:")
             {
                 // unsupported-opcode:*, parse-or-decode, non-primitive-completion,
                 // builtin-coercion-computron-gap, abort-value-differs,
-                // ironhorse-aborted*, negative-*:pending-compiler,
+                // error-message-differs:<constructor> (legacy skip reports;
+                // current thrown-value mismatches use Verdict::Fail),
+                // ironhorse-aborted*, ironhorse-missing-global:* (a host
+                // intrinsic the port has not landed), negative-*:pending-compiler,
                 // negative-type-unmatched:*, async:*, and
                 // compiler-unimplemented:* (an ironhorse-compile construct not
                 // yet ported) — all Ironhorse coverage gaps.
@@ -309,6 +324,12 @@ impl Provenance {
     /// whole-corpus claim), and `completion == "complete"` (a run with a
     /// quarantined/missing batch is not the complete corpus, so it renders the
     /// subtree wording instead of the strongest claim).
+    /// True when the typed scope field marks a sweep of the staging tree
+    /// (`staging`, or `staging subtree=<prefix>`), scored apart.
+    pub fn is_staging(&self) -> bool {
+        self.scope == "staging" || self.scope.starts_with("staging subtree=")
+    }
+
     pub fn is_whole_corpus(&self) -> bool {
         self.scope == "whole-corpus"
             && self.completion == "complete"
@@ -340,6 +361,7 @@ pub struct CategoryCounts {
     pub covered: usize,
     pub ironhorse_failure: usize,
     pub unsupported: usize,
+    pub refused: usize,
     pub skipped: usize,
     pub infrastructure: usize,
 }
@@ -350,6 +372,7 @@ impl CategoryCounts {
             Category::Covered => self.covered += 1,
             Category::IronhorseFailure => self.ironhorse_failure += 1,
             Category::Unsupported => self.unsupported += 1,
+            Category::Refused => self.refused += 1,
             Category::Skipped => self.skipped += 1,
             Category::Infrastructure => self.infrastructure += 1,
         }
@@ -359,6 +382,7 @@ impl CategoryCounts {
         self.covered
             + self.ironhorse_failure
             + self.unsupported
+            + self.refused
             + self.skipped
             + self.infrastructure
     }
@@ -368,6 +392,7 @@ impl CategoryCounts {
             Category::Covered => self.covered,
             Category::IronhorseFailure => self.ironhorse_failure,
             Category::Unsupported => self.unsupported,
+            Category::Refused => self.refused,
             Category::Skipped => self.skipped,
             Category::Infrastructure => self.infrastructure,
         }
@@ -913,12 +938,30 @@ pub fn aggregate_plan(
 /// Discover bounded batches under a test262 `test/` root. Direct cases in each
 /// directory are split into chunks of at most [`BATCH_CASE_LIMIT`], named
 /// `directory@@NNNN`. `staging/` and `harness/` are excluded: staging is not
-/// authoritative, and harness files are support code rather than cases.
+/// authoritative and is scored apart ([`discover_staging_batches`]), and
+/// harness files are support code rather than cases.
 ///
 /// The result is sorted, so the plan is reproducible.
 pub fn discover_batches(test_root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     discover_into(test_root, test_root, &mut out);
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Discover the bounded batches of the `staging/` tree alone, the scope that
+/// is scored apart from the whole tree and never fails the grade (see
+/// `expectations/README.md`, "The committed records"). The
+/// batches are named as [`discover_batches`] names them (`staging/…@@NNNN`),
+/// and the two plans are disjoint: together they partition `test/**` less
+/// `harness/`, so a case is graded once, under staging when it is staging's.
+pub fn discover_staging_batches(test_root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let staging = test_root.join("staging");
+    if staging.is_dir() {
+        discover_into(test_root, &staging, &mut out);
+    }
     out.sort();
     out.dedup();
     out
@@ -1069,7 +1112,10 @@ pub fn to_html(report: &RunReport) -> String {
     // substring of the operator-controlled `config` prose.
     let whole_corpus = provenance.is_whole_corpus();
     let oracle_locked = provenance.is_oracle_locked();
-    let scope = if whole_corpus {
+    let staging = provenance.is_staging();
+    let scope = if staging {
+        "The TC39 test262 staging tree, scored apart from the authoritative corpus,"
+    } else if whole_corpus {
         "The complete authoritative TC39 test262 corpus"
     } else {
         "The selected TC39 test262 subtree"
@@ -1090,9 +1136,16 @@ pub fn to_html(report: &RunReport) -> String {
     } else {
         " Hardened JavaScript (SES) is not exercised: no lockdown() or Compartment cases are run."
     };
+    // Whole-tree and subtree sweeps exclude staging, which its own sweep
+    // scores apart and which never fails the grade.
+    let exclusion = if staging {
+        "informational (it never fails the grade), excluding harness support files"
+    } else {
+        "excluding staging (scored apart) and harness support files"
+    };
     s.push_str(&format!(
-        "<p class=\"lede\">{} run against the Ironhorse engine{}, excluding staging, harness support files, and module cases; strict-mode executions are not implemented.{} {} cases, {} required strict-mode executions skipped, {} covered cases with advisory computron drift.</p>\n",
-        scope, oracle_description, ses_description, total, strict_skipped, computron_gaps
+        "<p class=\"lede\">{} run against the Ironhorse engine{}, {}. Supported Script-goal and synchronous single-file Module-goal cases run; loader-dependent module shapes remain named per-case gaps.{} {} cases, {} required strict-mode executions skipped, {} covered cases with advisory computron drift.</p>\n",
+        scope, oracle_description, exclusion, ses_description, total, strict_skipped, computron_gaps
     ));
 
     // Provenance.
@@ -1134,6 +1187,7 @@ pub fn to_html(report: &RunReport) -> String {
         ("Covered", counts.covered, "covered"),
         ("Ironhorse failures", counts.ironhorse_failure, "fail"),
         ("Unsupported", counts.unsupported, "unsupported"),
+        ("Refused", counts.refused, "refused"),
         ("Skipped", counts.skipped, "skipped"),
         ("Infrastructure", counts.infrastructure, "infra"),
     ];
@@ -1153,7 +1207,7 @@ pub fn to_html(report: &RunReport) -> String {
         "ran end-to-end with the oracle gate disabled"
     };
     s.push_str(&format!(
-        "<p class=\"note\">&ldquo;Covered&rdquo; = {}. &ldquo;Ironhorse failures&rdquo; are bar-forbidden divergences/over-acceptances. &ldquo;Unsupported&rdquo; are genuine language gaps (the actionable backlog). &ldquo;Infrastructure&rdquo; are oracle/harness non-results, <strong>not</strong> Ironhorse gaps. Totals sum to {} cases.</p>\n",
+        "<p class=\"note\">&ldquo;Covered&rdquo; = {}. &ldquo;Ironhorse failures&rdquo; are bar-forbidden divergences/over-acceptances. &ldquo;Unsupported&rdquo; are genuine language gaps (the actionable backlog). &ldquo;Refused&rdquo; are explicit execution-profile limits. &ldquo;Infrastructure&rdquo; are oracle/harness non-results, <strong>not</strong> Ironhorse gaps. Totals sum to {} cases.</p>\n",
         covered_definition, total
     ));
     s.push_str("</section>\n");
@@ -1222,6 +1276,8 @@ pub fn to_html(report: &RunReport) -> String {
     // Unsupported reasons (named, with samples).
     s.push_str("<section aria-labelledby=\"unsupported\">\n<h2 id=\"unsupported\">Unsupported reasons (language gaps)</h2>\n");
     s.push_str(&reason_table(&report.reasons(Category::Unsupported, 3)));
+    s.push_str("</section>\n<section aria-labelledby=\"refused\">\n<h2 id=\"refused\">Refused reasons (execution profile limits)</h2>\n");
+    s.push_str(&reason_table(&report.reasons(Category::Refused, 3)));
     s.push_str("</section>\n");
 
     // Pre-skip reasons (declared/structural).
@@ -1242,19 +1298,20 @@ pub fn to_html(report: &RunReport) -> String {
 fn category_table(map: &BTreeMap<String, CategoryCounts>) -> String {
     let mut s = String::new();
     s.push_str("<table>\n<thead><tr>");
-    s.push_str("<th scope=\"col\">Key</th><th scope=\"col\">Total</th><th scope=\"col\">Covered</th><th scope=\"col\">Failures</th><th scope=\"col\">Unsupported</th><th scope=\"col\">Skipped</th><th scope=\"col\">Infra</th>");
+    s.push_str("<th scope=\"col\">Key</th><th scope=\"col\">Total</th><th scope=\"col\">Covered</th><th scope=\"col\">Failures</th><th scope=\"col\">Unsupported</th><th scope=\"col\">Refused</th><th scope=\"col\">Skipped</th><th scope=\"col\">Infra</th>");
     s.push_str("</tr></thead>\n<tbody>\n");
     // Sort rows by total descending for readability, ties by key.
     let mut rows: Vec<(&String, &CategoryCounts)> = map.iter().collect();
     rows.sort_by(|a, b| b.1.total().cmp(&a.1.total()).then(a.0.cmp(b.0)));
     for (key, counts) in rows {
         s.push_str(&format!(
-            "<tr><th scope=\"row\" class=\"path\">{}</th><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>\n",
+            "<tr><th scope=\"row\" class=\"path\">{}</th><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>\n",
             escape_html(key),
             counts.total(),
             counts.covered,
             counts.ironhorse_failure,
             counts.unsupported,
+            counts.refused,
             counts.skipped,
             counts.infrastructure,
         ));
@@ -1329,7 +1386,7 @@ ul.cards { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wr
 .card .pct { font-size: .8rem; color: var(--muted); }
 .card.covered { border-left-color: var(--covered); }
 .card.fail { border-left-color: var(--fail); }
-.card.unsupported { border-left-color: var(--unsupported); }
+.card.unsupported, .card.refused { border-left-color: var(--unsupported); }
 .card.skipped { border-left-color: var(--skipped); }
 .card.infra { border-left-color: var(--infra); }
 table { border-collapse: collapse; width: 100%; margin: .5rem 0 1rem; font-size: .92rem; }
@@ -1495,6 +1552,102 @@ mod tests {
     }
 
     #[test]
+    fn refusals_have_distinct_counts_wire_category_and_html() {
+        let reason = "refused:property-key:id-space-exhausted";
+        assert_eq!(classify(Verdict::RunSkip, reason), Category::Refused);
+        assert_eq!(
+            classify(Verdict::RunSkip, &format!("strict:{reason}")),
+            Category::Refused
+        );
+        let report = RunReport {
+            provenance: Provenance::default(),
+            cases: vec![rec("language/a.js", Verdict::RunSkip, reason, &[])],
+        };
+        let counts = report.totals_by_category();
+        assert_eq!(counts.refused, 1);
+        assert_eq!(counts.unsupported, 0);
+        assert_eq!(counts.total(), 1);
+        let json = report.to_json();
+        assert!(json.contains("\"refused\""));
+        let back = read_cases_from_str(&json);
+        assert_eq!(back[0].reason, reason);
+        assert_eq!(back[0].category(), Category::Refused);
+        let html = to_html(&report);
+        assert!(html.contains("Refused reasons (execution profile limits)"));
+        assert!(html.contains(reason));
+    }
+
+    #[test]
+    fn error_message_failures_are_counted_by_constructor_and_source_path() {
+        let report = RunReport {
+            provenance: Provenance::default(),
+            cases: vec![
+                rec(
+                    "language/call/a.js",
+                    Verdict::Fail,
+                    "error-message-differs:TypeError: oracle=\"TypeError: expected\" ironhorse=\"TypeError: actual\"",
+                    &[],
+                ),
+                rec(
+                    "language/call/b.js",
+                    Verdict::Fail,
+                    "error-message-differs:TypeError: oracle=\"TypeError: expected\" ironhorse=\"TypeError: actual\"",
+                    &[],
+                ),
+                rec(
+                    "built-ins/Array/c.js",
+                    Verdict::Fail,
+                    "error-message-differs:RangeError: oracle=\"RangeError: expected\" ironhorse=\"RangeError: actual\"",
+                    &[],
+                ),
+                rec(
+                    "language/throw/d.js",
+                    Verdict::Fail,
+                    "abort-value-differs: oracle=\"first\" ironhorse=\"second\"",
+                    &[],
+                ),
+            ],
+        };
+        assert_eq!(report.totals_by_category().ironhorse_failure, 4);
+        assert_eq!(report.by_path(2)["language/call"].ironhorse_failure, 2);
+        let reasons = report.reasons(Category::IronhorseFailure, usize::MAX);
+        assert_eq!(
+            reasons,
+            vec![
+                (
+                    "error-message-differs:TypeError: oracle=\"TypeError: expected\" ironhorse=\"TypeError: actual\"".into(),
+                    2,
+                    vec!["language/call/a.js".into(), "language/call/b.js".into()]
+                ),
+                (
+                    "abort-value-differs: oracle=\"first\" ironhorse=\"second\"".into(),
+                    1,
+                    vec!["language/throw/d.js".into()]
+                ),
+                (
+                    "error-message-differs:RangeError: oracle=\"RangeError: expected\" ironhorse=\"RangeError: actual\"".into(),
+                    1,
+                    vec!["built-ins/Array/c.js".into()]
+                ),
+            ]
+        );
+        // The machine-readable report retains every source location, and the
+        // human report shows both the constructor counts and concrete cases.
+        let decoded = read_cases_from_str(&RunReport::batch_json(&report.cases));
+        assert_eq!(decoded.len(), 4);
+        for case in &report.cases {
+            assert!(decoded.contains(case));
+        }
+        let html = to_html(&report);
+        assert!(html.contains("error-message-differs:TypeError"));
+        assert!(html.contains("language/call/a.js"));
+        assert_eq!(
+            classify(Verdict::Fail, "strict:error-message-differs:TypeError: oracle=\"TypeError: expected\" ironhorse=\"TypeError: actual\""),
+            Category::IronhorseFailure
+        );
+    }
+
+    #[test]
     fn aggregation_breakdowns_are_deterministic() {
         let report = RunReport {
             provenance: Provenance::default(),
@@ -1604,6 +1757,19 @@ mod tests {
         assert!(scoped_html.contains("The selected TC39 test262 subtree"));
         assert!(scoped_html.contains("without the XS oracle gate"));
         assert!(!scoped_html.contains("The complete authoritative TC39 test262 corpus"));
+        assert!(scoped_html.contains("excluding staging (scored apart) and harness support files"));
+
+        let staging = RunReport {
+            provenance: Provenance {
+                scope: "staging".into(),
+                ..Default::default()
+            },
+            cases: Vec::new(),
+        };
+        let staging_html = to_html(&staging);
+        assert!(staging_html.contains("The TC39 test262 staging tree, scored apart"));
+        assert!(staging_html.contains("informational (it never fails the grade)"));
+        assert!(!staging_html.contains("excluding staging"));
     }
 
     #[test]
@@ -1742,7 +1908,10 @@ mod tests {
         // An SES-mode / strict-only pre-skip is a genuine
         // engine gap (the actionable backlog), not a declared/structural skip.
         assert_eq!(
-            classify(Verdict::PreSkip, "ses-mode:lockdown-unimplemented"),
+            classify(
+                Verdict::PreSkip,
+                "ses-mode:lockdown-compartment-unimplemented"
+            ),
             Category::Unsupported
         );
         assert_eq!(
@@ -1818,6 +1987,51 @@ mod tests {
         std::fs::write(test_root.join("root.js"), "/*---\n---*/\n").unwrap();
         assert_eq!(discover_batches(&test_root), vec![".@@0000"]);
         assert_eq!(batch_case_count(&test_root, ".@@0000").unwrap(), 1);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn discovery_scores_staging_apart_and_disjoint() {
+        // The whole-tree plan leaves `staging/` out; the staging plan holds it
+        // alone (nested directories included, `_FIXTURE.js` and `harness/`
+        // not), and the two plans share no batch, so no case is graded twice.
+        let directory =
+            std::env::temp_dir().join(format!("ih262-staging-scope-{}", std::process::id()));
+        let test_root = directory.join("test");
+        let _ = std::fs::remove_dir_all(&directory);
+        for sub in [
+            "language/a",
+            "staging/sm/Array",
+            "staging/decorators",
+            "harness",
+        ] {
+            std::fs::create_dir_all(test_root.join(sub)).unwrap();
+        }
+        std::fs::write(test_root.join("language/a/x.js"), "1;").unwrap();
+        std::fs::write(test_root.join("staging/top.js"), "1;").unwrap();
+        std::fs::write(test_root.join("staging/sm/Array/y.js"), "1;").unwrap();
+        std::fs::write(test_root.join("staging/sm/Array/h_FIXTURE.js"), "0;").unwrap();
+        std::fs::write(test_root.join("staging/decorators/d.js"), "1;").unwrap();
+        std::fs::write(test_root.join("harness/h.js"), "1;").unwrap();
+        let whole = discover_batches(&test_root);
+        let staging = discover_staging_batches(&test_root);
+        assert_eq!(whole, vec!["language/a@@0000"]);
+        assert_eq!(
+            staging,
+            vec![
+                "staging/decorators@@0000",
+                "staging/sm/Array@@0000",
+                "staging@@0000"
+            ]
+        );
+        assert!(whole.iter().all(|batch| !staging.contains(batch)));
+        assert_eq!(
+            batch_case_count(&test_root, "staging/sm/Array@@0000").unwrap(),
+            1
+        );
+        // A corpus without staging has an empty staging plan.
+        std::fs::remove_dir_all(test_root.join("staging")).unwrap();
+        assert!(discover_staging_batches(&test_root).is_empty());
         let _ = std::fs::remove_dir_all(&directory);
     }
 

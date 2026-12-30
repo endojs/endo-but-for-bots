@@ -1,8 +1,16 @@
 // Public type surface for `@endo/exo-git`.
 
+import type { PassableReader } from '@endo/exo-stream';
+import type { ERef } from '@endo/eventual-send';
+import type { RemotableObject } from '@endo/pass-style';
+
+export type { PassableReader };
+
 export type Directory = import('@endo/platform/fs/lite/types').Directory;
 export type File = import('@endo/platform/fs/lite/types').File;
 export type Filesystem = import('@endo/platform/fs/extended').Filesystem;
+export type RemotableFilesystem = Filesystem & RemotableObject;
+export type TreeRef = import('@endo/platform/fs/extended').TreeRef;
 export type PathEntry = import('@endo/platform/fs/lite/types').PathEntry;
 export type PathEntryIssuer =
   import('@endo/platform/fs/lite/types').PathEntryIssuer;
@@ -69,6 +77,31 @@ export type GitCommit = {
   author?: string;
   committedAt?: number;
 };
+
+export type FollowRootOptions = {
+  cancelled?: Promise<never>;
+};
+
+export type GitCommitPosition = {
+  commitOid: string;
+  tree: TreeRef;
+  root: RemotableFilesystem;
+};
+
+export type GitRootSnapshot = {
+  type: 'snapshot';
+  revision: bigint;
+  position: GitCommitPosition | null;
+};
+
+export type GitRootTransition = {
+  type: 'transition';
+  fromRevision: bigint;
+  toRevision: bigint;
+  position: GitCommitPosition;
+};
+
+export type GitRootChange = GitRootSnapshot | GitRootTransition;
 
 export type GitIndexStatus =
   | 'clean'
@@ -198,6 +231,29 @@ export type GitRemoteCredential =
   | { kind: 'basic'; material: { username: string; password: string } };
 
 /**
+ * What a holder can learn about the credential a remote would push with,
+ * without spending it. `required: false` is the whole record for a remote
+ * that needs no credential; the remaining fields are present only when one
+ * is required. Material is never included.
+ *
+ * `available` and `revoked` move together in every state the daemon can
+ * currently reach: revocation is what drops the material, rotation is what
+ * restores it, and a credential rebuilt after a daemon restart starts out
+ * revoked as well. So `revoked: true` reads as "unusable until rotated", not
+ * as "an operator deliberately revoked this" — this record says whether the
+ * credential works, never why it does not.
+ */
+export type RemoteCredentialHealth =
+  | { required: false }
+  | {
+      required: true;
+      kind: 'bearer' | 'basic';
+      audience: string;
+      available: boolean;
+      revoked: boolean;
+    };
+
+/**
  * The reusable "authority to talk to this remote" half of a
  * GitRemote.
  *
@@ -218,6 +274,7 @@ export type GitRemoteEndpoint = {
     operation: string,
     version: number | undefined,
   ) => void;
+  credentialHealth: () => RemoteCredentialHealth;
   watchChange: (onChange: () => void) => (() => void) | undefined;
 };
 
@@ -294,6 +351,7 @@ export type RemoteSnapshot = NormalizedRemotePolicy & { name: string };
 export type GitRemote = {
   help: (method?: string) => string;
   inspect: () => Promise<RemoteSnapshot>;
+  credentialHealth: () => Promise<RemoteCredentialHealth>;
   fetch: (options?: {
     prune?: boolean;
     tags?: boolean;
@@ -366,6 +424,12 @@ export type ReadOnlyEndoGit = {
   /** @see filesystemAt, the preferred historical-read method; `tree(ref)` is its `ReadableTree` projection. */
   tree: (ref: GitRef | string) => Promise<GitTree>;
   filesystemAt: (ref: GitRef | string) => Promise<Filesystem>;
+  followRootChanges: (
+    options?: FollowRootOptions,
+  ) => ERef<PassableReader<GitRootChange, undefined>>;
+  followLatestRoot: (
+    options?: FollowRootOptions,
+  ) => ERef<PassableReader<GitRootSnapshot, undefined>>;
   readOnly: () => ReadOnlyEndoGit;
   /**
    * Downscope to a pre-existing sibling facet of the same Git instance.

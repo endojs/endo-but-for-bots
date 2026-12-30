@@ -14,17 +14,60 @@ the whole container stack.
 ## Quick start
 
 ```js
+import { mkdtemp, rmdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { makeFsBridge9p } from '@endo/9p-server';
+import { E } from '@endo/eventual-send';
 import { makeInMemoryFilesystem } from '@endo/platform/fs/extended/in-memory.js';
 
 const fs = makeInMemoryFilesystem();
 // ... populate fs ...
 
-const bridge = makeFsBridge9p({ fs, socketPath: '/tmp/9p.sock' });
-await bridge.start();
-// Any 9P client connecting to /tmp/9p.sock now serves `fs`.
-// bridge.stop() closes the UDS and severs every live connection.
+const socketDirectory = await mkdtemp(join(tmpdir(), 'endo-9p-'));
+const socketPath = join(socketDirectory, 'bridge.sock');
+const bridge = makeFsBridge9p({ fs, socketPath });
+await E(bridge).start();
+// A client connecting to socketPath can now use `fs`.
+// When the owner is ready to release this projection:
+await E(bridge).stop();
+await rmdir(socketDirectory);
 ```
+
+## Cleanup ownership
+
+The bridge needs a private socket directory and exclusive ownership of the socket
+path until cleanup succeeds.
+Keep the bridge reference after a failed start or stop and retry `stop()` before
+removing its directory or releasing the backing filesystem.
+Stop fences input, closes the native listener, and waits for admitted filesystem
+calls and acquired resources to finish.
+Closing a socket alone does not prove that filesystem work has stopped.
+A hung backing operation can therefore keep stop pending.
+
+Native session controllers use `makeFsMounterKit` from `mount-caplet.js` and retain
+its local `close()` alongside the public `mounter` capability.
+The kit owns cleanup even when mount acquisition fails before returning a handle.
+It reserves each resolved mount point and socket path until all cleanup succeeds;
+the caller must also prevent aliases and overlapping owners outside the kit.
+Configure a private socket directory through `NINEP_SOCKET_DIR` or
+`XDG_RUNTIME_DIR`; the legacy shared temporary-directory fallback is not a private
+socket ancestry guarantee.
+
+Stop all users, including sandbox bind mounts, before closing the mounter.
+Cleanup then performs normal kernel unmount, drains the bridge, and optionally
+removes the mount directory.
+Each failed stage stays owned for retry without repeating successful stages.
+Lazy unmount is rejected because detached kernel users can outlive that command.
+A failed mount command is treated as uncertain until unmount succeeds; this
+increment does not reconcile native effects after worker death or daemon restart.
+
+Cancellation starts cleanup in the capability-only `makeFsMounter` entrypoint.
+Only an awaited kit `close()` establishes completion and provides an explicit
+retry path for failed acquisitions that returned no mount handle.
+The shared sandbox adapters still need to adopt the per-session native controller
+before these primitives establish complete session teardown.
 
 ## What gets pipelined
 
@@ -54,9 +97,24 @@ Other handlers that pipeline two or three calls into one batch:
 `Tread` against a file uses `OpenFile.read(offset, length)` →
 `PassableBytesReader`; bytes flow through `@endo/exo-stream`'s
 base64-on-the-wire framing (until CapTP gains native binary).
-Drained with `{ buffer: 1 }` so the producer pre-emits the first
-chunk without waiting for our sync — saves the per-chunk
-sync/ack round-trip for the common single-frame case.
+Drained with `{ buffer: 2 }`: a single-frame read is _two_ nodes on
+the wire, not one — the chunk, then the terminator the producer
+emits when its iterator runs out — and `makeReaderPump` waits for a
+sync before every pull past `buffer`. `buffer: 1` would pre-emit the
+chunk but leave the terminator behind a second sync, a round trip
+paid on every `Tread`, since the handler always breaks out of the
+drain once it has `count` bytes. Higher values only add sync nodes
+this producer never uses.
+
+The chunk's `stringLengthLimit` is derived from the `Tread`'s own
+`count` rather than left to @endo/patterns' 100_000-character
+default — that default caps a base64 chunk at 75_000 bytes, which is
+narrower than a 128 KiB `msize` promises and surfaces to the client
+as a bare `EIO`. So the negotiated `msize` (a per-mount option on
+[`mount-caplet.js`](./mount-caplet.js)) is what governs I/O size.
+`Twrite` has no equivalent limit to work around: the responder builds
+its pump without a `writePattern`, so a write chunk is never
+length-validated.
 
 `Treaddir` drains a `Directory.list()` `Cursor` once per fid
 into a per-fid buffer that's paginated against the kernel's 9P
@@ -139,9 +197,9 @@ choice of backing changes them:
 | 9P op / feature | Expected behavior | Source |
 |---|---|---|
 | `Tattach`, `Twalk`, `Tlopen`, `Tread`, `Twrite`, `Treaddir`, `Tmkdir`, `Tunlinkat`, `Trenameat`, `Tclunk`, `Tflush`, `Tstatfs` | supported | `src/server.js` dispatch |
-| `Tgetattr` | size + a/m/c/btime real; **mode synthesized** `0o755`/`0o644`, uid/gid `1000`, nlink `1` | `server.js:611` |
-| `Tsetattr` size / atime / mtime | forwarded to `setAttrs` | `server.js:901` |
-| `Tsetattr` mode / uid / gid (chmod / chown) | **silently ignored** | `server.js:886` (read off the wire, discarded) |
+| `Tgetattr` | size + a/m/c/btime real; **mode synthesized** `0o755`/`0o644`, nlink `1`; uid/gid are the *caplet worker's* (see below) | `src/server.js` `onGetattr` |
+| `Tsetattr` size / atime / mtime | forwarded to `setAttrs` | `src/server.js` `onSetattr` |
+| `Tsetattr` mode / uid / gid (chmod / chown) | **silently ignored** (read off the wire, discarded) | `src/server.js` `onSetattr` |
 | `Txattrwalk` (xattrs) | `ENOSYS` (vat-local `user.*` sidecar not exposed) | `server.js:264` |
 | `Tlock` / `Tgetlock` (byte-range locks) | not implemented | — |
 | `Tsymlink` / `Tmknod` (symlinks, device nodes) | not implemented (tree-shaped base) | — |
@@ -149,6 +207,17 @@ choice of backing changes them:
 
 `readOnly(fs)` additionally rejects every mutating op; the mounting
 process sees `EACCES`.
+
+The synthesized uid/gid come from `mountIdentity(process)` in the
+mount caplet — the worker's own identity, not a hardcoded `1000`.
+v9fs sets `i_uid`/`i_gid` from what `Tgetattr` reports and defines no
+`.permission` op for 9P2000.L, so `generic_permission` checks them
+against the accessing process's fsuid, and the synthesized mode grants
+write to the owner only. **The mount is therefore writable exactly when
+the accessing process's uid equals the caplet worker's** — a rootless
+container whose root maps to the user running the caplet. A container
+process running as any other uid gets a read-only view. Lifting that
+needs real ownership, i.e. `PosixFs` (below).
 
 ### Variance by backing — expected
 

@@ -3,16 +3,20 @@
 import test from '@endo/ses-ava/prepare-endo.js';
 
 import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 
-import { killProcessGroup } from '../src/drivers/child-process.js';
+import {
+  killProcessGroup,
+  startControlCommand,
+} from '../src/drivers/child-process.js';
 
 /**
- * `killProcessGroup` aims a signal at a negative pid, so it is the one
- * helper in the driver layer that can reach a process the sandbox does
- * not own: Node leaves `child.pid` populated after the child is reaped,
- * and the kernel is free to reissue that pgid to an unrelated process
- * group belonging to the same user.  These tests pin the guard that
- * keeps the signal on the live-child path.
+ * `killProcessGroup` aims a signal at a negative pid: the whole process
+ * group a detached child leads, including the members that outlive the
+ * leader.  These tests pin that the signal reaches a live group whether or
+ * not Node has already reaped the leader, and that a group that is gone
+ * is accepted silently.
  */
 
 /**
@@ -73,28 +77,59 @@ test('killProcessGroup tolerates an already-exited child', async t => {
   t.notThrows(() => killProcessGroup(child, 'SIGKILL'));
 });
 
-test('killProcessGroup does not signal a reused pgid', async t => {
+/**
+ * Whether any process in the group `pgid` still exists and can be signaled.
+ *
+ * On Darwin, `kill(-pgid, 0)` answers EPERM rather than ESRCH while the
+ * only members left are zombies: after the SIGKILL, the orphaned member
+ * is dead but launchd has not reaped it yet. A zombie can never be
+ * signaled again, so it no longer keeps the group alive.
+ *
+ * @param {number} pgid
+ */
+const groupAlive = pgid => {
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch (e) {
+    const { code } = /** @type {NodeJS.ErrnoException} */ (e);
+    if (code === 'ESRCH') return false;
+    if (code === 'EPERM' && process.platform === 'darwin') return false;
+    throw e;
+  }
+};
+
+test('killProcessGroup signals the members an exited leader left behind', async t => {
   t.timeout(20_000);
-  // Stand in for the dangerous shape: a reaped child whose recorded pid
-  // now names somebody else's process group.  The bystander here is a
-  // live group we own, so an unguarded `process.kill(-pid, …)` would
-  // destroy it and fail this test.
-  const bystander = spawnDetachedSleeper(t);
-  const bystanderExited = whenExited(bystander);
-  const reaped = /** @type {import('child_process').ChildProcess} */ (
-    /** @type {unknown} */ ({
-      pid: bystander.pid,
-      exitCode: 0,
-      signalCode: null,
-    })
-  );
-  killProcessGroup(reaped, 'SIGKILL');
-  const survived = await Promise.race([
-    bystanderExited.then(() => false),
-    new Promise(resolve => setTimeout(() => resolve(true), 250)),
-  ]);
-  t.true(survived, 'the unrelated process group must be untouched');
-  t.is(bystander.exitCode, null);
+  // The leader forks a member into its group and exits at once, so Node
+  // reaps the leader while the member lives on with the leader's pid as
+  // its pgid. That is the shape bwrap leaves when its outer process dies
+  // before the namespace init has bound its lifetime to it, and the one
+  // the supervisor's SIGKILL escalation exists for.
+  const leader = spawn('/bin/sh', ['-c', 'sleep 60 & exit 0'], {
+    detached: true,
+    stdio: 'ignore',
+  });
+  leader.unref();
+  const pgid = /** @type {number} */ (leader.pid);
+  t.teardown(() => {
+    try {
+      process.kill(-pgid, 'SIGKILL');
+    } catch {
+      // Already gone.
+    }
+  });
+  await whenExited(leader);
+  t.is(leader.exitCode, 0);
+  t.true(groupAlive(pgid), 'the member keeps the group alive');
+
+  killProcessGroup(leader, 'SIGKILL');
+  const deadline = Date.now() + 5000;
+  while (groupAlive(pgid) && Date.now() < deadline) {
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  t.false(groupAlive(pgid), 'the group must be gone after SIGKILL');
 });
 
 test('killProcessGroup ignores a child that never spawned', t => {
@@ -106,4 +141,168 @@ test('killProcessGroup ignores a child that never spawned', t => {
     })
   );
   t.notThrows(() => killProcessGroup(unspawned, 'SIGKILL'));
+});
+
+/** @param {import('ava').ExecutionContext} t */
+const controlFixture = t => {
+  const child = new EventEmitter();
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  const signals = [];
+  let refusesKill = false;
+  Object.assign(child, {
+    stdout,
+    stderr,
+    kill: signal => {
+      signals.push(signal);
+      if (refusesKill) throw Error('kill refused');
+      return true;
+    },
+  });
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    stdout.end();
+    stderr.end();
+    child.emit('close', 0, null);
+  };
+  t.teardown(close);
+  return {
+    cp: /** @type {any} */ ({ spawn: () => child }),
+    child,
+    stdout,
+    stderr,
+    signals,
+    close,
+    refuseKill: () => {
+      refusesKill = true;
+    },
+  };
+};
+
+test('control cancellation reports failure while retaining native closure', async t => {
+  t.timeout(3000);
+  const f = controlFixture(t);
+  const control = startControlCommand(f.cp, 'command', []);
+  const rejected = t.throwsAsync(control.result, { message: /aborted/ });
+  let closed = false;
+  void control.closed.then(() => {
+    closed = true;
+  });
+  control.abort();
+  await rejected;
+  t.deepEqual(f.signals, ['SIGKILL']);
+  t.true(control.wasInterrupted());
+  t.false(closed);
+  f.close();
+  await control.closed;
+  t.true(closed);
+  control.abort();
+  t.deepEqual(f.signals, ['SIGKILL']);
+});
+
+test('a control error and failed kill do not release process ownership', async t => {
+  t.timeout(3000);
+  const f = controlFixture(t);
+  const control = startControlCommand(f.cp, 'command', []);
+  const rejected = t.throwsAsync(control.result, { message: 'control error' });
+  f.child.emit('error', Error('control error'));
+  await rejected;
+  let closed = false;
+  void control.closed.then(() => {
+    closed = true;
+  });
+  f.refuseKill();
+  control.abort();
+  await Promise.resolve();
+  t.false(closed);
+  t.true(control.wasInterrupted());
+  f.close();
+  await control.closed;
+});
+
+test('a control deadline bounds the result but not native closure', async t => {
+  t.timeout(3000);
+  const f = controlFixture(t);
+  const control = startControlCommand(f.cp, 'command', [], { timeoutMs: 5 });
+  await t.throwsAsync(control.result, { message: /timed out/ });
+  let closed = false;
+  void control.closed.then(() => {
+    closed = true;
+  });
+  await Promise.resolve();
+  t.false(closed);
+  t.deepEqual(f.signals, ['SIGKILL']);
+  f.close();
+  await control.closed;
+});
+
+test('a reaped control child is not signalled while inherited pipes remain open', async t => {
+  t.timeout(3000);
+  const f = controlFixture(t);
+  const control = startControlCommand(f.cp, 'command', []);
+  const rejected = t.throwsAsync(control.result, { message: /aborted/ });
+  f.child.emit('exit', 0, null);
+  control.abort();
+  await rejected;
+  t.deepEqual(f.signals, []);
+  t.false(control.wasInterrupted());
+  f.close();
+  await control.closed;
+});
+
+test('natural control completion retains captured output without an interruption', async t => {
+  const f = controlFixture(t);
+  const control = startControlCommand(f.cp, 'command', []);
+  f.stdout.write('output');
+  f.stderr.write('diagnostic');
+  f.child.emit('exit', 0, null);
+  f.close();
+  t.deepEqual(await control.result, {
+    code: 0,
+    signal: null,
+    stdout: 'output',
+    stderr: 'diagnostic',
+  });
+  await control.closed;
+  t.false(control.wasInterrupted());
+});
+
+test('failed or cancelled spawning has no acquired child to retain', async t => {
+  const noSpawn = /** @type {any} */ ({
+    spawn: () => {
+      throw Error('spawn failed');
+    },
+  });
+  const failed = startControlCommand(noSpawn, 'command', []);
+  t.false(failed.hasChild());
+  await t.throwsAsync(failed.result, { message: 'spawn failed' });
+  await failed.closed;
+  const cancelled = startControlCommand(noSpawn, 'command', [], {
+    isCancelled: () => true,
+  });
+  t.false(cancelled.hasChild());
+  await t.throwsAsync(cancelled.result, { message: /aborted/ });
+  await cancelled.closed;
+  t.false(cancelled.wasInterrupted());
+});
+
+test('control lifetime observes real Node process closure', async t => {
+  t.timeout(5000);
+  const control = startControlCommand(
+    /** @type {any} */ ({ spawn }),
+    process.execPath,
+    ['-e', "process.stdout.write('hello')"],
+  );
+  t.teardown(async () => {
+    control.abort();
+    await control.closed;
+  });
+  const result = await control.result;
+  await control.closed;
+  t.true(control.hasChild());
+  t.is(result.code, 0);
+  t.is(result.stdout, 'hello');
+  t.false(control.wasInterrupted());
 });

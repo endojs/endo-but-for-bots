@@ -9,9 +9,10 @@ emits a stable machine-readable `report.json` plus a self-contained static
 **Axes this sweep does not exercise.** Every run this automation produces is a
 non-hardened run: `ses_mode` is `none`, so no `lockdown()` / `Compartment` cases
 run and the SES (Hardened JavaScript) axis is **not** measured — the report's
-lede discloses this beside the strict-mode gap. Strict-mode executions are
-likewise not implemented. Both are named where the report makes its headline
-claim, not only in a provenance row.
+lede discloses this where it makes its headline claim, not only in a provenance
+row. Script cases execute every sloppy/strict variant selected by their Test262
+flags; the report separately counts any strict variant omitted by explicit
+policy.
 
 ## One command
 
@@ -49,10 +50,24 @@ gitignored `rust/engine/target/`.
   Each batch gets a wall-clock watchdog, so an unmetered oracle call cannot
   hold a worker forever. `--jobs` bounds the number of concurrent oracle
   processes; the script does not claim a per-process memory ceiling.
+  Full sweeps use `--case-timeout 60` by default; this can be set to 1–3600
+  seconds, but cannot be disabled.
+  The bound applies to each mode a case runs, so a default sloppy-and-strict
+  case gets twice it.
+  Generated RegExp subjects and other heavy cases can legitimately exceed the
+  standalone `endot-ih` CLI's unchanged 10-second default on shared CI runners.
+  A timeout still triggers bounded Ironhorse-only attribution, and retains the
+  exact `ironhorse-hang` failure or `oracle-nontermination` skip reason.
+  Attribution can consume one additional per-case bound; the batch watchdog
+  remains an independent outer limit.
+  The selected case bound appears in report provenance and resume identity,
+  so changing it reruns cached batches.
+  Regenerate expectations from actual runs at the selected bound; do not edit
+  timeout reasons or classify a slow run as success without a verdict.
 - **Resumable, and bound to a run identity.** Each batch writes one JSON file
   atomically (`.part` then rename) and is **stamped with a run identity** - the
   fingerprint of the result-affecting inputs (test262 SHA, engine SHA, oracle
-  mode, SES mode, batch cap, scope). An interrupted run leaves the completed
+  mode, SES mode, batch cap, case timeout, scope). An interrupted run leaves the completed
   files on disk; re-running the same command runs only what is missing. Reusing
   an output directory after **any** of those inputs changes re-runs the affected
   batches rather than silently retaining a stale/foreign result, and aggregation
@@ -73,8 +88,10 @@ gitignored `rust/engine/target/`.
   provenance timestamps intentionally differ between runs.
 - **Honest coverage.** Discovery walks the authoritative `test/**` case trees,
   including `annexB/` and `intl402/`. It excludes non-authoritative `staging/`,
-  harness support files, and module cases, all named in the report lede;
-  an unsupported language feature surfaces as a named `unsupported` gap, never
+  which `--staging` sweeps and grades apart, and harness support files, all
+  named in the report lede. Synchronous single-file
+  module cases run; loader-dependent module shapes surface as named gaps. An
+  unsupported language feature surfaces as a named `unsupported` gap, never
   hidden. The report distinguishes a genuine **Ironhorse failure** (a
   bar-forbidden divergence) and an **unsupported** language gap from an
   **infrastructure** non-result (oracle/harness), the split the maintainer asked
@@ -92,6 +109,7 @@ gitignored `rust/engine/target/`.
 | `ironhorse-262-report aggregate` | merges per-batch JSON into `report.json` + `report.html` |
 | `scripts/full-run.sh` | the orchestrator that ties them together |
 | `TEST262_REVISION` | the pinned authoritative tc39/test262 SHA the sweep vendors |
+| `scripts/profiles.py` | fetches, builds and grades the supplemental profiles, other engines' own suites, apart from test262 ([`profiles/README.md`](../profiles/README.md)) |
 
 ## CI
 
@@ -125,3 +143,77 @@ sweep invocation — the CI dispatch runs the script once. After the cap the bat
 is quarantined as infrastructure and the report marks completion as `incomplete`
 instead of blocking publication forever; completion is derived from the
 aggregated case records (a `quarantine:` reason), not a side marker file.
+
+### Committed expectation shards
+
+The nightly full-tree run uses `--expectations-dir` to score every case/mode
+against the committed `expectations/whole-tree` directory.
+The directory contains the exact discovery manifest and a text list per batch.
+A changed manifest or shard inventory fails before workers run; a new or changed
+failure, failure-to-skip transition, or strict skip-reason change fails after the
+report is assembled.
+The per-batch ratchet exit status is retained even when the JSON report is valid.
+Quarantines remain useful reporting evidence, but always fail an expectation gate.
+
+Use `--update-expectations-dir` with a new destination to produce a reviewable
+replacement baseline.
+Generation retains each completed batch's list for resume, but writes the manifest
+only after all batches complete without quarantine.
+Do not generate and compare in the same invocation.
+A baseline is always the whole tree: `--update-expectations-dir` with
+`--subtree` is refused before the build.
+Baseline content participates in comparison resume identity, preventing old report
+files from bypassing an updated expectation list.
+
+With `--subtree`, `--expectations-dir` runs in subset mode: every discovered
+batch must be listed in the manifest and have its shard, and the batches outside
+the subtree are left to the whole-tree gate.
+The provenance `config` records `expectations=subset` (or `expectations=whole`).
+The `test-ironhorse-language-gate` pull-request job uses it to gate `language/`
+against the whole-tree shards on every pull request that touches the engine:
+
+```sh
+bash rust/engine/ironhorse-262/scripts/full-run.sh \
+  --test262-dir "$GITHUB_WORKSPACE/test262-src" --subtree language --jobs "$(nproc)" \
+  --expectations-dir rust/engine/ironhorse-262/expectations/whole-tree \
+  --output "$RUNNER_TEMP/language-gate"
+```
+
+### The spec grade
+
+The nightly run also passes `--known-failures`, `--exceptions` and
+`--grade normal` with `../expectations/known-failures.txt` and
+`exceptions.tsv`: every batch is graded on Iron Horse alone, a new miss
+(`FAIL`) or a fixed but still listed row (`XPASS`) fails the sweep as a
+ratchet drift does, and `grade-summary.txt` sums the batches' grade
+sections. Before the sweep, `known-failures-ratchet.sh --base HEAD^` fails
+the night if the list grew. Regenerate the list after a fix with
+`--update-known-failures FILE` on a complete sweep; the records' digest is
+part of the resume identity.
+
+### Staging, scored apart
+
+`full-run.sh --staging` sweeps test262's `staging/` tree alone, the one
+tree the whole-tree discovery leaves out, so no case is graded twice. It has
+its own shards and manifest, `../expectations/staging/`, and its own
+known-failures list, `../expectations/known-failures-staging.txt`; the
+whole-tree records are untouched. Its spec grade is informational until
+parity with XS closes: the runner reports
+it under `--grade-informational` and a `FAIL` or `XPASS` never fails the
+sweep, though an observation drift or an incomplete sweep still does. The
+nightly runs it after the whole tree in a `continue-on-error` step, and the
+step summary shows its grade as its own tree. `--subtree` with `--staging`
+takes a prefix under `staging/`; a `staging/` prefix without `--staging` is
+refused.
+
+Each grade section also counts `proposals:`, the cases that declare a
+feature `features.txt` lists as an unfinished proposal. A case in both
+staging and a proposal counts once, under staging, as jillclimb counts it.
+
+```sh
+bash rust/engine/ironhorse-262/scripts/full-run.sh --staging \
+  --expectations-dir rust/engine/ironhorse-262/expectations/staging \
+  --known-failures rust/engine/ironhorse-262/expectations/known-failures-staging.txt \
+  --exceptions rust/engine/ironhorse-262/expectations/exceptions.tsv \
+  --grade normal
+```

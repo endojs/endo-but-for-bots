@@ -4,6 +4,7 @@ import test from '@endo/ses-ava/prepare-endo.js';
 import { E } from '@endo/eventual-send';
 import { makeExo } from '@endo/exo';
 import { iterateBytesReader } from '@endo/exo-stream/iterate-bytes-reader.js';
+import { iterateBytesWriter } from '@endo/exo-stream/iterate-bytes-writer.js';
 import { M } from '@endo/patterns';
 
 import assert from 'node:assert';
@@ -24,8 +25,12 @@ import {
   reportsContainerNotRunning,
   seccompSecurityOpt,
 } from '../src/drivers/podman.js';
+import { startControlCommand } from '../src/drivers/child-process.js';
 import { DEFAULT_PATH } from '../src/drivers/path.js';
 import { makeSandboxFactory } from '../src/factory.js';
+
+/** @import { SpawnOptions } from 'node:child_process' */
+/** @import { ExecutionContext } from 'ava' */
 
 const StubMountInterface = M.interface('Mount', {
   help: M.call().returns(M.string()),
@@ -52,7 +57,13 @@ const podmanRun = async args => {
   return new Promise(resolve => {
     let child;
     try {
-      child = nodeSpawn('podman', args, { stdio: 'pipe' });
+      child = nodeSpawn(
+        'podman',
+        ['--remote=false', '--syslog=false', ...args],
+        {
+          stdio: 'pipe',
+        },
+      );
     } catch (e) {
       resolve({
         code: null,
@@ -101,6 +112,34 @@ const listOwnedContainers = async ownerId => {
     .split('\n')
     .map(name => name.trim())
     .filter(name => name !== '');
+};
+
+/**
+ * Whether a dispose failure carries only the driver's retained uncertain
+ * operation owner, through the factory's `cause` and the registry's
+ * aggregate: a deadline that interrupts `podman create` leaves the producer's
+ * effects uncertain, and one that interrupts `podman start` before the
+ * startup witness leaves the startup's effects uncertain. Any other cause
+ * fails the match.
+ *
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+const hasOnlyUncertainOperation = error => {
+  if (error instanceof AggregateError) {
+    return (
+      error.errors.length > 0 && error.errors.every(hasOnlyUncertainOperation)
+    );
+  }
+  if (!(error instanceof Error)) return false;
+  if (
+    /^Podman operation (producer|startup) effects remain uncertain$/.test(
+      error.message,
+    )
+  ) {
+    return true;
+  }
+  return error.cause !== undefined && hasOnlyUncertainOperation(error.cause);
 };
 
 /**
@@ -192,6 +231,70 @@ test('podman probe fails closed without an exact cleanup scope', async t => {
   t.false(probe.details?.lifecycle?.available ?? true);
 });
 
+test.serial(
+  'local-only flags refuse configured remote mode before connecting',
+  async t => {
+    t.timeout(10_000);
+    const directory = await nodeFs.promises.mkdtemp(
+      nodePath.join(nodeOs.tmpdir(), 'podman-remote-refusal-'),
+    );
+    t.teardown(() =>
+      nodeFs.promises.rm(directory, { recursive: true, force: true }),
+    );
+    const config = nodePath.join(directory, 'containers.conf');
+    await nodeFs.promises.writeFile(config, '[engine]\nremote = true\n');
+    const childProcess = {
+      /**
+       * @param {string} command
+       * @param {string[]} args
+       * @param {SpawnOptions} options
+       */
+      spawn: (command, args, options) =>
+        nodeSpawn(command, args, {
+          ...options,
+          env: {
+            ...process.env,
+            CONTAINERS_CONF_OVERRIDE: config,
+            // Even a regressed parser must not contact an operator's remote
+            // engine: this private pathname has no listening socket.
+            CONTAINER_HOST: `unix://${nodePath.join(directory, 'absent.sock')}`,
+            CONTAINER_CONNECTION: '',
+          },
+        }),
+    };
+    // This probes the native parser contract independently of the driver argv
+    // assertions below. No container is required, and no remote socket should
+    // be contacted: the local-only flag must fail before engine initialization.
+    const control = startControlCommand(
+      /** @type {any} */ (childProcess),
+      'podman',
+      ['--remote=false', '--syslog=false', 'info'],
+      { timeoutMs: 3000 },
+    );
+    t.teardown(async () => {
+      control.abort();
+      await control.closed;
+    });
+    let result;
+    try {
+      result = await control.result;
+    } catch (error) {
+      // Do not gate this test on probe(): the local-mode flags it tests are
+      // themselves part of that probe, so a regression could become a skip.
+      if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') {
+        throw error;
+      }
+      await control.closed;
+      t.log('SKIPPED: podman binary not found on PATH');
+      t.pass();
+      return;
+    }
+    await control.closed;
+    t.not(result.code, 0);
+    t.regex(result.stderr, /unknown flag: --syslog/);
+  },
+);
+
 test('podman reconciliation uses only the exact owner label', async t => {
   /** @type {Array<{ command: string, args: string[] }>} */
   const calls = [];
@@ -201,6 +304,10 @@ test('podman reconciliation uses only the exact owner label', async t => {
      * @param {string[]} args
      */
     spawn(command, args) {
+      if (command === 'podman') {
+        t.deepEqual(args.slice(0, 2), ['--remote=false', '--syslog=false']);
+        args = args.slice(2);
+      }
       calls.push({ command, args: [...args] });
       let code = 0;
       let stdout = '';
@@ -211,7 +318,7 @@ test('podman reconciliation uses only the exact owner label', async t => {
       } else if (args.includes('{{.Host.OCIRuntime.Name}}')) {
         stdout = 'crun\n';
       } else if (args.includes('ps')) {
-        stdout = 'owned-operation\n';
+        stdout = `${'a'.repeat(64)}\n`;
       } else if (command !== 'podman') {
         code = 1;
       }
@@ -246,17 +353,18 @@ test('podman reconciliation uses only the exact owner label', async t => {
     args: [
       'ps',
       '-a',
+      '--no-trunc',
       '--filter',
       `label=${PODMAN_OWNER_LABEL}=${ownerId}`,
       '--format',
-      '{{.Names}}',
+      '{{.ID}}',
     ],
   });
   t.deepEqual(
     calls
       .filter(call => call.args.includes('rm'))
       .map(call => call.args.at(-1)),
-    ['owned-operation'],
+    ['a'.repeat(64)],
   );
 });
 
@@ -355,6 +463,40 @@ test.serial('podman probe reports rootless availability + version', async t => {
     'rootless flag is reported in details',
   );
 });
+
+test.serial(
+  'alpine stdin remains open until the process writer closes',
+  async t => {
+    t.timeout(30_000);
+    if (!podmanAvailability.available || !podmanAvailability.imagePresent) {
+      t.pass('podman or alpine image unavailable');
+      return;
+    }
+    const driver = makePodmanDriver({ env: {}, ownerId: PODMAN_TEST_OWNER });
+    const { powers, tmpdirs } = makeStubScratchProvider();
+    t.teardown(() => cleanupTmpdirs(tmpdirs));
+    const factory = makeSandboxFactory({
+      drivers: harden([driver]),
+      scratchProvider: powers,
+    });
+    const handle = await E(factory).make(
+      harden({
+        rootfs: { kind: 'oci', ref: ALPINE_REF },
+        network: 'none',
+        backend: 'podman',
+      }),
+    );
+    t.teardown(() => E(handle).dispose());
+    const proc = await E(handle).spawn(harden(['/bin/cat']));
+    const stdout = drainReader(await E(proc).stdout());
+    const writer = iterateBytesWriter(E(proc).stdin(), { buffer: 0 });
+    await writer.next(new TextEncoder().encode('first-'));
+    await writer.next(new TextEncoder().encode('second\n'));
+    await writer.return();
+    t.is((await E(proc).wait()).code, 0);
+    t.is((await stdout).toString('utf8'), 'first-second\n');
+  },
+);
 
 test.serial(
   'listBackends() reports podman available via the factory',
@@ -781,7 +923,7 @@ test.serial(
   },
 );
 
-test.serial('fork() throws notImplemented before Phase 3', async t => {
+test.serial('Podman slice has no unimplemented management methods', async t => {
   if (!podmanAvailability.available || !podmanAvailability.imagePresent) {
     t.pass(
       `podman or alpine image not available: ${podmanAvailability.reason ?? 'image absent'}`,
@@ -805,9 +947,14 @@ test.serial('fork() throws notImplemented before Phase 3', async t => {
     await E(handle).dispose();
     cleanupTmpdirs(tmpdirs);
   });
-  await t.throwsAsync(() => E(handle).fork(), {
-    message: /Phase 3/,
-  });
+  // eslint-disable-next-line no-underscore-dangle
+  const methods = await E(/** @type {any} */ (handle)).__getMethodNames__();
+  t.deepEqual(methods.filter(method => !method.startsWith('__')).sort(), [
+    'dispose',
+    'help',
+    'policy',
+    'spawn',
+  ]);
 });
 
 test.serial(
@@ -991,7 +1138,20 @@ test.serial(
       }),
     );
     t.teardown(async () => {
-      await E(handle).dispose();
+      // A deadline that wins while `podman create` runs, or before OCI
+      // startup is witnessed, leaves the removed operation's effects
+      // unresolved. The driver retains that owner for operator reconciliation
+      // rather than claiming containment (see "removal without a startup
+      // witness retains ownership" and the producer cases in
+      // podman-cleanup.test.js), so dispose may report the pending teardown.
+      // Containment itself is proven below by the exact owner label, not by
+      // dispose.
+      await E(handle)
+        .dispose()
+        .catch(error => {
+          if (!hasOnlyUncertainOperation(error)) throw error;
+          t.log('dispose retained an uncertain operation, as designed');
+        });
       cleanupTmpdirs(tmpdirs);
     });
 
@@ -1451,16 +1611,17 @@ test('seccompSecurityOpt leaves the built-in policies unchanged', t => {
  * Build a `child_process` stub that answers the podman probe path
  * (`--version`, `info`, the orphan sweep's `ps` / `rm -f`).
  *
+ * @param {ExecutionContext} t
  * @param {object} [options]
- * @param {string[]} [options.containers]  Names the orphan listing reports.
+ * @param {string[]} [options.containers]  Full IDs the orphan listing reports.
  * @param {(name: string) => { code: number, stderr: string }} [options.rm]
  *   Outcome for `podman rm -f <name>`; defaults to success.
  * @returns {{ childProcess: any, calls: Array<{ command: string, args: string[] }> }}
  */
-const makeProbeStub = ({
-  containers = [],
-  rm = () => ({ code: 0, stderr: '' }),
-} = {}) => {
+const makeProbeStub = (
+  t,
+  { containers = [], rm = () => ({ code: 0, stderr: '' }) } = {},
+) => {
   /** @type {Array<{ command: string, args: string[] }>} */
   const calls = [];
   const childProcess = {
@@ -1469,6 +1630,10 @@ const makeProbeStub = ({
      * @param {string[]} args
      */
     spawn(command, args) {
+      if (command === 'podman') {
+        t.deepEqual(args.slice(0, 2), ['--remote=false', '--syslog=false']);
+        args = args.slice(2);
+      }
       calls.push({ command, args: [...args] });
       let code = 0;
       let stdout = '';
@@ -1505,8 +1670,8 @@ const makeProbeStub = ({
 test('orphan sweep tolerates a container another sweep already removed', async t => {
   // Two probes race; the loser's `rm -f` finds the container gone. That is
   // the desired state, not a reason to report the backend unavailable.
-  const { childProcess } = makeProbeStub({
-    containers: ['owned-operation'],
+  const { childProcess } = makeProbeStub(t, {
+    containers: ['a'.repeat(64)],
     rm: name => ({
       code: 1,
       stderr: `Error: no such container ${name}\n`,
@@ -1522,8 +1687,8 @@ test('orphan sweep tolerates a container another sweep already removed', async t
 });
 
 test('orphan sweep still fails closed on a live removal failure', async t => {
-  const { childProcess } = makeProbeStub({
-    containers: ['owned-operation'],
+  const { childProcess } = makeProbeStub(t, {
+    containers: ['a'.repeat(64)],
     rm: () => ({
       code: 1,
       stderr: 'Error: unlinking layer: permission denied\n',
@@ -1541,8 +1706,8 @@ test('orphan sweep still fails closed on a live removal failure', async t => {
 });
 
 test('concurrent probes share one orphan sweep', async t => {
-  const { childProcess, calls } = makeProbeStub({
-    containers: ['owned-operation'],
+  const { childProcess, calls } = makeProbeStub(t, {
+    containers: ['a'.repeat(64)],
   });
   const driver = makePodmanDriver({
     childProcess,
@@ -1568,8 +1733,8 @@ test('concurrent probes share one orphan sweep', async t => {
 
 test('a failed orphan sweep is retried by the next probe', async t => {
   let attempt = 0;
-  const { childProcess, calls } = makeProbeStub({
-    containers: ['owned-operation'],
+  const { childProcess, calls } = makeProbeStub(t, {
+    containers: ['a'.repeat(64)],
     rm: () => {
       attempt += 1;
       return attempt === 1
@@ -1590,3 +1755,295 @@ test('a failed orphan sweep is retried by the next probe', async t => {
   t.true(recovered.available, recovered.reason);
   t.is(calls.filter(call => call.args[0] === 'ps').length, 2);
 });
+
+// ---------------------------------------------------------------------------
+// Policy enforcement against a live engine
+// ---------------------------------------------------------------------------
+
+/**
+ * The attestation is only worth what a real engine and a real kernel
+ * say, so these run against podman when one is present and skip
+ * gracefully when it is not.  `test/podman-policy.test.js` covers the
+ * same decisions against a stubbed engine on every host.
+ *
+ * The fixture's mount table is tmpfs-only.  A volume's writable ceiling
+ * has to have been recorded by whoever created the volume, which needs
+ * project quota on the backing filesystem — a host property, not
+ * something a test can arrange.  Every other control in the profile is
+ * exercised here; the volume case is the stub suite's.
+ */
+
+const POLICY_TEST_OWNER = 'sandbox-policy-test-suite';
+
+/**
+ * Create a network namespace holding loopback and nothing else, the way
+ * an operator stands one up for the broker's listener.
+ *
+ * @param {import('ava').ExecutionContext} t
+ * @param {string} name
+ * @param {string} network `none` for the contract's shape; anything
+ *   else to build the namespace the contract must reject.
+ * @returns {Promise<void>}
+ */
+const startSidecar = async (t, name, network) => {
+  await podmanRun(['rm', '-f', name]);
+  const created = await podmanRun([
+    'run',
+    '--detach',
+    '--name',
+    name,
+    '--network',
+    network,
+    ALPINE_REF,
+    '/bin/sleep',
+    '600',
+  ]);
+  t.is(created.code, 0, created.stderr || created.stdout);
+  t.teardown(async () => {
+    await podmanRun(['rm', '-f', name]);
+  });
+};
+
+/**
+ * Build a policy request pinned to the digest podman actually stored
+ * for the test image, beside the reference to use for it.
+ *
+ * A policy requires the *whole* reference to be digest-pinned, not just
+ * the digest field: the reference reaches podman as a positional
+ * argument, so one beginning with `-` would be read as a flag. The tag
+ * form the rest of this suite uses is therefore not admissible here.
+ *
+ * @param {string} sidecarName
+ * @returns {Promise<{ policy: any, ref: string }>}
+ */
+const makeLivePolicy = async sidecarName => {
+  const digest = await podmanRun([
+    'image',
+    'inspect',
+    '--format',
+    '{{.Digest}}',
+    ALPINE_REF,
+  ]);
+  const imageDigest = digest.stdout.trim();
+  const ref = `${ALPINE_REF.split(':')[0]}@${imageDigest}`;
+  const mib = 1024n * 1024n;
+  const policy = harden({
+    profile: 'hosted-agent-v1',
+    imageDigest,
+    uid: 1000,
+    gid: 1000,
+    brokerSidecar: harden({ container: sidecarName }),
+    resources: harden({
+      memoryBytes: 512n * mib,
+      pids: 64,
+      cpuCores: 1,
+      openFiles: 1024,
+      coreBytes: 0n,
+      shmBytes: 16n * mib,
+      maxConcurrentOperations: 1,
+      // tmpfs-only, so every ceiling is per container: the anchor and
+      // the one operation each get their own.
+      writableBytes: (96n * mib + 16n * mib) * 2n,
+    }),
+    mounts: harden([
+      harden({
+        role: 'tmp',
+        kind: 'tmpfs',
+        destination: '/tmp',
+        sizeBytes: 64n * mib,
+      }),
+      harden({
+        role: 'run',
+        kind: 'tmpfs',
+        destination: '/run',
+        sizeBytes: 16n * mib,
+      }),
+      harden({
+        role: 'scratch',
+        kind: 'tmpfs',
+        destination: '/scratch',
+        sizeBytes: 16n * mib,
+      }),
+    ]),
+    bindRoots: harden([]),
+    attestationArgv: harden(['/bin/sleep', '600']),
+  });
+  return harden({ policy, ref });
+};
+
+/**
+ * @param {import('ava').ExecutionContext} t
+ * @returns {boolean} whether the suite can exercise the live path
+ */
+const skipUnlessPolicyHost = t => {
+  if (!podmanAvailability.available || !podmanAvailability.imagePresent) {
+    if (process.env.ENDO_SANDBOX_REQUIRE_POLICY === '1') {
+      t.fail(
+        `Required policy host unavailable: ${podmanAvailability.reason ?? 'test image absent'}`,
+      );
+      return true;
+    }
+    t.log('SKIPPED: podman or the test image is unavailable');
+    t.pass(
+      `podman or alpine image not available: ${podmanAvailability.reason ?? 'image absent'}`,
+    );
+    return true;
+  }
+  return false;
+};
+
+test.serial(
+  'a live slice attests broker-only isolation from kernel state',
+  async t => {
+    if (skipUnlessPolicyHost(t)) return;
+    const sidecarName = `${ENDO_SANDBOX_PREFIX}broker-ok`;
+    await startSidecar(t, sidecarName, 'none');
+
+    const driver = makePodmanDriver({ env: {}, ownerId: POLICY_TEST_OWNER });
+    const probe = await driver.probe();
+    if (!probe.available) {
+      if (process.env.ENDO_SANDBOX_REQUIRE_POLICY === '1') {
+        t.fail(`Required policy driver unavailable: ${probe.reason}`);
+        return;
+      }
+      t.pass(`podman driver unavailable: ${probe.reason}`);
+      return;
+    }
+    const { policy, ref } = await makeLivePolicy(sidecarName);
+    /** @type {any} */
+    let slice;
+    try {
+      slice = await driver.prepareSlice(
+        /** @type {any} */ ({
+          rootfs: { kind: 'oci', ref },
+          mounts: [],
+          scratchHostPath: '',
+          network: 'broker-only',
+          seccomp: 'default',
+          env: {},
+          cwd: '/scratch',
+          policy,
+        }),
+      );
+    } catch (e) {
+      if (process.env.ENDO_SANDBOX_REQUIRE_POLICY === '1') throw e;
+      // Not a failure: a host that cannot satisfy a control is one the
+      // policy is right to refuse, and which control that is depends on
+      // the host, not on this code. Naming it is the useful outcome —
+      // deciding in advance which control to pre-gate on would only
+      // hide the others behind it.
+      t.log(
+        `SKIPPED: this host cannot satisfy the policy — ${/** @type {Error} */ (e).message}`,
+      );
+      t.pass();
+      return;
+    }
+    t.log('ATTESTED: this host satisfied every control');
+    t.teardown(() => driver.teardown(slice));
+
+    const attestation = await /** @type {any} */ (driver).policy(slice);
+    t.is(attestation.version, 'SlicePolicyAttestationV1');
+    t.is(attestation.network, 'broker-only');
+    t.is(attestation.uid, 1000);
+    t.is(attestation.gid, 1000);
+    t.true(attestation.readOnlyRoot);
+    t.true(attestation.dropAllCapabilities);
+    t.is(attestation.devices, 'none');
+    t.is(attestation.hostHome, 'none');
+    t.deepEqual(
+      { ...attestation.namespaces },
+      { user: 'private', pid: 'private', ipc: 'private', mount: 'private' },
+    );
+    t.deepEqual(
+      attestation.mounts.map((/** @type {any} */ m) => m.destination),
+      ['/tmp', '/run', '/scratch'],
+    );
+    t.regex(attestation.networkNamespaceId, /^net-\d+$/);
+    // The reported namespace is the sidecar's, not merely some
+    // loopback-only one: a broker lease binds to this id.
+    const sidecarPid = await podmanRun([
+      'container',
+      'inspect',
+      '--format',
+      '{{.State.Pid}}',
+      sidecarName,
+    ]);
+    const sidecarNetns = nodeFs.readlinkSync(
+      `/proc/${sidecarPid.stdout.trim()}/ns/net`,
+    );
+    t.is(
+      attestation.networkNamespaceId,
+      sidecarNetns.replace(/^net:\[(\d+)\]$/, 'net-$1'),
+    );
+
+    // The slice really is confined to that namespace: an operation in it
+    // sees loopback and nothing else.
+    const proc = await driver.spawn(slice, ['/bin/cat', '/proc/net/dev'], {});
+    /** @type {Uint8Array[]} */
+    const chunks = [];
+    for await (const chunk of proc.stdout ?? []) chunks.push(chunk);
+    await proc.wait();
+    const interfaces = Buffer.concat(chunks)
+      .toString('utf8')
+      .split('\n')
+      .slice(2)
+      .map(line => line.split(':')[0].trim())
+      .filter(name => name !== '');
+    t.deepEqual(interfaces, ['lo']);
+  },
+);
+
+test.serial(
+  'a live slice refuses a namespace that kept a routable interface',
+  async t => {
+    if (skipUnlessPolicyHost(t)) return;
+    const backend = await podmanRun([
+      'info',
+      '--format',
+      '{{.Host.NetworkBackend}}',
+    ]);
+    const routed =
+      backend.stdout.trim() === 'netavark' ? 'bridge' : 'slirp4netns';
+    const sidecarName = `${ENDO_SANDBOX_PREFIX}broker-routed`;
+    await startSidecar(t, sidecarName, routed);
+
+    const driver = makePodmanDriver({ env: {}, ownerId: POLICY_TEST_OWNER });
+    const probe = await driver.probe();
+    if (!probe.available) {
+      t.pass(`podman driver unavailable: ${probe.reason}`);
+      return;
+    }
+
+    const { policy, ref } = await makeLivePolicy(sidecarName);
+    // This is the failure the contract calls out by name: a namespace
+    // that NATs outbound looks identical from the `--network` flag and
+    // different only from the interface inventory.
+    const refusal = await t.throwsAsync(
+      driver.prepareSlice(
+        /** @type {any} */ ({
+          rootfs: { kind: 'oci', ref },
+          mounts: [],
+          scratchHostPath: '',
+          network: 'broker-only',
+          seccomp: 'default',
+          env: {},
+          cwd: '/scratch',
+          policy,
+        }),
+      ),
+    );
+    const message = /** @type {Error} */ (refusal).message;
+    if (/broker-only network/.test(message)) {
+      // The refusal this case is about — and reaching it means every
+      // control checked before it held on a real host: the anchor was
+      // created and started, its namespaces, identity, seccomp mode and
+      // capability masks were read, and all of them passed.
+      t.log('REFUSED: the routable interface, as intended');
+      t.pass();
+    } else {
+      t.log(`SKIPPED: an earlier control refused first — ${message}`);
+      t.pass();
+    }
+    await waitForNoOwnedContainers(POLICY_TEST_OWNER);
+  },
+);

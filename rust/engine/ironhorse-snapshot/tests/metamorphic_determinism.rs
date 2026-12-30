@@ -8,7 +8,9 @@
 
 use ironhorse_snapshot::store::MemoryStore;
 use ironhorse_snapshot::store_file::FileStore;
-use ironhorse_snapshot::store_suite::{lazy_working_set_bound, metamorphic_suite};
+use ironhorse_snapshot::store_suite::{
+    boundary_collection_twins, lazy_working_set_bound, metamorphic_suite,
+};
 
 mod common;
 
@@ -20,6 +22,11 @@ fn memory_store_agrees_seven_ways() {
 #[test]
 fn memory_store_lazy_resume_faults_only_the_working_set() {
     lazy_working_set_bound(MemoryStore::new);
+}
+
+#[test]
+fn memory_store_twins_agree_after_a_boundary_collection() {
+    boundary_collection_twins(MemoryStore::new);
 }
 
 /// Fresh single-file stores under one test-owned temp dir, removed at
@@ -51,18 +58,23 @@ fn file_store_lazy_resume_faults_only_the_working_set() {
     with_file_stores("working-set", |fresh| lazy_working_set_bound(&mut *fresh));
 }
 
+#[test]
+fn file_store_twins_agree_after_a_boundary_collection() {
+    with_file_stores("boundary-collection", |fresh| {
+        boundary_collection_twins(fresh)
+    });
+}
+
 /// Frozen golden vector (collaborator-review follow-up): every other
 /// comparison in the suite is self-referential within one process, so
 /// a latent host-endianness or map-iteration dependency would cancel
 /// out in-process yet break the cross-host resume claim. These
-/// constants pin the canonical blob bytes and the seal chain; an
+/// constants pin the canonical blob bytes and the store's manifest; an
 /// intentional format or cost-table change updates them consciously,
 /// with a commit message saying why.
 #[test]
-fn golden_vector_pins_canonical_bytes_and_seal() {
-    use ironhorse_snapshot::machine::{
-        begin_store_session, checkpoint_to_store, MachineSnapshot,
-    };
+fn golden_vector_pins_canonical_bytes_and_manifest() {
+    use ironhorse_snapshot::machine::{begin_store_session, checkpoint_to_store, MachineSnapshot};
     use ironhorse_snapshot::sha256::hex_sha256;
     use ironhorse_snapshot::store::HeapStore;
     use ironhorse_snapshot::Signature;
@@ -70,7 +82,7 @@ fn golden_vector_pins_canonical_bytes_and_seal() {
 
     let sig = Signature::new("ironhorse-worker-v1");
     let cranks = ["var x = 5;", "x = x + 1;", "x + 10"];
-    let compiled: Vec<(Vec<u8>, Vec<String>)> = cranks
+    let compiled: Vec<(Vec<u8>, Vec<ironhorse_vm::SymbolName>)> = cranks
         .iter()
         .map(|s| {
             let (b, sy) = ironhorse_compile::compile_atoms(s).expect("compiles");
@@ -90,8 +102,153 @@ fn golden_vector_pins_canonical_bytes_and_seal() {
         checkpoint_to_store(&mut session, &sig, &mut store).expect("checkpoint");
     }
 
+    // Pin the current heap under both historical meter/version markers as
+    // independent encoding controls. The F189 namespace reservation moves
+    // symbol IDs in this heap, so these no longer reconstruct pre-2B bytes.
+    // Map/Set size getter allocations change the boot fingerprint and heap.
+    // These controls encode the current heap, not historical boot layouts.
+    // This fixture does not generate reusable chunk blocks.
+    // `%TypedArray%.prototype.at` moves all five of them together: it is a
+    // boot-heap content move, so each marker restamps the same changed heap.
+    // `findLast`/`findLastIndex` move all five again, for the same reason.
+    // The guest `lockdown()` global moves all five once more, and the final
+    // blob below with them: `create_hardened_globals` mints a third native
+    // instance, which is boot-heap content. The inert constructors `lockdown()`
+    // installs were subsequently moved into boot so they can be snapshotted.
+    // The private lockdown-completion slot moves all identities again, even
+    // though this fixture never calls lockdown and the slot remains false.
+    // Naming those three globals moves all five AGAIN, plus the blob and the
+    // then-pinned seal: `create_hardened_globals` switched from `alloc_method` (which
+    // hard-codes an empty name chunk) to `alloc_named_method`, so `harden`,
+    // `lockdown` and `petrify` now carry real name chunks and real arities in
+    // the boot heap. Same kind of move as the ones above -- boot-heap content,
+    // not format -- so every marker restamps the same changed heap. The blob
+    // assert at the end of this fixture branches on
+    // `ironhorse_vm::MATH_PROVIDER`; BOTH arms were re-measured, each under
+    // its own provider (the manifest pins below it are the same for both).
+    // `%Iterator.prototype%`'s five lazy helpers (map/filter/take/drop/flatMap)
+    // stopped halting and gained a real implementation, which adds
+    // `%IteratorHelperPrototype%` and its `next`/`return` to the boot heap.
+    // That is a boot-heap CONTENT move of the same class as every one above,
+    // not a format change, so each marker restamps the same changed heap.
+    // BOTH provider arms were re-measured, each under its own provider.
+    // `%ThrowTypeError%`, the five `@@species` getters and the three Number
+    // formatting methods joined the boot heap, and the NativeError
+    // prototypes now share `%Error.prototype%`'s `toString`: the same class
+    // of move again, both arms re-measured, and the epoch-3 geometry below
+    // grows with the boot heap.
+    // `%SharedArrayBuffer.prototype%`'s accessors, `grow` and `slice`, the
+    // named `ArrayBuffer.prototype.resize` and the separate `byteLength`
+    // getter moved all five once more with the blob and the geometry, both
+    // arms re-measured; format 26 / store schema 38 move the VERS payload and
+    // the manifest's schema, and this fixture holds no resizable buffer.
+    // Every native now carries its name and length, `toGMTString` shares
+    // `toUTCString`'s function and the NativeError constructors inherit
+    // `%Error%`: one boot slot fewer, more name chunk bytes, and the release
+    // name `ironhorse-meter-8`. Both arms re-measured.
+    // The Annex B and ES2024-and-later members XS ships are boot-minted
+    // named natives, `Float16Array` adds a constructor and prototype, and
+    // images record `ironhorse-meter-9`: thirty-one more boot slots and 672
+    // more chunk bytes in the epoch-3 geometry, both arms re-measured.
+    // Each intrinsic's own keys now come in XS's order, from tables the boot
+    // fingerprint folds in, and every link installs the global object's
+    // standard bindings at once: SIGN, the linked heap and the name table
+    // move, so all five markers, both blob arms and the epoch-3 geometry
+    // (992 -> 1100 slots) move together, each arm measured under its own
+    // provider. Format unchanged.
+    // `%TypedArray.prototype%`'s `toReversed`, `toSorted` and `with` joined
+    // the boot heap: the same class of content move, all five markers, both
+    // blob arms and the epoch-3 geometry (1100 -> 1103 slots) moved
+    // together, each arm measured under its own provider. Format unchanged.
+    // Images record `ironhorse-meter-10`, a byte longer than the name
+    // before it: the three format markers and both blob arms move, each arm
+    // measured under its own provider. The heap and the geometry do not.
+    // `%RegExp.prototype%`'s `source`, `flags` and eight flag getters became
+    // real accessor properties: a boot content move, so all five markers,
+    // both blob arms and the epoch-3 geometry (1109 -> 1119 slots, 17378 ->
+    // 17650 chunk bytes) moved together, each arm measured under its own
+    // provider. Format and costs unchanged.
+    // The immutable ArrayBuffer surface and `%AsyncFromSyncIteratorPrototype%`
+    // with its `next`, `return` and `throw` joined the boot heap: the same
+    // class of content move, all five markers, both blob arms and the epoch-3
+    // geometry (1119 -> 1128 slots, 17650 -> 17800 chunk bytes), each arm
+    // measured under its own provider. Format and costs unchanged.
+    // `%StringIteratorPrototype%` with its own `next` joined the boot heap,
+    // apart from `%ArrayIteratorPrototype%`: the same class of content move,
+    // all five markers, both blob arms and the epoch-3 geometry (1128 ->
+    // 1133 slots, 17800 -> 17878 chunk bytes), each arm measured under its
+    // own provider. Format and costs unchanged.
+    let mut previous = session.machine().snapshot_image(&sig).unwrap().into_image();
+    // Historical hashes describe the platform profile. Normalize only SIGN.
+    let mut platform_signature = sig.encode();
+    platform_signature[4..36].copy_from_slice(include_bytes!("fixtures/math-platform-boot.bin"));
+    previous.signature = Signature::decode(&platform_signature).unwrap();
+    previous.meter.cost_table_version = "ironhorse-meter-4".into();
+    previous.version.format_version = 16;
+    previous.function_state.native_names = None;
     assert_eq!(
-        hex_sha256(&session.machine().write_snapshot(&sig).expect("quiescent machine snapshots")),
+        hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&previous)),
+        // F189 reserves MAX for environments; symbol IDs now start at MAX-1.
+        "48b56a2cc2961dfef809f2bcbbfa89ea6041c55d6650423768b54d8754501786"
+    );
+    previous.meter.cost_table_version = "ironhorse-meter-5".into();
+    assert_eq!(
+        hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&previous)),
+        // F189 reserves MAX for environments; symbol IDs now start at MAX-1.
+        "b55fbd225238efb24d84346ee67ff4e8209dae828f1af10bd5f2a1c130b19a72"
+    );
+
+    let mut format19 = session.machine().snapshot_image(&sig).unwrap().into_image();
+    format19.signature = Signature::decode(&platform_signature).unwrap();
+    format19.meter.cost_table_version = "ironhorse-meter-10".into();
+    format19.version.format_version = 19;
+    assert_eq!(
+        hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format19)),
+        "c3925480464c5a5f2305ddc2f62614b61b686c03ba31f4e440ca67807bdc162e"
+    );
+
+    let mut format20 = session.machine().snapshot_image(&sig).unwrap().into_image();
+    format20.signature = Signature::decode(&platform_signature).unwrap();
+    format20.meter.cost_table_version = "ironhorse-meter-10".into();
+    format20.version.format_version = 20;
+    assert_eq!(
+        hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format20)),
+        "f4c228f7dc2f6de95d4fec5fe8b4082266aed7d3b7b31aab395272b4dd68a991"
+    );
+
+    let mut format21 = session.machine().snapshot_image(&sig).unwrap().into_image();
+    format21.signature = Signature::decode(&platform_signature).unwrap();
+    format21.meter.cost_table_version = "ironhorse-meter-10".into();
+    format21.version.format_version = 21;
+    assert_eq!(
+        hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format21)),
+        "844c2444c6f1fbe9e22d74ae925b1e1a7f5b7bb9d34194add1cb64d33121c595"
+    );
+
+    let blob = session
+        .machine()
+        .write_snapshot(&sig)
+        .expect("quiescent machine snapshots");
+    let legacy_digest = match ironhorse_vm::COST_TABLE_VERSION {
+        "ironhorse-meter-10" => hex_sha256(&blob),
+        "ironhorse-meter-U1" => {
+            assert_eq!(
+                hex_sha256(&blob),
+                if ironhorse_vm::MATH_PROVIDER == "platform" {
+                    "4ab780119eaf4517ee74f5d3a51507b7734a497af200dd91b3f6279e0e96f9a5"
+                } else {
+                    "5de95c5db4845523b36eef9625c9d053581db5cf867173242785d55c204b0c36"
+                },
+                "experimental canonical final blob hash"
+            );
+            let mut image = session.machine().snapshot_image(&sig).unwrap().into_image();
+            image.meter.cost_table_version = "ironhorse-meter-10".into();
+            hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&image))
+        }
+        release => panic!("no canonical digest pin for {release}"),
+    };
+    assert_eq!(
+        legacy_digest,
         // Re-pinned 2026-08-26 (llm rebase): the boot heap changed on BOTH
         // sides — the deferred pass chained native instances to
         // %Function.prototype% (the detached-.call fix), and the llm
@@ -156,100 +313,273 @@ fn golden_vector_pins_canonical_bytes_and_seal() {
         // Re-pinned for format version 12, marking the promise cluster
         // (`PRMS`). This fixture holds no promise, so the atom is
         // absent and only the VERS payload changes.
-        "3ff87db04dc44e6096e3c16de42e83f8d78ec232be9f4a521cd8753265327b37",
+        // Re-pinned 2026-09-01 for a boot-heap CONTENT move: the
+        // intrinsic Array iterator is now the same function object as
+        // Array.prototype.values, as required by JavaScript. Format
+        // unchanged.
+        // Re-pinned 2026-09-01 for another boot-heap CONTENT move:
+        // `%BigInt%`, its prototype methods, and its `asIntN`/`asUintN`
+        // statics are now real realm intrinsics. Format unchanged.
+        // Re-pinned 2026-09-01 because String.prototype.split now has
+        // its standard observable name and arity and Math carries its
+        // standard Symbol.toStringTag in the linked heap. Format unchanged.
+        // Re-pinned 2026-09-02 for a boot-heap CONTENT move: the
+        // OrdinaryToPrimitive fallback names `toString` and `valueOf`
+        // are now linked even when the guest source never names them,
+        // so wrappers and ordinary objects coerce correctly. Format
+        // unchanged.
+        // Re-pinned 2026-09-02 for a boot-heap CONTENT move:
+        // `%Function.prototype%` is now a callable native and its
+        // `@@hasInstance` method identity is boot-minted (the symbol-keyed
+        // property itself remains lazy). Format unchanged.
+        // Re-pinned 2026-09-02 for the abstract `%TypedArray%` constructor
+        // and prototype added to the boot heap. Format unchanged.
+        // Re-pinned 2026-09-02 for the realm's hidden tagged-template cache
+        // object added to the boot heap. Its ordinary property chain carries
+        // cached template objects through snapshots. Format unchanged.
+        // Re-pinned 2026-09-02 for the completed shared `%TypedArray%`
+        // surface: four accessor functions, `from`/`of`, and the
+        // `@@toStringTag` getter are now boot-minted. Format unchanged.
+        // Re-pinned 2026-09-02 for the shared `%TypedArray%.prototype.join`
+        // native added to the boot heap. Format unchanged.
+        // Re-pinned 2026-09-02 for the shared TypedArray iterator and readonly
+        // method natives added to the boot heap. Format unchanged.
+        // Re-pinned 2026-09-02 for the shared TypedArray allocating and sort
+        // method natives added to the boot heap. Format unchanged.
+        // Re-pinned 2026-09-02 for the Object, Number, BigInt, and TypedArray
+        // locale-string natives added to the boot heap. Format unchanged.
+        // Re-pinned 2026-09-02 because Array's sort and toSorted natives now
+        // carry their standard observable names and arities. This moves boot
+        // heap content only; the snapshot format remains unchanged.
+        // Re-pinned 2026-09-02 because Array's with, toReversed, and
+        // toSpliced natives now likewise carry their standard names and
+        // arities. This is another boot-heap content move; format unchanged.
+        // Re-pinned 2026-09-02 because Array.prototype.slice now carries its
+        // standard name and arity. Boot-heap content only; format unchanged.
+        // Re-pinned 2026-09-02 because Array.prototype.concat now carries its
+        // standard name and arity. Boot-heap content only; format unchanged.
+        // Re-pinned 2026-09-02 because Array.prototype.push and pop now carry
+        // their standard names and arities. Boot-heap content only; format
+        // unchanged.
+        // Re-pinned 2026-09-02 because Array.prototype.shift and unshift now
+        // carry their standard names and arities. Boot-heap content only;
+        // format unchanged.
+        // Re-pinned 2026-09-02 because Array.prototype.flat and flatMap now
+        // carry their standard names and arities. Boot-heap content only;
+        // format unchanged.
+        // Re-pinned 2026-09-02 because
+        // Symbol.prototype[Symbol.toPrimitive] is now boot-minted. The
+        // symbol-keyed property remains lazy; format unchanged.
+        // Re-pinned 2026-09-02 for the fourteen Date calendar/time setter
+        // natives added to the boot heap. Format unchanged.
+        // Re-pinned 2026-09-02 because Array.prototype.join is now installed
+        // as an implicit dependency of ordinary Array string coercion. Boot
+        // heap content only; format unchanged.
+        // Re-pinned 2026-09-02 for Date's three locale-string aliases and
+        // boot-minted `@@toPrimitive` method identity. The symbol-keyed
+        // property remains lazy; snapshot format unchanged.
+        // Re-pinned 2026-09-02 for the internal arguments-layout generation
+        // marker carried by the symbol-key table. It lets restore distinguish
+        // legacy layouts from same-version guest edits without a
+        // container-format change.
+        // Re-pinned 2026-09-03 because the standard own `@@toPrimitive`
+        // properties on Symbol.prototype and Date.prototype are now installed
+        // during the initial link, before guest reflection can enumerate them.
+        // This moves boot-heap content only; the snapshot format is unchanged.
+        // Re-pinned for the engine-owned boot-layout signature generation.
+        // The heap and wire schema are unchanged; the SIGN payload moved.
+        // Re-pinned for Object.assign/Object.hasOwn boot function identities
+        // and boot-layout signature generation 3.
+        // Re-pinned because JSON.parse/stringify now carry their standard
+        // function names and arities, with boot-layout signature generation 4.
+        // Boot-heap content only; format unchanged.
+        // Re-pinned for Promise method metadata and the boot-minted
+        // `@@species` getter. Boot-heap content only; format unchanged.
+        // Re-pinned for the four `%Iterator.prototype%` accessor functions
+        // and boot-layout signature generation 5. Boot-heap content only;
+        // format unchanged.
+        // Re-pinned for generator instances inheriting the shared Iterator
+        // helper surface and boot-layout signature generation 6. Boot-heap
+        // content only; format unchanged.
+        // Re-pinned for `%WrapForValidIteratorPrototype%` and boot-layout
+        // signature generation 7. Boot-heap content only; format unchanged.
+        // Re-pinned for Array.of's standard name metadata and boot-layout
+        // signature generation 8. Boot-heap content only; format unchanged.
+        // Re-pinned for String built-in metadata and boot-layout signature
+        // generation 9. Boot-heap content only; format unchanged.
+        // Re-pinned for String.prototype.normalize and boot-layout signature
+        // generation 10. Boot-heap content only; format unchanged.
+        // Re-pinned for String.prototype.replaceAll, RegExp @@replace, and
+        // boot-layout signature generation 11. Boot-heap content only; format
+        // unchanged.
+        // Re-pinned for the complete RegExp `@@match`/`@@search` protocol
+        // methods and boot-layout signature generation 14. Boot-heap content
+        // only; format unchanged.
+        // Re-pinned for RegExp `@@split` and boot-layout signature generation
+        // 15. Boot-heap content only; format unchanged.
+        // Re-pinned for ArrayBuffer `slice` metadata, `@@species`, and
+        // `@@toStringTag`, with boot-layout signature generation 16.
+        // Boot-heap content only; format unchanged.
+        // Re-pinned for ArrayBuffer transfer methods and fixed-buffer
+        // accessors, with boot-layout signature generation 17. Boot-heap
+        // content only; format unchanged.
+        // Re-pinned 2026-09-06 for a boot-heap CONTENT move: the test262
+        // `$262` host object and its `detachArrayBuffer` native are no longer
+        // boot-minted (a hardened realm must not expose a memory-detach
+        // primitive; architecture review F143) — the conformance harness
+        // installs them explicitly above `boot_slot_count`. Boot-layout
+        // signature generation 18; format unchanged.
+        // Re-pinned again at this merge for a GUEST-heap content move stacked
+        // on that one: this fixture's first crank is `var x = 5;`, and a
+        // Script's top-level `var` now creates its global property
+        // non-configurable, as `CreateGlobalVarBinding` requires with
+        // `D = false`. The only extra byte that moves is that property slot's
+        // flag (`XS_DONT_DELETE_FLAG`), which the image has always carried.
+        // Re-pinned 2026-09-07 for a boot-heap CONTENT move: the
+        // `get Symbol.prototype.description` accessor function is now
+        // boot-minted (the symbol's `[[Description]]` became readable when
+        // `Symbol(desc)` started coercing its argument at construction, so
+        // the accessor has something to return). Boot-layout signature
+        // generation 19; format unchanged.
+        // Re-pinned for format 13 (ASYN) and boot generation 21: SES
+        // intrinsic reflection changes the boot heap and linked surfaces.
+        // W1 installs Error prototype name/message data independently of
+        // guest symbol use, with their required non-enumerable attributes.
+        // This changes linked heap content; the format is unchanged.
+        // Re-pinned for format 14 (IDXP, an ordinary object's index-property
+        // store) and schema 25, which appends the matching small-state
+        // section. This vector's machine holds no index property, so the
+        // `IDXP` atom itself is absent (emit-only-when-non-empty); the bytes
+        // move because the `VERS` stamp is 14 and the positional small state
+        // carries one more (empty) section.
+        // Format 15 stamps lossless CESU-8 NAME encoding.
+        // W4: METR carries the digest of the UTF-16/Proxy meter-2 release.
+        // Meter release 3 adds compilation weights to the shared METR identity.
+        // Format 16 makes canonical container bytes an admission rule.
+        // SIGN now binds the mechanically derived boot fingerprint.
+        // Combined W3 format/boot identity, W2 meter release 4, and compiler policy 5.
+        // Format 17 permits reusable chunk markers; only VERS changes here.
+        // Format18 adds the boot-native name table to FUNC.
+        // Format19: saved-handler segment identity. Guest result and meter pins stay fixed.
+        // Format20 / schema31 carry the first reported rejection.
+        // Format21 / schema32 carry shared Machine state.
+        // Re-pinned for a boot-heap CONTENT move, not a format change:
+        // `%TypedArray%.prototype` gained `findLast` and `findLastIndex`,
+        // the last two absences in its readonly family, so the shared
+        // prototype carries two more methods and every boot's canonical
+        // bytes move together (`typed_array_find_last.rs`). Both provider
+        // arms below move, and both are re-pinned here.
+        if ironhorse_vm::MATH_PROVIDER == "platform" {
+            // Re-pinned 2026-10-14 for a boot-heap CONTENT move: `WeakRef`
+            // and `FinalizationRegistry` are realm intrinsics now, appended
+            // to the constructor roster with their prototypes and three
+            // methods. The five markers above, both blob arms and the
+            // epoch-3 geometry below moved together; format unchanged.
+            // Re-pinned 2026-10-14 again for a boot-heap CONTENT move: the
+            // four URI globals (`encodeURI`, `encodeURIComponent`,
+            // `decodeURI`, `decodeURIComponent`) are boot-minted named
+            // natives now, four more function objects (four more epoch-3
+            // slots below). The five markers above, both blob arms and the
+            // geometry moved together, each arm measured under its own
+            // provider; format unchanged.
+            // Re-pinned for format version 23, which lets `ASYN` carry
+            // async generator instances (architecture review F127). This
+            // fixture holds none, so only the VERS payload changes.
+            // Re-pinned for format version 24, which lets `ASYN` carry the
+            // `Array.fromAsync` accumulations behind the generators (the
+            // last clause of F127). Same story: this fixture holds none, so
+            // only the VERS payload moves. Re-measured on top of the guest
+            // `lockdown()` work, which moves the boot heap under both pins.
+            // Re-pinned for format version 25 / store schema 37, which carry
+            // `WeakRef` targets (`WKRF`) and `FinalizationRegistry` cells
+            // (`FNRG`). This fixture holds neither, so the atoms are absent
+            // and only the VERS payload moves; the manifest's schema below
+            // moves with it.
+            "cb680819326e84fab9436f3b29cfd9f04af6cef5a9c94dc20f82f52fe437182c"
+        } else {
+            // F189 reserved IDs, with the deterministic provider SIGN.
+            // Re-pinned for format version 23 alongside the platform pin,
+            // and again for format version 24 (the `Array.fromAsync` carry).
+            // BOTH arms moved together, as the warning below requires.
+            // Reached ONLY under the deterministic provider, so a golden
+            // run under the default provider alone never evaluates this arm
+            // and cannot tell you it is stale. A re-pin that moves the
+            // platform arm above and leaves this one behind therefore looks
+            // green locally and turns ci.yml:842 red. Move both arms
+            // together, and run the golden test under BOTH providers.
+            // The digest below carries the guest `lockdown()` boot move AND
+            // format version 24, moved with the platform arm above and
+            // measured under this provider rather than copied from it -- the
+            // two arms carry DIFFERENT digests, because
+            // `derive_boot_fingerprint` folds `MATH_PROVIDER` in only when
+            // `deterministic-math` is on, and the final blob (unlike the
+            // markers above) is not signature-normalized. Re-pinned for
+            // format version 25 / store schema 37 with the platform arm.
+            "9b44638c5e2a58c49c9b93e23640a311756e1e2a2bdea262eab08cc1c562b327"
+        },
         "canonical final blob hash"
     );
-    // Seal re-pinned 2026-08-11 as the schema evolved, once per
-    // format commit: v3 (row-hash tree root), v3+phase 6 (page-edge
-    // summaries in the seal, including the NULL-edge exclusion), v4
-    // (segmented free list: free_len in the manifest, free rows in
-    // the seal), and v5 (summaries folded into the root; counts
-    // header and length-prefixed edge entries in root and seal).
-    // The blob hash above was unchanged by ALL of those format
-    // commits — the container/store independence this vector proves.
-    // Both pins moved together on 2026-08-18 for a CONTENT reason,
-    // not a format one: the boot heap deliberately changed (native
-    // function instances chain to %Function.prototype% now).
-    // Seal re-pinned again 2026-08-18 for schema v6 (class-tree
-    // root: the manifest root formula changed from the flat v5
-    // combine to per-class Merkle trees, and the seal signs the
-    // manifest). The blob hash above did NOT move — v6 changed the
-    // root formula only, never the container format.
-    // Seal re-pinned again 2026-08-24 for schema v7 (the side-table
-    // ledger: the small state grew the arrays/collections/registry
-    // sections, so every small leaf — and thus root and seal —
-    // moved). The blob hash above did NOT move: this machine carries
-    // no side-table state, and the ledger atoms are emitted only
-    // when non-empty, which is precisely the container-stability
-    // property the two-pin split exists to prove.
-    // Seal re-pinned again 2026-08-25 for schema v8 (the durable
-    // completed-crank counter): the seal signs the whole manifest, and
-    // the manifest grew a `u64` tail. The blob hash above did NOT move
-    // — the counter is store metadata and the container carries no
-    // manifest at all, which is the same two-pin split again.
-    // BOTH pins re-pinned 2026-08-26 for the llm rebase: a CONTENT
-    // move (the language-completion boot heap: Intl, Temporal, the
-    // test262 host, and the boot-link name-table appends), not a
-    // format one — the container grammar, store schema 8, and the
-    // canonical-empty SYMB/KEYS encodings are all unchanged.
-    // Seal re-pinned again 2026-08-27, three times, for the ledger
-    // carries: schema v9 (the error-data row: the ERRD section),
-    // schema v10 (the typed-array family: ABUF/TARR/DVIW), and schema
-    // v11 (the data-only language rows: WRAP/REGX/ARGB/TMPR) — each
-    // grows the small state and stamps the manifest, so every small
-    // leaf — and thus root and seal — moved. The blob hash above did
-    // NOT move any time: this machine holds none of those rows, and
-    // the ledger atoms are emitted only when non-empty — the same
-    // container-stability property the two-pin split proves.
-    // BOTH pins re-pinned 2026-08-28 for schema v12: the small state
-    // grew the intl and name-floor sections, and — the one deliberate
-    // exception to the container-stability rule — the blob gained the
-    // `NFLR` atom, because the installed-names floor is real machine
-    // state every linked machine holds (see the blob pin's comment).
-    // Seal re-pinned again 2026-08-28 for schema v13 (the iterator
-    // cursors: the ITER section) — the small state grew and stamped
-    // the manifest, so every small leaf — and thus root and seal —
-    // moved. The blob hash did NOT move: this machine holds no
-    // cursors, and the atom is emitted only when non-empty — the
-    // container-stability property the two-pin split proves, restored
-    // after v12's deliberate exception.
+    // The epoch-3 commit seal was pinned here beside the blob from schema 3
+    // until schema 36 retired it (the store-seam design's phase 13), and every
+    // schema, format and boot-heap move re-pinned it; this file's history
+    // records each one. What it pinned beyond the blob is the store's
+    // manifest, which is now pinned field by field below, the rows, which
+    // the store exports as exactly the pinned blob, and the state derived
+    // from them (page-edge summaries, section digests), which the full
+    // validator re-derives from those rows.
     assert_eq!(
-        store.manifest().unwrap().seal,
-        // Both pins moved again at the second llm rebase (2026-08-28):
-        // the mainline boot-heap growth above — content, not format.
-        // And again for the format-version bump (review finding 1):
-        // the manifest embeds the `VERS` stamp, so the seal moves with
-        // the blob — the one other deliberate exception to the two-pin
-        // independence, exercised by a version field doing its job.
-        // Re-pinned with the blob after the 2026-08-29 llm rebase.
-        // Re-pinned for schema 14 and format 3: the manifest and small
-        // state gain the Date carry, while VERS marks its atom.
-        // Re-pinned for schema 15 and format 4: the small state gains
-        // the atomic function section and VERS marks `FUNC`.
-        // Re-pinned for schema 16 and format 5: the small state gains
-        // proxy records and VERS marks `PROX`.
-        // Re-pinned for schema 17 and format 6: the small state gains
-        // guest accessor mappings and VERS marks `ACCS`.
-        // Re-pinned for schema 18 and format 7: the small state gains
-        // Intl bound-function links and VERS marks `IBFN`.
-        // Re-pinned for schema 19 and format 8: the small state gains
-        // private elements and VERS marks `PRIV`.
-        // Re-pinned for schema 20 and format 9: the small state gains
-        // disposable stacks and VERS marks `DISP`.
-        // Re-pinned for schema 21 and format 10: the small state gains
-        // synchronous generator activations and VERS marks `GENR`.
-        // Re-pinned 2026-08-31 with the blob, for the same boot-heap
-        // content move: three link-time `@@iterator` mints became boot
-        // mints, so the page rows carrying the boot heap moved and the
-        // root and seal move with them. Schema and format unchanged.
-        // Re-pinned with the blob at the 2026-08-31 llm rebase: the
-        // mainline boot heap moved the page rows, and schema 22 adds
-        // the (empty here) error-frames section to the small state, so
-        // the small leaf, the root and the seal all move.
-        // Re-pinned for schema 23 and format 12: the small state gains
-        // the (empty here) promise-cluster section and VERS marks
-        // `PRMS`, so the small leaf, the root and the seal all move.
-        "e44eed990c5fab722d0504341e37213df0d51a4262d56cbfc8180e3b58ab0310",
-        "epoch-3 seal chain"
+        ironhorse_snapshot::store::root_hash(&store).unwrap(),
+        hex_sha256(&blob),
+        "the store exports the pinned blob"
     );
+    ironhorse_snapshot::store::validate_store_content(&store, &sig)
+        .expect("the derived state agrees with the pinned rows");
+    let manifest = store.manifest().unwrap();
+    assert_eq!(
+        (
+            &manifest.version,
+            manifest.store_schema,
+            &manifest.signature,
+            manifest.epoch,
+            (
+                manifest.cranks,
+                manifest.collect_every,
+                manifest.collections
+            ),
+        ),
+        (
+            &ironhorse_snapshot::Version::current(),
+            38,
+            &sig,
+            3,
+            (0, 0, 0)
+        ),
+        "epoch-3 manifest identity"
+    );
+    assert_eq!(
+        (
+            manifest.creation.initial_slot_count,
+            manifest.creation.initial_chunk_bytes,
+            manifest.slot_count,
+            manifest.slot_live,
+            manifest.chunk_len,
+            manifest.free_len,
+        ),
+        // The same under both math providers: the boot heap's shape does
+        // not depend on the provider, only the signature's fingerprint does.
+        (1133, 17878, 1133, 1133, 17878, 0),
+        "epoch-3 manifest geometry"
+    );
+}
+
+#[test]
+fn memory_and_file_stores_obey_shared_commit_contract() {
+    use ironhorse_snapshot::store_suite::commit_contract;
+    commit_contract(MemoryStore::new(), |store| store);
+    let dir = common::TempDir::new("shared-commit-contract");
+    let path = dir.join("heap.ihstore");
+    commit_contract(FileStore::open(&path).unwrap(), |store| {
+        drop(store);
+        FileStore::open(&path).unwrap()
+    });
 }

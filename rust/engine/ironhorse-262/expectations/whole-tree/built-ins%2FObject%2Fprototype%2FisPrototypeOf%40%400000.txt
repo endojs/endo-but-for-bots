@@ -1,0 +1,21 @@
+# engine=ironhorse features=default corpus=built-ins/Object/prototype/isPrototypeOf tip=be13516fb6441b950ba8a3df97eb34062c186972
+built-ins/Object/prototype/isPrototypeOf/arg-is-proxy.js sloppy pass
+built-ins/Object/prototype/isPrototypeOf/arg-is-proxy.js strict pass
+built-ins/Object/prototype/isPrototypeOf/builtin.js sloppy pass
+built-ins/Object/prototype/isPrototypeOf/builtin.js strict pass
+built-ins/Object/prototype/isPrototypeOf/length.js sloppy pass
+built-ins/Object/prototype/isPrototypeOf/length.js strict pass
+built-ins/Object/prototype/isPrototypeOf/name.js sloppy pass
+built-ins/Object/prototype/isPrototypeOf/name.js strict pass
+built-ins/Object/prototype/isPrototypeOf/not-a-constructor.js sloppy pass
+built-ins/Object/prototype/isPrototypeOf/not-a-constructor.js strict pass
+built-ins/Object/prototype/isPrototypeOf/null-this-and-object-arg-throws.js sloppy pass
+built-ins/Object/prototype/isPrototypeOf/null-this-and-object-arg-throws.js strict pass
+built-ins/Object/prototype/isPrototypeOf/null-this-and-primitive-arg-returns-false.js sloppy pass
+built-ins/Object/prototype/isPrototypeOf/null-this-and-primitive-arg-returns-false.js strict pass
+built-ins/Object/prototype/isPrototypeOf/this-value-is-in-prototype-chain-of-arg.js sloppy pass
+built-ins/Object/prototype/isPrototypeOf/this-value-is-in-prototype-chain-of-arg.js strict pass
+built-ins/Object/prototype/isPrototypeOf/undefined-this-and-object-arg-throws.js sloppy pass
+built-ins/Object/prototype/isPrototypeOf/undefined-this-and-object-arg-throws.js strict pass
+built-ins/Object/prototype/isPrototypeOf/undefined-this-and-primitive-arg-returns-false.js sloppy pass
+built-ins/Object/prototype/isPrototypeOf/undefined-this-and-primitive-arg-returns-false.js strict pass

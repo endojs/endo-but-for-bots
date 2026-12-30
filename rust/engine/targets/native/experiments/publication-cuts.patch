@@ -1,0 +1,161 @@
+--- a/rust/thixotrope-ironhorse-worker/src/main.rs
++++ b/rust/thixotrope-ironhorse-worker/src/main.rs
+@@ -556,8 +556,69 @@
+ }
+
+-fn verify_first_publication_sidecars(path: &str) -> Result<(), String> {
+-    for suffix in ["-wal", "-journal"] {
++// This code is applied only to the disposable fault-injection worker.
++struct PublicationCuts {
++    fault: String,
++    trace: PathBuf,
++    stage: PathBuf,
++}
++
++impl PublicationCuts {
++    fn for_heap(path: &str) -> Option<Self> {
++        if std::env::var("IH_SQLITE_HEAP").ok().as_deref() != Some(path) {
++            return None;
++        }
++        let fault = std::env::var("IH_SQLITE_FAULT").ok()?;
++        let trace = std::env::var_os("IH_SQLITE_TRACE")?;
++        let mut stage = trace.clone();
++        stage.push(".stage");
++        Some(Self {
++            fault,
++            trace: trace.into(),
++            stage: stage.into(),
++        })
++    }
++
++    fn arm(&self, op: &str) -> io::Result<bool> {
++        std::fs::write(&self.stage, op)?;
++        if self.fault != op {
++            return Ok(false);
++        }
++        let mut trace = OpenOptions::new()
++            .create(true)
++            .append(true)
++            .open(&self.trace)?;
++        writeln!(
++            trace,
++            r#"{{"role":"worker","op":"{op}","armed":true,"rc":1}}"#
++        )?;
++        Ok(true)
++    }
++
++    fn cut(&self, op: &str) -> Result<(), String> {
++        if self.arm(op).map_err(|e| format!("record {op}: {e}"))? {
++            std::process::exit(86);
++        }
++        Ok(())
++    }
++
++    fn stat(&self, path: &str, op: &str) -> io::Result<std::fs::Metadata> {
++        if self.arm(op)? {
++            return Err(io::Error::other("injected sidecar stat failure"));
++        }
++        std::fs::symlink_metadata(path)
++    }
++}
++
++fn verify_first_publication_sidecars(
++    path: &str,
++    cuts: Option<&PublicationCuts>,
++) -> Result<(), String> {
++    for (suffix, op) in [("-wal", "wal-stat"), ("-journal", "journal-stat")] {
+         let sidecar = format!("{path}{suffix}");
+-        match std::fs::symlink_metadata(&sidecar) {
++        let metadata = match cuts {
++            Some(cuts) => cuts.stat(&sidecar, op),
++            None => std::fs::symlink_metadata(&sidecar),
++        };
++        match metadata {
+             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+             Err(e) => return Err(format!("stat heap sidecar {sidecar}: {e}")),
+@@ -607,4 +668,5 @@
+     }
+     let mut stdout = io::stdout().lock();
++    let cuts = PublicationCuts::for_heap(&path);
+     let final_reply = serve_heap(
+         io::stdin().lock(),
+@@ -615,4 +677,5 @@
+         &limits,
+         next_token,
++        cuts.as_ref(),
+     )?;
+     if let Some(checkpoint) = final_reply {
+@@ -620,5 +683,5 @@
+         // Do not acknowledge an image the supervisor cannot rename alone.
+         if checkpoint.first_publication {
+-            verify_first_publication_sidecars(&path)?;
++            verify_first_publication_sidecars(&path, cuts.as_ref())?;
+         } else if Path::new(&format!("{path}-wal"))
+             .try_exists()
+@@ -640,4 +703,5 @@
+     limits: &WorkerLimits,
+     mut next_token: CommitToken,
++    cuts: Option<&PublicationCuts>,
+ ) -> Result<Option<ClosingCheckpoint>, String> {
+     reply(
+@@ -711,4 +775,5 @@
+
+             let first_publication = first_checkpoint && close;
++            let publication_cuts = cuts.filter(|_| first_publication);
+             first_checkpoint = false;
+             session.set_token_source(Box::new(ReservedToken(Some(next_token))));
+@@ -716,13 +781,25 @@
+                 let mut store = store.borrow_mut();
+                 if first_publication {
++                    if let Some(cuts) = publication_cuts {
++                        cuts.cut("before-delete")?;
++                    }
+                     store
+                         .begin_first_publication()
+                         .map_err(|e| format!("begin first publication: {e:?}"))?;
++                    if let Some(cuts) = publication_cuts {
++                        cuts.cut("after-delete")?;
++                    }
+                 }
+                 checkpoint(&mut session, signature, &mut store)?;
+                 if first_publication {
++                    if let Some(cuts) = publication_cuts {
++                        cuts.cut("before-wal")?;
++                    }
+                     store
+                         .finish_first_publication()
+                         .map_err(|e| format!("finish first publication: {e:?}"))?;
++                    if let Some(cuts) = publication_cuts {
++                        cuts.cut("after-wal")?;
++                    }
+                 }
+             }
+@@ -779,5 +856,22 @@
+     // Disconnect and ordinary incremental close discard speculative state.
+     drop(session);
++    let publication_cuts = cuts.filter(|_| {
++        final_reply
++            .as_ref()
++            .is_some_and(|reply| reply.first_publication)
++    });
++    if let Some(cuts) = publication_cuts {
++        cuts.cut("before-close")?;
++    }
++    // Exercise the real close refusal while another owner holds the store.
++    let extra_owner = match publication_cuts {
++        Some(cuts) if cuts.arm("close-busy").map_err(|e| e.to_string())? => Some(Rc::clone(&store)),
++        _ => None,
++    };
+     close_store(store)?;
++    drop(extra_owner);
++    if let Some(cuts) = publication_cuts {
++        cuts.cut("after-close")?;
++    }
+     Ok(final_reply)
+ }
+@@ -1243,4 +1337,5 @@
+             &limits,
+             next_token,
++            None,
+         )
+         .unwrap()

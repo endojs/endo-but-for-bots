@@ -1,0 +1,5 @@
+# engine=ironhorse features=default corpus=built-ins/StringIteratorPrototype tip=be13516fb6441b950ba8a3df97eb34062c186972
+built-ins/StringIteratorPrototype/Symbol.toStringTag.js sloppy pass
+built-ins/StringIteratorPrototype/Symbol.toStringTag.js strict pass
+built-ins/StringIteratorPrototype/ancestry.js sloppy pass
+built-ins/StringIteratorPrototype/ancestry.js strict pass

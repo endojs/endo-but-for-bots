@@ -45,7 +45,11 @@ const handleActiveSessionMessageData = (
       `Unexpected error while processing active session message:`,
       err,
     );
+    // Tell the peer why the session ends, then abort the session the same
+    // way a received op:abort or a closed socket does, so that every
+    // outstanding promise rejects and later sends fail at once.
     sendAbortAndClose(connection, 'internal error');
+    session.ocapn.abort(/** @type {Error} */ (err));
     sessionManager.endSession(session);
   }
 };
@@ -182,6 +186,7 @@ const makeSessionManager = () => {
  * networks (Noise) typically don't.
  *
  * @param {object} options
+ * @param {(length: number) => Uint8Array} [options.randomBytes] Explicit entropy source for keys and gifts.
  * @param {OcapnCodec} options.codec
  * @param {AnyNetwork | NetworkFactory} options.network
  * @param {NonceLocator} [options.locator]
@@ -200,6 +205,7 @@ const makeSessionManager = () => {
  */
 export const makeOcapn = async ({
   codec,
+  randomBytes,
   network: networkArg,
   locator = new Map(),
   debugLabel = 'ocapn',
@@ -221,7 +227,7 @@ export const makeOcapn = async ({
       'makeOcapn: `network` is required (pass an `OcapnNoiseNetwork` from `@endo/ocapn-noise`, or a legacy `NetLayer`)',
     );
   }
-  const cryptography = makeCryptography(codec);
+  const cryptography = makeCryptography(codec, randomBytes);
 
   /**
    * @param {OcapnLocation} myLocation
@@ -625,6 +631,12 @@ export const makeOcapn = async ({
                 /** @type {NonNullable<import('./types.js').SessionHooks['onExport']>} */ (
                   sessionHooks.onExport
                 )(connection, slot, value)),
+            onExportReleased:
+              sessionHooks.onExportReleased &&
+              (slot =>
+                /** @type {NonNullable<import('./types.js').SessionHooks['onExportReleased']>} */ (
+                  sessionHooks.onExportReleased
+                )(connection, slot)),
             onImport:
               sessionHooks.onImport &&
               ((slot, value) =>

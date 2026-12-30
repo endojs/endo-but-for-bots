@@ -4,17 +4,19 @@
 //! question 6 (the matcher is ported as an engine-internal module; the
 //! JavaScript `RegExp` surface is child 9's integration).
 //!
-//! It delivers the two halves of the pin's engine:
+//! It provides compilation, validation, and matching:
 //!
-//! - [`compile`] — the `fxCompileRegExp` pipeline: recursive-descent
+//! - [`compile()`] — the `fxCompileRegExp` pipeline: recursive-descent
 //!   parse into a term tree, a `measure` pass assigning each term its
 //!   byte offset, and a `code` pass emitting the integer step stream.
 //!   The compile meter (`XS_PARSE_REGEXP_METERING`) is carried through so
-//!   child 9 can calibrate end-to-end.
+//!   the JavaScript surface can retain compilation charges.
+//! - [`validate`] — the same grammar, resource limits, and logical work
+//!   charges, without allocating a code buffer or constructing a program.
 //! - [`match_regexp`] — the `fxMatchRegExp` backtracking VM over that
 //!   step stream, metering `XS_REGEXP_METERING` per dispatched step.
 //!
-//! Both are `#![forbid(unsafe_code)]`: the arena/`Vec` model removes the
+//! The crate is `#![forbid(unsafe_code)]`: the arena/`Vec` model removes the
 //! raw pointers XS uses, so the compiler and matcher are compiler-checked
 //! memory-safe. Only `xs-oracle` (the dev/CI differential harness)
 //! links C.
@@ -41,8 +43,7 @@
 //! word applies to the enclosed disjunction and is restored at the sequel step
 //! (the matcher's `cxModifiersStep`). Every remaining deferred surface is a
 //! **named** [`compile::CompileError::Unsupported`], never a wrong meter or a
-//! wrong value: outside `u`/`v`/a group name, an astral code point in the
-//! pattern (which XS splits into surrogates, a path this stage does not emit).
+//! wrong value.
 
 mod charcase;
 mod encoding;
@@ -54,12 +55,30 @@ pub mod compile;
 pub mod matcher;
 pub mod unicode;
 
-pub use compile::{compile, CompileError, Program};
+pub use compile::{
+    compile, compile_checked, compile_units_checked, validate, validate_checked,
+    validate_units_checked, CompileError, CompileOutcome, Program, ValidationOutcome,
+    COMPILE_CHECK_STRIDE, MAX_NESTING_DEPTH,
+};
 pub use flags::{
     XS_REGEXP_D, XS_REGEXP_G, XS_REGEXP_I, XS_REGEXP_M, XS_REGEXP_N, XS_REGEXP_S, XS_REGEXP_U,
     XS_REGEXP_V, XS_REGEXP_Y,
 };
-pub use matcher::{match_regexp, MatchOutcome};
+pub use matcher::{
+    match_regexp, match_regexp_budgeted, match_regexp_checked, MatchOutcome, MATCH_CHECK_STRIDE,
+};
+pub use opcode::{XS_PARSE_REGEXP_METERING, XS_REGEXP_METERING};
+
+/// Whether `code_point` has the Unicode `Soft_Dotted` property, from the same
+/// endpoint set `\p{Soft_Dotted}` matches. String casing reads it for the
+/// Lithuanian `After_Soft_Dotted` context of `SpecialCasing.txt`.
+pub fn is_soft_dotted(code_point: u32) -> bool {
+    let Ok(code_point) = i32::try_from(code_point) else {
+        return false;
+    };
+    unicode_property::lookup("Soft_Dotted", None)
+        .is_some_and(|endpoints| endpoints.partition_point(|&e| e <= code_point) % 2 == 1)
+}
 
 /// The result of compiling and running one pattern: a convenience over
 /// [`compile`] + [`match_regexp`] mirroring what the oracle shim returns,
@@ -209,7 +228,7 @@ mod tests {
         assert_eq!(r.outcome.captures[1], (-1, -1)); // left group unset
         assert_eq!(r.outcome.captures[2], (0, 1)); // right group matched "y"
         assert_eq!(r.outcome.names, vec![2]); // slot 0 → capture 2
-        // The other branch: "x" matches the left group.
+                                              // The other branch: "x" matches the left group.
         let r2 = run("(?<a>x)|(?<a>y)", "", "x", 0).expect("compiles");
         assert_eq!(r2.outcome.names, vec![1]);
         assert_eq!(r2.outcome.captures[1], (0, 1));
@@ -271,6 +290,26 @@ mod tests {
     }
 
     #[test]
+    fn cesu8_subject_distinguishes_code_units_by_unicode_mode() {
+        let subject = [0xED, 0xA0, 0xBD, 0xED, 0xB8, 0x80];
+
+        let plain = compile(".", "").expect("plain dot compiles");
+        let plain_match = match_regexp(&plain, &subject, 0);
+        assert!(plain_match.matched);
+        assert_eq!(plain_match.captures[0], (0, 3));
+
+        let unicode = compile(".", "u").expect("unicode dot compiles");
+        let unicode_match = match_regexp(&unicode, &subject, 0);
+        assert!(unicode_match.matched);
+        assert_eq!(unicode_match.captures[0], (0, 6));
+
+        let literal = compile("😀", "").expect("astral literal compiles as surrogates");
+        let literal_match = match_regexp(&literal, &subject, 0);
+        assert!(literal_match.matched);
+        assert_eq!(literal_match.captures[0], (0, 6));
+    }
+
+    #[test]
     fn u_flag_braced_escape_and_astral_class() {
         // `\u{1F600}` is the same astral scalar; a class range spanning astral
         // matches it, and one just outside does not.
@@ -311,6 +350,8 @@ mod tests {
 
     #[test]
     fn v_flag_sets_and_string_properties_execute() {
+        assert!(!caps("[]", "v", "A").0);
+        assert!(caps("[^]", "v", "A").0);
         assert!(caps("abc", "v", "abc").0);
         assert!(caps("\\p{Script=Greek}+", "v", "\u{03B1}\u{03B2}").0);
         assert!(caps("[\\p{ASCII}]", "v", "A").0);
@@ -327,7 +368,12 @@ mod tests {
         assert!(caps("\\p{sc=Grek}", "u", "\u{03B1}").0);
         assert!(caps("\\p{Script_Extensions=Hira}", "u", "\u{30FC}").0);
         assert!(caps("\\P{ASCII}", "u", "\u{00E9}").0);
-        assert!(!caps("^\\P{Lowercase_Letter}$", "iu", "A").0);
+        assert!(caps("^\\P{Lowercase_Letter}$", "iu", "A").0);
+        assert!(!caps("^\\P{Lowercase_Letter}$", "iv", "A").0);
+        assert!(caps("^\\p{Uppercase_Letter}$", "iu", "a").0);
+        assert!(caps("^\\p{Uppercase_Letter}$", "iv", "a").0);
+        assert!(caps("^\\P{Uppercase_Letter}$", "iu", "A").0);
+        assert!(!caps("^\\P{Uppercase_Letter}$", "iv", "A").0);
         assert!(matches!(
             compile("\\p{letter}", "u"),
             Err(CompileError::Syntax(_))
@@ -401,7 +447,7 @@ mod tests {
         // `(?i:...)` folds only inside the group.
         assert!(caps("(?i:a)b", "", "Ab").0);
         assert!(!caps("(?i:a)b", "", "AB").0); // the trailing `b` stays case-sensitive
-        // `(?-i:...)` removes folding inside an `i` pattern.
+                                               // `(?-i:...)` removes folding inside an `i` pattern.
         assert!(caps("a(?-i:b)", "i", "Ab").0);
         assert!(!caps("a(?-i:b)", "i", "AB").0);
         // `(?s:.)` makes `.` match a newline only inside the group.
@@ -473,15 +519,30 @@ mod tests {
             assert!(!accepts(r"\P{Bar}", flags), "unknown \\P property /{flags}");
             // A valid general-category property compiles in every mode.
             assert!(accepts(r"\p{L}", flags), "valid \\p{{L}} /{flags}");
-            assert!(accepts(r"[\p{Nd}]", flags), "valid class \\p{{Nd}} /{flags}");
+            assert!(
+                accepts(r"[\p{Nd}]", flags),
+                "valid class \\p{{Nd}} /{flags}"
+            );
         }
         // In non-Unicode mode a property escape is a real charset, not the two
         // literal characters `p{L}` — it must match a letter and reject `p`.
-        assert!(caps(r"\p{L}", "", "A").0, "\\p{{L}} matches a letter (non-u)");
-        assert!(!caps(r"\p{L}", "", "5").0, "\\p{{L}} rejects a digit (non-u)");
-        assert!(!caps(r"\p{L}", "", "{").0, "\\p{{L}} is not literal p{{L}} (non-u)");
+        assert!(
+            caps(r"\p{L}", "", "A").0,
+            "\\p{{L}} matches a letter (non-u)"
+        );
+        assert!(
+            !caps(r"\p{L}", "", "5").0,
+            "\\p{{L}} rejects a digit (non-u)"
+        );
+        assert!(
+            !caps(r"\p{L}", "", "{").0,
+            "\\p{{L}} is not literal p{{L}} (non-u)"
+        );
         // The v-mode string-property table stays gated on `v`.
-        assert!(!accepts(r"\p{Emoji_Keycap_Sequence}", ""), "string prop only in v");
+        assert!(
+            !accepts(r"\p{Emoji_Keycap_Sequence}", ""),
+            "string prop only in v"
+        );
     }
 
     #[test]
@@ -549,9 +610,18 @@ mod tests {
         // to repeat). Locking XS's stricter reality, not the spec's.
         for flags in ["", "u", "v"] {
             assert!(!accepts(r"(?=x)*", flags), "quantified lookahead /{flags}");
-            assert!(!accepts(r"(?!x)+", flags), "quantified neg-lookahead /{flags}");
-            assert!(!accepts(r"(?<=x)*", flags), "quantified lookbehind /{flags}");
-            assert!(!accepts(r"(?<!x)?", flags), "quantified neg-lookbehind /{flags}");
+            assert!(
+                !accepts(r"(?!x)+", flags),
+                "quantified neg-lookahead /{flags}"
+            );
+            assert!(
+                !accepts(r"(?<=x)*", flags),
+                "quantified lookbehind /{flags}"
+            );
+            assert!(
+                !accepts(r"(?<!x)?", flags),
+                "quantified neg-lookbehind /{flags}"
+            );
         }
         assert!(!accepts(r"\b*", ""), "quantified word boundary");
         // A bare, unquantified assertion is of course fine.

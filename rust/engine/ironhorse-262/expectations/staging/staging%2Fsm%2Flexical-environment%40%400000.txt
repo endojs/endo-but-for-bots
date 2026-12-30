@@ -1,0 +1,40 @@
+# engine=ironhorse features=default corpus=staging/sm/lexical-environment tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/lexical-environment/block-scoped-functions-annex-b-arguments.js sloppy skip:shared-test262-failure
+staging/sm/lexical-environment/block-scoped-functions-annex-b-eval.js sloppy skip:shared-positive-test-failure
+staging/sm/lexical-environment/block-scoped-functions-annex-b-generators.js sloppy pass
+staging/sm/lexical-environment/block-scoped-functions-annex-b-if.js sloppy skip:shared-positive-test-failure
+staging/sm/lexical-environment/block-scoped-functions-annex-b-label.js sloppy skip:shared-positive-test-failure
+staging/sm/lexical-environment/block-scoped-functions-annex-b-notapplicable.js sloppy skip:shared-positive-test-failure
+staging/sm/lexical-environment/block-scoped-functions-annex-b-parameter.js sloppy skip:shared-positive-test-failure
+staging/sm/lexical-environment/block-scoped-functions-annex-b-same-name.js sloppy skip:shared-test262-failure
+staging/sm/lexical-environment/block-scoped-functions-annex-b-with.js sloppy skip:shared-positive-test-failure
+staging/sm/lexical-environment/block-scoped-functions-annex-b.js sloppy skip:shared-positive-test-failure
+staging/sm/lexical-environment/block-scoped-functions-deprecated-redecl.js sloppy skip:shared-positive-test-failure
+staging/sm/lexical-environment/block-scoped-functions-hoisted-tdz.js sloppy pass
+staging/sm/lexical-environment/block-scoped-functions-strict.js strict pass
+staging/sm/lexical-environment/bug-1216623.js sloppy pass
+staging/sm/lexical-environment/bug-1216623.js strict pass
+staging/sm/lexical-environment/catch-body.js sloppy pass
+staging/sm/lexical-environment/catch-body.js strict pass
+staging/sm/lexical-environment/const-declaration-in-for-loop.js sloppy pass
+staging/sm/lexical-environment/const-declaration-in-for-loop.js strict pass
+staging/sm/lexical-environment/eval-has-lexical-environment.js sloppy pass
+staging/sm/lexical-environment/for-loop-with-bindings-added-at-runtime.js sloppy pass
+staging/sm/lexical-environment/for-loop-with-bindings-added-at-runtime.js strict pass
+staging/sm/lexical-environment/for-loop.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected a SyntaxError to be thrown but no exception was thrown at all"
+staging/sm/lexical-environment/for-loop.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected a SyntaxError to be thrown but no exception was thrown at all"
+staging/sm/lexical-environment/implicit-this-in-with.js sloppy pass
+staging/sm/lexical-environment/unscopables-basics.js sloppy fail:"error-message-differs:ReferenceError: oracle=\"ReferenceError: get v: not initialized yet\" ironhorse=\"ReferenceError: get v: undefined variable\""
+staging/sm/lexical-environment/unscopables-closures.js sloppy pass
+staging/sm/lexical-environment/unscopables-const.js sloppy pass
+staging/sm/lexical-environment/unscopables-delete.js sloppy pass
+staging/sm/lexical-environment/unscopables-getters.js sloppy pass
+staging/sm/lexical-environment/unscopables-global.js sloppy pass
+staging/sm/lexical-environment/unscopables-ignored.js sloppy pass
+staging/sm/lexical-environment/unscopables-miss.js sloppy pass
+staging/sm/lexical-environment/unscopables-mutation-frozen.js sloppy skip:shared-test262-failure
+staging/sm/lexical-environment/unscopables-proto.js sloppy fail:"ironhorse failed a harness assertion the oracle passed: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/lexical-environment/unscopables-proxy.js sloppy pass
+staging/sm/lexical-environment/unscopables-tdz.js sloppy pass
+staging/sm/lexical-environment/var-in-catch-body-annex-b-eval.js sloppy skip:shared-positive-test-failure
+staging/sm/lexical-environment/with-global-ignores-global-let-variables.js sloppy pass

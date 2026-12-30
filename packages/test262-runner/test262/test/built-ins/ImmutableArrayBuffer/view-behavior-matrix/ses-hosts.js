@@ -11,6 +11,12 @@ features: [ses-xs-parity,immutable-arraybuffer]
 // Node+SES   immutable, emulated    emulated, frozen           emulated, frozen
 // XS+SES     mutable, genuine       genuine, read/write        genuine, read/write
 // XS+SES     immutable, genuine     genuine, frozen            genuine, frozen
+// IH+SES     mutable, genuine       genuine, read/write        genuine, read/write
+// IH+SES     immutable, genuine     genuine, frozen            genuine, frozen
+//
+// Ironhorse takes the genuine row, measured field by field rather than
+// assumed from XS: its native immutable-buffer surface makes the shim a no-op,
+// so the SES prelude preserves genuine views.
 //
 // The shared harness also has the genuine-immutable branches needed when an
 // engine supplies the complete proposal surface. Changing either expectation
@@ -25,6 +31,16 @@ var expectedByEnvironment = {
     immutableArrayViewCanBeFrozen: true,
     immutableDataViewConstructs: true,
     immutableDataViewIsEmulated: true,
+  },
+  'ironhorse-ses': {
+    environment: 'Ironhorse+SES',
+    hasImmutableAccessor: true,
+    hasImmutableArrayBuffer: true,
+    immutableBufferTag: '[object ArrayBuffer]',
+    immutableArrayViewIsEmulated: false,
+    immutableArrayViewCanBeFrozen: true,
+    immutableDataViewConstructs: true,
+    immutableDataViewIsEmulated: false,
   },
   'xs-ses': {
     environment: 'XS+SES',

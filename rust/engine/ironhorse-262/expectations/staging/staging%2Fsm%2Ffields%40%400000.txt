@@ -1,0 +1,14 @@
+# engine=ironhorse features=default corpus=staging/sm/fields tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/fields/await-identifier-module-1.js sloppy pass
+staging/sm/fields/await-identifier-module-2.js sloppy skip:negative-oracle-unexpected
+staging/sm/fields/await-identifier-module-3.js sloppy pass
+staging/sm/fields/await-identifier-script.js sloppy pass
+staging/sm/fields/await-identifier-script.js strict pass
+staging/sm/fields/bug1587574.js sloppy skip:shared-test262-failure
+staging/sm/fields/bug1587574.js strict skip:shared-test262-failure
+staging/sm/fields/init-order.js sloppy pass
+staging/sm/fields/init-order.js strict pass
+staging/sm/fields/numeric-fields.js sloppy skip:shared-positive-test-failure
+staging/sm/fields/numeric-fields.js strict skip:shared-positive-test-failure
+staging/sm/fields/scopes.js sloppy pass
+staging/sm/fields/scopes.js strict pass

@@ -63,7 +63,8 @@ List the repository's branches as refs.
 
 Render a textual diff.
 Options are `cached`, `base`, `head`, and either `entries` (PathEntry
-capabilities minted for this worktree) or `paths`.
+capabilities minted for this worktree) or `paths` (worktree-relative strings
+resolved through this worktree's mount; the worktree root is not a path).
 
 ## log(options?) -> Promise<GitCommit[]>
 
@@ -100,6 +101,21 @@ Prefer filesystemAt(ref) for general historical reads.
 Get a read-only Filesystem pinned to the tree a revision resolves to.
 Later movement of the ref does not affect the returned view, and two
 revisions with the same tree share one memoized capability.
+
+## followRootChanges(options?) -> PassableReader<GitRootChange>
+
+Follow every published commit that replaces the repository root.
+The first value is a snapshot of the current commit, or `position: null` for
+an unborn repository. Later values are chained transitions carrying the commit
+object id, complete-tree identity, and an immutable filesystem rooted at that
+tree. A rejected `options.cancelled` promise closes only this follower.
+
+## followLatestRoot(options?) -> PassableReader<GitRootSnapshot>
+
+Follow the latest published repository root with bounded retention.
+The first value is the current snapshot. A slow reader may skip intermediate
+commits and observes the skipped range as a revision jump. A rejected
+`options.cancelled` promise closes only this follower.
 
 ## readOnly() -> Git
 
@@ -170,7 +186,8 @@ Merge a revision into the current branch.
 
 Stash worktree changes and return the resulting stash reference.
 Options are `message`, `includeUntracked`, and either `entries` or
-`paths`.
+`paths` (worktree-relative strings resolved through this worktree's mount; the
+worktree root is not a path).
 
 ## stashApply(index?) -> Promise<void>
 
@@ -256,7 +273,7 @@ surface used by content-addressed readers.
 
 Get documentation for this interface or a specific method.
 - help() returns an overview of the interface
-- help("fetch") returns documentation for the fetch method
+- help("bytes") returns documentation for the bytes method
 
 ## streamBase64(syndicationPromise) -> Promise
 
@@ -271,16 +288,31 @@ Read the complete blob as UTF-8 text.
 
 Read the complete blob as UTF-8 text and parse it as JSON.
 
-## getInfo() -> Promise<{ algorithm, hash, size }>
+## sha256() -> Promise<string>
 
-Get the blob's content-address identity and byte length.
-The result carries `algorithm` ("sha256"), a base64 `hash`, and `size` as a
-bigint.
+Return the SHA-256 digest of the selected bytes as base64.
 
-## fetch(offset, length) -> Promise<PassableBytesReader>
+## size() -> Promise<bigint>
 
-Read a byte window from the blob.
-The range is `[offset, offset + length)`, clamped at end of file.
+Return the selected byte length.
+
+## bytes() -> Promise<PassableBytesReader>
+
+Stream all selected bytes.
+
+## byteRange(start, end) -> GitBlob
+
+Attenuate to the half-open byte interval `[start, end)` of this blob.
+Returns a new GitBlob with exactly the authority to read the selected bytes;
+ranges compose (a range of a range intersects) and `start === end` selects an
+empty blob. Construction reads no bytes, so it resolves synchronously.
+
+## textRange(startLine, endLine) -> Promise<GitBlob>
+
+Attenuate to lines `[startLine, endLine)` (0-based, end-exclusive, LF
+boundaries, CRLF preserved) of the blob's bytes.
+Returns a new GitBlob over the corresponding byte slice; it reads bytes to find
+the line boundaries, so it resolves asynchronously.
 
 # GitRemote - A policy-bound remote fetch, pull, and push capability.
 
@@ -302,6 +334,24 @@ Get documentation for this interface or a specific method.
 ## inspect() -> Promise<RemoteSnapshot>
 
 Read the remote's name, URL, and current policy.
+Throws once the remote has been revoked.
+
+## credentialHealth() -> Promise<RemoteCredentialHealth>
+
+Report whether the credential this remote would push with is usable,
+without using it.
+A credential holds its material in process memory, so a daemon restart
+leaves the record unavailable and the next push would otherwise be the
+first thing to say so.
+`required: false` is the whole answer for a remote that needs no
+credential; otherwise the result carries `kind`, `audience`, `available`,
+and `revoked`.
+`revoked: true` means "unusable until rotated", not "an operator
+deliberately revoked this": a credential rebuilt after a restart starts out
+revoked too, so this reports whether the credential works and never why it
+does not.
+This reports health only and never the credential material, which is why
+it is separate from inspect(), whose snapshot is policy alone.
 Throws once the remote has been revoked.
 
 ## fetch(options?) -> Promise<RemoteOperationResult>

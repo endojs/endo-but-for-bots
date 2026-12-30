@@ -12,7 +12,7 @@
 //! computron agreement is advisory telemetry, not asserted here.
 //!
 //! The re-entrant `Reflect.apply`/`Reflect.construct` are NOT exercised here:
-//! they self-name an honest `Halt::Unsupported` this child (their
+//! they self-name an honest `Halt::NotImplemented` this child (their
 //! spread-argument trampoline metering is a later increment), so a dual-run of
 //! them would not `BothComplete` on ironhorse — the gap is documented, not tested.
 
@@ -151,6 +151,22 @@ fn reflect_get() {
     );
 }
 
+#[test]
+fn reflect_get_and_has_dispatch_array_exotics() {
+    assert_result_agrees(
+        "var a=[1,,3]; [Reflect.get(a,'length'),Reflect.get(a,'0'),Reflect.has(a,'1'),Reflect.has(a,'2')].join(',')",
+    );
+    assert_result_agrees(
+        "var a=[]; Object.defineProperty(Array.prototype,'answer',{get:function(){return this.mark},configurable:true}); var value=Reflect.get(a,'answer',{mark:7}); delete Array.prototype.answer; value",
+    );
+    assert_result_agrees(
+        "(function(){return Reflect.get(arguments,'length')+','+Reflect.has(arguments,'0')})(1)",
+    );
+    assert_result_agrees(
+        "var s=Object('ab'); Reflect.get(s,'1')+','+Reflect.has(s,'0')+','+Reflect.get(s,'length')",
+    );
+}
+
 // -------------------------------------------------------------------------
 // §5  `set` / `deleteProperty` — the mutating reflections, boolean-returning.
 // -------------------------------------------------------------------------
@@ -218,7 +234,9 @@ fn reflect_extensibility_and_symbol_statics() {
     assert_result_agrees(
         "var o={}; Reflect.preventExtensions(o); Reflect.isExtensible(o)+'|'+Reflect.set(o,'x',1)",
     );
-    assert_result_agrees("var s=Symbol(); var o={}; o[s]=1; Object.getOwnPropertySymbols(o).length");
+    assert_result_agrees(
+        "var s=Symbol(); var o={}; o[s]=1; Object.getOwnPropertySymbols(o).length",
+    );
 }
 
 #[test]

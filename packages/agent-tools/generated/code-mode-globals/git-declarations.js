@@ -45,6 +45,21 @@ type GitDiffOptions = {
     paths?: string[];
 };
 type GitFilesystem = GitExtendedFilesystem;
+type GitFollowRootOptions = {
+    cancelled?: Promise<never>;
+};
+type GitERef<T> = T | Promise<T>;
+type GitPassableReader<TRead = unknown, TReadReturn = unknown> = {
+    stream: (synPromise: GitERef<GitStreamNode<undefined, TReadReturn>>) => Promise<GitStreamNode<TRead, TReadReturn>>;
+    readPattern: () => unknown | undefined;
+    readReturnPattern: () => unknown | undefined;
+};
+type GitRootSnapshot = {
+    type: 'snapshot';
+    revision: bigint;
+    position: GitCommitPosition | null;
+};
+type GitRootChange = GitRootSnapshot | GitRootTransition;
 type GitLogOptions = {
     maxCount?: number;
     ref?: GitRef | string;
@@ -67,6 +82,8 @@ type GitReadOnlyEndoGit = {
     stashShow: (index?: number) => Promise<string>;
     tree: (ref: GitRef | string) => Promise<GitTree>;
     filesystemAt: (ref: GitRef | string) => Promise<GitFilesystem>;
+    followRootChanges: (options?: GitFollowRootOptions) => GitERef<GitPassableReader<GitRootChange, undefined>>;
+    followLatestRoot: (options?: GitFollowRootOptions) => GitERef<GitPassableReader<GitRootSnapshot, undefined>>;
     readOnly: () => GitReadOnlyEndoGit;
     scope: (name: 'reader') => GitReadOnlyEndoGit;
 };
@@ -109,20 +126,33 @@ type GitWorktreeEntry = {
     locked: boolean;
     prunable: boolean;
 };
-type GitERef<T> = T | Promise<T>;
 type GitPassableBytesReader<TReadReturn = undefined> = {
+    stream?: (synPromise: GitERef<GitStreamNode<unknown, TReadReturn>>) => Promise<GitStreamNode<Uint8Array, TReadReturn>>;
     streamBase64: (synPromise: GitERef<GitStreamNode<unknown, TReadReturn>>) => Promise<GitStreamNode<string, TReadReturn>>;
     readReturnPattern: () => unknown | undefined;
+};
+type GitBlobRef = {
+    sha256: () => Promise<string>;
+    size: () => Promise<bigint>;
+    bytes: () => GitERef<GitPassableBytesReader>;
+    text: () => Promise<string>;
+    json: () => Promise<unknown>;
+    byteRange: (start: bigint, end: bigint) => GitBlobRef;
+    textRange: (startLine: number, endLine: number) => Promise<GitBlobRef>;
+    help: (method?: string) => string;
+};
+type GitStreamEndpointClose = {
+    close: () => Promise<void>;
+};
+type GitPassableBytesWriter<TWriteReturn = undefined> = {
+    streamBase64: (synPromise: GitERef<GitStreamNode<string, TWriteReturn>>) => Promise<GitStreamNode<undefined, TWriteReturn>>;
+    writeReturnPattern: () => unknown | undefined;
 };
 type GitDirectoryPage = {
     entries: GitDirectoryEntry[];
     atEnd: boolean;
 };
-type GitPassableReader<TRead = unknown, TReadReturn = unknown> = {
-    stream: (synPromise: GitERef<GitStreamNode<undefined, TReadReturn>>) => Promise<GitStreamNode<TRead, TReadReturn>>;
-    readPattern: () => unknown | undefined;
-    readReturnPattern: () => unknown | undefined;
-};
+type GitCloseablePassableReader<TRead = unknown, TReadReturn = unknown> = GitPassableReader<TRead, TReadReturn> & GitStreamEndpointClose;
 type GitDirectoryEntry = {
     name: string;
     kind: 'file';
@@ -235,7 +265,7 @@ type GitExtendedFile = {
 };
 type GitCursor = {
     read: (limit?: bigint) => Promise<GitDirectoryPage>;
-    stream: () => GitERef<GitPassableReader<GitDirectoryEntry>>;
+    stream: () => GitERef<GitCloseablePassableReader<GitDirectoryEntry>>;
     toArray: () => Promise<GitDirectoryEntry[]>;
     skip: (n: bigint) => Promise<void>;
     rewind: () => Promise<void>;
@@ -250,8 +280,8 @@ type GitOpenFileOptions = {
     append?: boolean;
 };
 type GitOpenFile = {
-    read: (offset?: bigint, length?: bigint) => GitERef<GitPassableBytesReader>;
-    write: (offset?: bigint) => GitERef<GitPassableBytesWriter>;
+    read: (offset?: bigint, length?: bigint) => GitERef<GitCloseablePassableBytesReader>;
+    write: (offset?: bigint) => GitERef<GitCloseablePassableBytesWriter>;
     truncate: (size: bigint) => Promise<void>;
     fsync: () => Promise<void>;
     lock: (opts: GitLockOpts) => GitERef<GitLock>;
@@ -265,21 +295,6 @@ type GitOpenFile = {
 type GitWatchFromResult = {
     cursor: GitCursor;
     watcher: GitNodeWatcher;
-};
-type GitPassableBytesWriter<TWriteReturn = undefined> = {
-    streamBase64: (synPromise: GitERef<GitStreamNode<string, TWriteReturn>>) => Promise<GitStreamNode<undefined, TWriteReturn>>;
-    writeReturnPattern: () => unknown | undefined;
-};
-type GitBlobRef = {
-    getInfo: () => {
-        algorithm: string;
-        hash: string;
-        size: bigint;
-    };
-    fetch: (offset: bigint, length: bigint) => GitERef<GitPassableBytesReader>;
-    text: () => Promise<string>;
-    json: () => Promise<unknown>;
-    help: (method?: string) => string;
 };
 type GitFilesystemStats = {
     blockSize?: bigint;
@@ -298,6 +313,22 @@ type GitExtendedFilesystem = {
     brands: () => Promise<ReadonlySet<bigint> | readonly bigint[]>;
     help: (method?: string) => string;
 };
+type GitTreeRef = {
+    algorithm: string;
+    hash: string;
+};
+type GitRemotableFilesystem = GitFilesystem & unknown;
+type GitRootTransition = {
+    type: 'transition';
+    fromRevision: bigint;
+    toRevision: bigint;
+    position: GitCommitPosition;
+};
+type GitCommitPosition = {
+    commitOid: string;
+    tree: GitTreeRef;
+    root: GitRemotableFilesystem;
+};
 type GitStatusEntry = {
     path: string;
     index: 'clean' | 'added' | 'modified' | 'deleted' | 'renamed' | 'copied' | 'conflicted';
@@ -308,11 +339,7 @@ type GitReadableTree = GitLiteReadableTree;
 type GitDirectoryWriteSource = GitReadableBlobSource | GitLiteReadableTree;
 type GitSnapshotTree = GitLiteReadableTree & {
     sha256: () => string;
-    getInfo: () => Promise<{
-        algorithm: string;
-        hash: string;
-        size: bigint;
-    }>;
+    size: () => Promise<bigint>;
 };
 type GitLitePathEntry = {
     segments: () => string[];
@@ -321,6 +348,8 @@ type GitLitePathEntry = {
     help: (method?: string) => string;
 };
 type GitLockType = 'shared' | 'exclusive';
+type GitCloseablePassableBytesReader<TReadReturn = undefined> = GitPassableBytesReader<TReadReturn> & GitStreamEndpointClose;
+type GitCloseablePassableBytesWriter<TWriteReturn = undefined> = GitPassableBytesWriter<TWriteReturn> & GitStreamEndpointClose;
 type GitLockOpts = {
     type: GitLockType;
     start?: bigint;
@@ -366,6 +395,8 @@ type GitPathEntryIssuer = GitLitePathEntryIssuer;`,
     detach: (ref: GitRef | string) => Promise<void>;
     diff: (options?: GitDiffOptions) => Promise<string>;
     filesystemAt: (ref: GitRef | string) => Promise<GitFilesystem>;
+    followLatestRoot: (options?: GitFollowRootOptions) => GitERef<GitPassableReader<GitRootSnapshot, undefined>>;
+    followRootChanges: (options?: GitFollowRootOptions) => GitERef<GitPassableReader<GitRootChange, undefined>>;
     help: (method?: string) => string;
     log: (options?: GitLogOptions) => Promise<GitCommit[]>;
     merge: (ref: GitRef | string, options?: {
@@ -480,18 +511,37 @@ type GitWorktreeEntry = {
 };
 type GitERef<T> = T | Promise<T>;
 type GitPassableBytesReader<TReadReturn = undefined> = {
+    stream?: (synPromise: GitERef<GitStreamNode<unknown, TReadReturn>>) => Promise<GitStreamNode<Uint8Array, TReadReturn>>;
     streamBase64: (synPromise: GitERef<GitStreamNode<unknown, TReadReturn>>) => Promise<GitStreamNode<string, TReadReturn>>;
     readReturnPattern: () => unknown | undefined;
 };
-type GitDirectoryPage = {
-    entries: GitDirectoryEntry[];
-    atEnd: boolean;
+type GitBlobRef = {
+    sha256: () => Promise<string>;
+    size: () => Promise<bigint>;
+    bytes: () => GitERef<GitPassableBytesReader>;
+    text: () => Promise<string>;
+    json: () => Promise<unknown>;
+    byteRange: (start: bigint, end: bigint) => GitBlobRef;
+    textRange: (startLine: number, endLine: number) => Promise<GitBlobRef>;
+    help: (method?: string) => string;
+};
+type GitStreamEndpointClose = {
+    close: () => Promise<void>;
+};
+type GitPassableBytesWriter<TWriteReturn = undefined> = {
+    streamBase64: (synPromise: GitERef<GitStreamNode<string, TWriteReturn>>) => Promise<GitStreamNode<undefined, TWriteReturn>>;
+    writeReturnPattern: () => unknown | undefined;
 };
 type GitPassableReader<TRead = unknown, TReadReturn = unknown> = {
     stream: (synPromise: GitERef<GitStreamNode<undefined, TReadReturn>>) => Promise<GitStreamNode<TRead, TReadReturn>>;
     readPattern: () => unknown | undefined;
     readReturnPattern: () => unknown | undefined;
 };
+type GitDirectoryPage = {
+    entries: GitDirectoryEntry[];
+    atEnd: boolean;
+};
+type GitCloseablePassableReader<TRead = unknown, TReadReturn = unknown> = GitPassableReader<TRead, TReadReturn> & GitStreamEndpointClose;
 type GitDirectoryEntry = {
     name: string;
     kind: 'file';
@@ -578,7 +628,7 @@ type GitExtendedFile = {
 };
 type GitCursor = {
     read: (limit?: bigint) => Promise<GitDirectoryPage>;
-    stream: () => GitERef<GitPassableReader<GitDirectoryEntry>>;
+    stream: () => GitERef<GitCloseablePassableReader<GitDirectoryEntry>>;
     toArray: () => Promise<GitDirectoryEntry[]>;
     skip: (n: bigint) => Promise<void>;
     rewind: () => Promise<void>;
@@ -593,8 +643,8 @@ type GitOpenFileOptions = {
     append?: boolean;
 };
 type GitOpenFile = {
-    read: (offset?: bigint, length?: bigint) => GitERef<GitPassableBytesReader>;
-    write: (offset?: bigint) => GitERef<GitPassableBytesWriter>;
+    read: (offset?: bigint, length?: bigint) => GitERef<GitCloseablePassableBytesReader>;
+    write: (offset?: bigint) => GitERef<GitCloseablePassableBytesWriter>;
     truncate: (size: bigint) => Promise<void>;
     fsync: () => Promise<void>;
     lock: (opts: GitLockOpts) => GitERef<GitLock>;
@@ -608,21 +658,6 @@ type GitOpenFile = {
 type GitWatchFromResult = {
     cursor: GitCursor;
     watcher: GitNodeWatcher;
-};
-type GitPassableBytesWriter<TWriteReturn = undefined> = {
-    streamBase64: (synPromise: GitERef<GitStreamNode<string, TWriteReturn>>) => Promise<GitStreamNode<undefined, TWriteReturn>>;
-    writeReturnPattern: () => unknown | undefined;
-};
-type GitBlobRef = {
-    getInfo: () => {
-        algorithm: string;
-        hash: string;
-        size: bigint;
-    };
-    fetch: (offset: bigint, length: bigint) => GitERef<GitPassableBytesReader>;
-    text: () => Promise<string>;
-    json: () => Promise<unknown>;
-    help: (method?: string) => string;
 };
 type GitFilesystemStats = {
     blockSize?: bigint;
@@ -656,6 +691,8 @@ type GitLitePathEntry = {
     help: (method?: string) => string;
 };
 type GitLockType = 'shared' | 'exclusive';
+type GitCloseablePassableBytesReader<TReadReturn = undefined> = GitPassableBytesReader<TReadReturn> & GitStreamEndpointClose;
+type GitCloseablePassableBytesWriter<TWriteReturn = undefined> = GitPassableBytesWriter<TWriteReturn> & GitStreamEndpointClose;
 type GitLockOpts = {
     type: GitLockType;
     start?: bigint;

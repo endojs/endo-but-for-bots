@@ -72,7 +72,9 @@ fn proxy_revocable_shape_and_revocation() {
 fn get_trap() {
     agrees("new Proxy({}, { get: function (t, k) { return k + '!'; } }).foo");
     agrees("new Proxy({ x: 5 }, {})['x']"); // trap absent -> forward to target
-    agrees("var seen; new Proxy({}, { get: function (t, k, r) { seen = k; return 1; } }).bar; seen");
+    agrees(
+        "var seen; new Proxy({}, { get: function (t, k, r) { seen = k; return 1; } }).bar; seen",
+    );
 }
 
 #[test]
@@ -90,6 +92,11 @@ fn has_trap_and_in_operator() {
     agrees("'foo' in new Proxy({}, { has: function () { return true; } })");
     agrees("'missing' in new Proxy({}, { has: function () { return false; } })");
     agrees("'k' in new Proxy({ k: 1 }, {})"); // forward
+    agrees(
+        "var target = Object.create([14]); var handler = { has: function (t, k) { \
+         return this === handler && t === target && k === '1' ? false : true; } }; \
+         var array = []; Object.setPrototypeOf(array, new Proxy(target, handler)); 1 in array",
+    );
 }
 
 #[test]
@@ -137,6 +144,19 @@ fn own_keys_trap_and_object_keys() {
         "var p = new Proxy({}, { ownKeys: function () { return [true]; } }); \
          var e; try { Object.keys(p); } catch (x) { e = x instanceof TypeError; } e",
     );
+}
+
+#[test]
+fn array_is_array_transparently_unwraps_proxies() {
+    for source in [
+        "Array.isArray(new Proxy([],{}))",
+        "Array.isArray(new Proxy(new Proxy([],{}),{}))",
+        "Array.isArray(new Proxy({},{}))",
+        "var hits=0;var p=new Proxy([],{get:function(){hits++}});Array.isArray(p)+':'+hits",
+        "var r=Proxy.revocable([],{});r.revoke();try{Array.isArray(r.proxy);false}catch(e){e instanceof TypeError}",
+    ] {
+        agrees(source);
+    }
 }
 
 // -------------------------------------------------------------------------
@@ -212,7 +232,9 @@ fn get_invariant_non_writable_non_configurable() {
 
 #[test]
 fn trap_not_callable_throws() {
-    agrees("var e; try { new Proxy({}, { get: 5 }).x; } catch (x) { e = x instanceof TypeError; } e");
+    agrees(
+        "var e; try { new Proxy({}, { get: 5 }).x; } catch (x) { e = x instanceof TypeError; } e",
+    );
 }
 
 // -------------------------------------------------------------------------
@@ -227,6 +249,16 @@ fn nested_proxy_forwarding() {
         "var inner = new Proxy({}, { get: function () { return 'inner'; } }); \
          new Proxy(inner, {}).anything",
     );
+    agrees(
+        "var inner = new Proxy({ foo: 2 }, {}); \
+         var outer = new Proxy(inner, { has: undefined }); \
+         ['foo' in outer, 'bar' in outer, Reflect.has(outer, 'foo')].join(',')",
+    );
+    agrees(
+        "var inner = new Proxy([1, 2], {}); \
+         var outer = new Proxy(inner, { has: undefined }); \
+         ['length' in Object.create(outer), '1' in outer, '2' in outer].join(',')",
+    );
 }
 
 #[test]
@@ -234,4 +266,62 @@ fn reflect_routes_through_traps() {
     agrees("Reflect.get(new Proxy({}, { get: function (t, k) { return k; } }), 'abc')");
     agrees("Reflect.has(new Proxy({}, { has: function () { return true; } }), 'z')");
     agrees("Reflect.ownKeys(new Proxy({ m: 1 }, {})).join(',')");
+}
+
+// -------------------------------------------------------------------------
+// A forwarding `defineProperty` trap redefines only what was asked (F085).
+// -------------------------------------------------------------------------
+
+/// The trap receives FromPropertyDescriptor of the requested descriptor, so
+/// forwarding it with `Reflect.defineProperty` changes only the fields the
+/// caller named. Ironhorse completed the descriptor with defaults, so
+/// `Object.freeze` through a forwarding Proxy wiped values and accessors, and
+/// one assignment made a property read-only. Each program reports the
+/// target's resulting own descriptors, which XS and V8 agree on. XS passes
+/// a completed descriptor on the [[Set]] path and adds the absent half of an
+/// accessor pair, so `{ set: undefined }` drops a getter there;
+/// `xs_departures.rs` records both.
+#[test]
+fn a_forwarding_define_property_trap_changes_only_the_named_fields() {
+    let setup = "var t = { get a() { return 42; }, b: 7, c: 'c' }; \
+                 Object.defineProperty(t, 'd', { value: 'd', writable: false, enumerable: false, configurable: true }); \
+                 var p = new Proxy(t, { defineProperty: function (t, k, d) { \
+                   return Reflect.defineProperty(t, k, d); } }); \
+                 function show() { return Reflect.ownKeys(t).map(function (k) { \
+                   var d = Object.getOwnPropertyDescriptor(t, k); \
+                   return String(k) + '=' + ['value', 'writable', 'get', 'set', 'enumerable', 'configurable'] \
+                     .filter(function (f) { return f in d; }) \
+                     .map(function (f) { return f + ':' + (typeof d[f] === 'function' ? 'fn' : String(d[f])); }).join('/'); \
+                 }).join(' '); }";
+    for operation in [
+        "Object.freeze(p)",
+        "Object.seal(p)",
+        "Object.preventExtensions(p)",
+        "harden(p)",
+        "Reflect.defineProperty(p, 'b', { enumerable: false })",
+        "Reflect.defineProperty(p, 'b', { writable: false })",
+        "Reflect.defineProperty(p, 'b', { configurable: false })",
+        "Reflect.defineProperty(p, 'b', { value: undefined })",
+        "Reflect.defineProperty(p, 'a', { get: function () { return 1; } })",
+        "Reflect.defineProperty(p, 'e', {})",
+        "Reflect.defineProperty(p, 'e', { value: 1 })",
+        "Reflect.defineProperty(p, 'd', { value: 'D' })",
+        "Object.defineProperties(p, { b: { enumerable: false }, f: { get: function () {} } })",
+        "p.b = 8; p.b = 9",
+        "p.c = undefined",
+        "p.e = 1",
+        "p[Symbol.iterator] = 1",
+        "p[0] = 1; p[0] = 2",
+    ] {
+        agrees(&format!("{setup} {operation}; show()"));
+    }
+}
+
+#[test]
+fn an_array_behind_a_forwarding_trap_keeps_a_writable_length() {
+    agrees(
+        "var a = [1, 2]; var p = new Proxy(a, { defineProperty: function (t, k, d) { return Reflect.defineProperty(t, k, d); } }); \
+         p.push(3); p.push(4); p.length = 3; p.unshift(0); p.splice(1, 1); \
+         [a.join(), JSON.stringify(Object.getOwnPropertyDescriptor(a, 'length'))].join(' ')",
+    );
 }

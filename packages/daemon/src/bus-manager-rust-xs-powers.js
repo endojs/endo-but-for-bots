@@ -154,7 +154,7 @@ export const makeXsFilePowers = () => {
    * Binary-safe range read returning `[offset, offset + length)`. The XS
    * host has no native pread primitive, so this reads the whole file and
    * slices — correct, if not as I/O-efficient as the Node powers' windowed
-   * read. Mirrors the `BlobRef.fetch` clamp: a short read past EOF returns
+   * read. Mirrors byte-range clamping: a short read past EOF returns
    * the available bytes, and `offset` at/beyond EOF returns empty.
    *
    * @type {FilePowers['readFileRange']}
@@ -541,11 +541,21 @@ export const makeXsCryptoPowers = () => {
     return fromHex(sigHex);
   };
 
+  const sealSecret = () => {
+    throw new Error('Local encrypted secret backend is unavailable on XS');
+  };
+
+  const openSecret = () => {
+    throw new Error('Local encrypted secret backend is unavailable on XS');
+  };
+
   return harden({
     makeSha256,
     randomHex256,
     generateEd25519Keypair,
     ed25519Sign,
+    sealSecret,
+    openSecret,
   });
 };
 harden(makeXsCryptoPowers);

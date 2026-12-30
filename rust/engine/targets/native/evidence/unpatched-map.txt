@@ -1,0 +1,48 @@
+seed size=1024 keys=number ballast=0 slots=3180 chunks=17402 free=0 run_ms=1.191 publish_close_ms=7.656
+peak_rss_bytes=9388032
+op=get size=1024 keys=number epoch=2 result=512 run_raw=1787192 computrons=27 open_ms=0.619 attach_ms=0.979 execute_ms=0.121 warm_ms=0.000 publish_ms=0.919 close_ms=0.441
+read attach slot=14/65760 chunk=3/52206 free=0/0 small=48346 coll=40977 run_slot=0/0 run_chunk=0/0 publish_slot=0 publish_chunk=0
+write counters unavailable on stock, wal_bytes=57712
+arena slots=3180 pages=13 chunks_bytes=17402 chunks_extents=1 free_slots=0 attach_instance_records=1815 run_instance_records=0
+peak_rss_bytes=8323072
+op=miss size=1024 keys=number epoch=3 result=false run_raw=1656120 computrons=25 open_ms=0.604 attach_ms=0.869 execute_ms=0.069 warm_ms=0.000 publish_ms=0.942 close_ms=0.394
+read attach slot=14/65800 chunk=3/52278 free=0/0 small=48342 coll=40977 run_slot=0/0 run_chunk=0/0 publish_slot=0 publish_chunk=0
+write counters unavailable on stock, wal_bytes=45352
+arena slots=3181 pages=13 chunks_bytes=17426 chunks_extents=1 free_slots=0 attach_instance_records=1815 run_instance_records=0
+peak_rss_bytes=8208384
+seed size=1000000 keys=number ballast=0 slots=2001132 chunks=17402 free=0 run_ms=883.669 publish_close_ms=658.332
+peak_rss_bytes=638042112
+op=get size=1000000 keys=number epoch=2 result=500000 run_raw=1787192 computrons=27 open_ms=0.619 attach_ms=140.421 execute_ms=60.437 warm_ms=0.000 publish_ms=167.749 close_ms=1.977
+read attach slot=7818/40027360 chunk=3/52206 free=0/0 small=40007386 coll=40000017 run_slot=0/0 run_chunk=0/0 publish_slot=0 publish_chunk=0
+write counters unavailable on stock, wal_bytes=70072
+arena slots=2001132 pages=7817 chunks_bytes=17402 chunks_extents=1 free_slots=0 attach_instance_records=1000791 run_instance_records=0
+peak_rss_bytes=492781568
+op=miss size=1000000 keys=number epoch=3 result=false run_raw=1656120 computrons=25 open_ms=0.571 attach_ms=140.274 execute_ms=60.642 warm_ms=0.000 publish_ms=152.199 close_ms=2.859
+read attach slot=7818/40027400 chunk=3/52278 free=0/0 small=40007382 coll=40000017 run_slot=0/0 run_chunk=0/0 publish_slot=0 publish_chunk=0
+write counters unavailable on stock, wal_bytes=49472
+arena slots=2001133 pages=7817 chunks_bytes=17426 chunks_extents=1 free_slots=0 attach_instance_records=1000791 run_instance_records=0
+peak_rss_bytes=486506496
+seed size=1024 keys=object ballast=0 slots=5228 chunks=17402 free=0 run_ms=3.945 publish_close_ms=14.170
+peak_rss_bytes=9453568
+op=get size=1024 keys=object epoch=2 result=512 run_raw=1787192 computrons=27 open_ms=0.577 attach_ms=0.983 execute_ms=0.123 warm_ms=0.000 publish_ms=1.088 close_ms=0.595
+read attach slot=22/106720 chunk=3/52206 free=0/0 small=48352 coll=40977 run_slot=0/0 run_chunk=0/0 publish_slot=0 publish_chunk=0
+write counters unavailable on stock, wal_bytes=57712
+arena slots=5228 pages=21 chunks_bytes=17402 chunks_extents=1 free_slots=0 attach_instance_records=2839 run_instance_records=0
+peak_rss_bytes=8437760
+op=miss size=1024 keys=object epoch=3 result=false run_raw=2148432 computrons=32 open_ms=0.658 attach_ms=1.010 execute_ms=0.077 warm_ms=0.000 publish_ms=1.042 close_ms=0.454
+read attach slot=22/106760 chunk=3/52278 free=0/0 small=48348 coll=40977 run_slot=0/0 run_chunk=0/0 publish_slot=0 publish_chunk=0
+write counters unavailable on stock, wal_bytes=49472
+arena slots=5229 pages=21 chunks_bytes=17426 chunks_extents=1 free_slots=0 attach_instance_records=2839 run_instance_records=0
+peak_rss_bytes=8355840
+seed size=1000000 keys=object ballast=0 slots=4001132 chunks=17402 free=0 run_ms=1205.714 publish_close_ms=833.894
+peak_rss_bytes=762773504
+op=get size=1000000 keys=object epoch=2 result=500000 run_raw=1787192 computrons=27 open_ms=0.569 attach_ms=206.259 execute_ms=55.678 warm_ms=0.000 publish_ms=146.555 close_ms=2.789
+read attach slot=15631/80024800 chunk=3/52206 free=0/0 small=40007392 coll=40000017 run_slot=0/0 run_chunk=0/0 publish_slot=0 publish_chunk=0
+write counters unavailable on stock, wal_bytes=82432
+arena slots=4001132 pages=15630 chunks_bytes=17402 chunks_extents=1 free_slots=0 attach_instance_records=2000791 run_instance_records=0
+peak_rss_bytes=541065216
+op=miss size=1000000 keys=object epoch=3 result=false run_raw=2148432 computrons=32 open_ms=0.634 attach_ms=209.542 execute_ms=56.279 warm_ms=0.000 publish_ms=147.144 close_ms=1.374
+read attach slot=15631/80024840 chunk=3/52278 free=0/0 small=40007388 coll=40000017 run_slot=0/0 run_chunk=0/0 publish_slot=0 publish_chunk=0
+write counters unavailable on stock, wal_bytes=57712
+arena slots=4001133 pages=15630 chunks_bytes=17426 chunks_extents=1 free_slots=0 attach_instance_records=2000791 run_instance_records=0
+peak_rss_bytes=541327360
