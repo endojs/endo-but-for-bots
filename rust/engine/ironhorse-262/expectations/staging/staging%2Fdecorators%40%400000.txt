@@ -1,0 +1,7 @@
+# engine=ironhorse features=default corpus=staging/decorators tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/decorators/accessor-as-identifier.js sloppy pass
+staging/decorators/accessor-as-identifier.js strict pass
+staging/decorators/private-auto-accessor.js sloppy skip:shared-positive-test-failure
+staging/decorators/private-auto-accessor.js strict skip:shared-positive-test-failure
+staging/decorators/public-auto-accessor.js sloppy skip:shared-positive-test-failure
+staging/decorators/public-auto-accessor.js strict skip:shared-positive-test-failure

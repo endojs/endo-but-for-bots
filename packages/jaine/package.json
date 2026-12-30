@@ -37,16 +37,12 @@
     "@endo/init": "workspace:^",
     "@endo/lal": "workspace:^",
     "@endo/marshal": "workspace:^",
+    "@endo/pass-style": "workspace:^",
     "@endo/patterns": "workspace:^",
     "@endo/promise-kit": "workspace:^"
   },
   "devDependencies": {
     "@endo/cli": "workspace:^",
     "eslint": "catalog:dev"
-  },
-  "eslintConfig": {
-    "extends": [
-      "plugin:@endo/internal"
-    ]
   }
 }

@@ -27,12 +27,10 @@ test('guest system prompt keeps adoption and reply instructions explicit', t => 
 });
 
 test('guest system prompt teaches petname and tool naming boundary', t => {
+  t.true(guestSystemPromptSections.namingConventions.includes('math-tool'));
+  t.true(guestSystemPromptSections.namingConventions.includes('schema'));
   t.true(
-    guestSystemPromptSections.namingConventions.includes('timestamp-tool'),
-  );
-  t.true(guestSystemPromptSections.namingConventions.includes('timestampTool'));
-  t.true(
-    guestSystemPromptSections.adoption.includes('camelCase function name'),
+    guestSystemPromptSections.adoption.includes('advertised function name'),
   );
 });
 

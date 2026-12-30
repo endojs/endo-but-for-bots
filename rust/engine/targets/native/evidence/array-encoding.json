@@ -1,0 +1,468 @@
+[
+  {
+    "worker_sha256": {
+      "before": "2883bc984855728db0f3ba6aed5bcb5b004ea1228ac4254c6355dff1a135aa61",
+      "after": "1552022b96d30cd7a85faf0cee762c9ac86c1fbe9c2cdf47b0136a0d4cc11380"
+    },
+    "seed_sha256": "cfc4c79208da06d08a81d0233b6bdf83df05f151d99945143471b7a82431eb2d",
+    "committed_sections": {
+      "ARRY": {
+        "bytes": 2400304,
+        "sha256": "a7260587b2af11c2d320ea57075c83398a9e5a6c0946f1bfe91fcddb24bba682"
+      },
+      "METR": {
+        "bytes": 78,
+        "sha256": "5f8064eb0dba66e33d82eee52da64d963a1c4acfb672a90dcb20f0f7d2c52e14"
+      }
+    },
+    "warmup_ms": {
+      "before": 30.065333005040884,
+      "after": 33.46145898103714
+    },
+    "pairs": [
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 27.311207726597786
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 38.37212501093745
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 27.494249865412712
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 26.991124730557203
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 26.985582895576954
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 24.579333141446114
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 25.631584227085114
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 29.268874786794186
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 26.228209026157856
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 26.453375350683928
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 27.18908293172717
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 27.325999923050404
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 34.88958394154906
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 23.026625160127878
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 28.35745783522725
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 21.2354171089828
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 24.219375103712082
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 29.140332713723183
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 27.115833945572376
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 27.75633428245783
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 29.12550000473857
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 24.439209140837193
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 28.281124774366617
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 28.70108326897025
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 31.775999814271927
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 24.8670419678092
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 30.198915861546993
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 36.075500305742025
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 28.351041954010725
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 32.737708650529385
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 40.30145891010761
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 30.19391605630517
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 30.4495831951499
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 27.751625049859285
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 55.12695899233222
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 38.9674580655992
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 30.209500342607498
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 31.6939577460289
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 35.792042035609484
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 27.326792012900114
+        }
+      ]
+    ],
+    "summary": {
+      "before": {
+        "median_checkpoint_ms": 28.526062611490488,
+        "sample_count": 20
+      },
+      "after": {
+        "median_checkpoint_ms": 28.01637491211295,
+        "sample_count": 20
+      }
+    }
+  },
+  {
+    "worker_sha256": {
+      "before": "2883bc984855728db0f3ba6aed5bcb5b004ea1228ac4254c6355dff1a135aa61",
+      "after": "1552022b96d30cd7a85faf0cee762c9ac86c1fbe9c2cdf47b0136a0d4cc11380"
+    },
+    "seed_sha256": "14ad7df29de0f6e0623f8c86ae6ce35e79a16cd3a8c83a72644eb7e7845ace4e",
+    "committed_sections": {
+      "ARRY": {
+        "bytes": 2400304,
+        "sha256": "a7260587b2af11c2d320ea57075c83398a9e5a6c0946f1bfe91fcddb24bba682"
+      },
+      "METR": {
+        "bytes": 78,
+        "sha256": "5f8064eb0dba66e33d82eee52da64d963a1c4acfb672a90dcb20f0f7d2c52e14"
+      }
+    },
+    "warmup_ms": {
+      "before": 22.309708409011364,
+      "after": 23.184749763458967
+    },
+    "pairs": [
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 25.92570800334215
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 22.824250161647797
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 21.65724989026785
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 23.3578747138381
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 24.53370811417699
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 22.458000108599663
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 22.009666077792645
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 22.336207795888186
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 25.39429208263755
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 23.985583800822496
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 24.58291593939066
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 21.659207995980978
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 22.35916582867503
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 22.131958976387978
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 22.087957710027695
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 21.420208737254143
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 22.095791064202785
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 22.24904205650091
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 20.436041988432407
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 21.76358411088586
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 21.91574964672327
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 20.9285831078887
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 21.82458294555545
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 21.902207750827074
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 22.31329120695591
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 21.21574990451336
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 21.920000202953815
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 23.19954102858901
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 21.91187534481287
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 23.30566616728902
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 22.578832693398
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 22.620917297899723
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 22.741833236068487
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 24.70950037240982
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 26.27400029450655
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 24.838707875460386
+        }
+      ],
+      [
+        {
+          "build": "before",
+          "checkpoint_ms": 18.881583120673895
+        },
+        {
+          "build": "after",
+          "checkpoint_ms": 18.87783268466592
+        }
+      ],
+      [
+        {
+          "build": "after",
+          "checkpoint_ms": 18.886500038206577
+        },
+        {
+          "build": "before",
+          "checkpoint_ms": 19.02854209765792
+        }
+      ]
+    ],
+    "summary": {
+      "before": {
+        "median_checkpoint_ms": 22.324749501422048,
+        "sample_count": 20
+      },
+      "after": {
+        "median_checkpoint_ms": 22.109958343207836,
+        "sample_count": 20
+      }
+    }
+  }
+]

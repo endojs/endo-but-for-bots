@@ -32,7 +32,7 @@ harden(sha256);
  *   examplesSha256: string,
  *   trainingScore: number,
  *   modelScores?: Record<string, number>,
- *   mode?: 'evaluate' | 'gepa' | 'ace' | 'bootstrap',
+ *   mode?: 'port' | 'evaluate' | 'gepa' | 'ace' | 'bootstrap',
  *   comment?: string,
  * }} PromptBaseline
  *
@@ -175,6 +175,12 @@ const main = async () => {
     return;
   }
 
+  if (baseline.mode === 'port') {
+    console.log(
+      'Ported prompt inputs match. Scores are historical regression floors. This port awaits evaluation.',
+    );
+    return;
+  }
   const modeLabel = baseline.mode ? ` (${baseline.mode})` : '';
   console.log(
     `Prompt optimizer baseline is current at score ${baseline.trainingScore}${modeLabel}.`,

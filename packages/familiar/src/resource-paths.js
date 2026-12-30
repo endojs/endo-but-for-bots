@@ -1,5 +1,5 @@
 // @ts-check
-/* global process, globalThis */
+/* global process */
 
 /**
  * Centralizes all resource path resolution with a dev/packaged switch.
@@ -40,17 +40,17 @@ if (isPackaged) {
     'app',
   );
   nodePath = path.join(appRoot, nodeBinary);
-  endoCliPath = path.join(appRoot, 'bundles', 'endo-cli.cjs');
+  endoCliPath = path.join(appRoot, 'bundles', 'endo-cli.mjs');
   chatDistPath = path.join(appRoot, 'dist', 'chat', 'index.html');
-  endoDaemonPath = path.join(appRoot, 'bundles', 'endo-daemon.cjs');
-  workerSubprocessPath = path.join(appRoot, 'bundles', 'worker-node.cjs');
-  endoLalSetupPath = path.join(appRoot, 'bundles', 'endo-lal-setup.cjs');
+  endoDaemonPath = path.join(appRoot, 'bundles', 'endo-daemon.mjs');
+  workerSubprocessPath = path.join(appRoot, 'bundles', 'worker-node.mjs');
+  endoLalSetupPath = path.join(appRoot, 'bundles', 'endo-lal-setup.mjs');
 } else {
   const repoRoot = path.resolve(dirname, '../../..');
   nodePath = 'node';
   endoCliPath = path.join(repoRoot, 'packages/cli/bin/endo.cjs');
   chatDistPath = path.join(repoRoot, 'packages/chat/dist/index.html');
-  endoDaemonPath = path.join(repoRoot, 'packages/daemon/src/daemon-node.js');
+  endoDaemonPath = path.join(repoRoot, 'packages/daemon/src/manager-node.js');
   workerSubprocessPath = path.join(
     repoRoot,
     'packages/daemon/src/worker-node.js',

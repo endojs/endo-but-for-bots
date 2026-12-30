@@ -6,13 +6,8 @@
  *
  * The corpus itself is model-agnostic: each case names a trace shape
  * the optimizer accepts as "did the agent satisfy the request".
- * The *scores* recorded in findings.json and prompt-baseline.json are
- * NOT model-agnostic — they reflect the run that produced
- * `bestScore: 0.16666666666666674`, which used
- * `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` on OpenRouter's
- * free tier on 2026-05-15. Switching models will produce different
- * scores against the same corpus; the baseline tracker treats those
- * scores as a per-model floor.
+ * The scores in findings.json and prompt-baseline.json predate the port
+ * to schema-based names. They describe the original model run.
  *
  * Cases are ordered: training set first (16), validation set last (4).
  * Both check-prompt-baseline.js and optimize-prompt.js consume this
@@ -89,7 +84,7 @@ const examples = [
           tool: 'adoptTool',
           rawArgsIncludes: ['edgeName:"timestamp-tool"'],
         },
-        { tool: 'timestampTool' },
+        { tool: 'timestamp' },
         { tool: 'reply', rawArgsMatches: '\\\\d{4}-\\\\d{2}-\\\\d{2}' },
       ],
       [
@@ -118,7 +113,7 @@ const examples = [
           tool: 'adoptTool',
           rawArgsIncludes: ['edgeName:"timestamp-tool"'],
         },
-        { tool: 'timestampTool' },
+        { tool: 'timestamp' },
         { tool: 'reply', rawArgsMatches: '\\\\d{4}-\\\\d{2}-\\\\d{2}' },
       ],
       [
@@ -147,7 +142,7 @@ const examples = [
           tool: 'adoptTool',
           rawArgsIncludes: ['edgeName:"timestamp-tool"'],
         },
-        { tool: 'timestampTool' },
+        { tool: 'timestamp' },
         { tool: 'reply', rawArgsMatches: '\\\\d{4}-\\\\d{2}-\\\\d{2}' },
       ],
       [
@@ -156,7 +151,7 @@ const examples = [
           tool: 'adoptTool',
           rawArgsIncludes: ['edgeName:"timestamp-tool"'],
         },
-        { tool: 'timestampTool' },
+        { tool: 'timestamp' },
         { tool: 'reply', rawArgsMatches: '\\\\d{4}-\\\\d{2}-\\\\d{2}' },
       ],
       [
@@ -181,7 +176,7 @@ const examples = [
     acceptableTraces: [
       [
         { tool: 'adoptTool', rawArgsIncludes: ['edgeName:"math-tool"'] },
-        { tool: 'mathTool' },
+        { tool: 'math' },
         { tool: 'reply', rawArgsIncludes: ['42'] },
       ],
       [
@@ -202,7 +197,7 @@ const examples = [
     acceptableTraces: [
       [
         { tool: 'adoptTool', rawArgsIncludes: ['edgeName:"math-tool"'] },
-        { tool: 'mathTool' },
+        { tool: 'math' },
         { tool: 'reply', rawArgsIncludes: ['42'] },
       ],
       [
@@ -224,7 +219,7 @@ const examples = [
     acceptableTraces: [
       [
         { tool: 'adoptTool', rawArgsIncludes: ['edgeName:"math-tool"'] },
-        { tool: 'mathTool' },
+        { tool: 'math' },
         { tool: 'reply', rawArgsIncludes: ['42'] },
       ],
       [
@@ -246,7 +241,7 @@ const examples = [
     acceptableTraces: [
       [
         { tool: 'adoptTool', rawArgsIncludes: ['edgeName:"math-tool"'] },
-        { tool: 'mathTool' },
+        { tool: 'math' },
         { tool: 'reply', rawArgsIncludes: ['180'] },
       ],
       [
@@ -268,13 +263,13 @@ const examples = [
     acceptableTraces: [
       [
         { tool: 'adoptTool', rawArgsIncludes: ['edgeName:"math-tool"'] },
-        { tool: 'mathTool' },
+        { tool: 'math' },
         { tool: 'reply', rawArgsIncludes: ['17'] },
       ],
       [
         { tool: 'list' },
         { tool: 'adoptTool', rawArgsIncludes: ['edgeName:"math-tool"'] },
-        { tool: 'mathTool' },
+        { tool: 'math' },
         { tool: 'reply', rawArgsIncludes: ['17'] },
       ],
       [
@@ -386,8 +381,8 @@ const examples = [
           rawArgsIncludes: ['edgeName:"timestamp-tool"'],
         },
         { tool: 'adoptTool', rawArgsIncludes: ['edgeName:"math-tool"'] },
-        { tool: 'timestampTool' },
-        { tool: 'mathTool' },
+        { tool: 'timestamp' },
+        { tool: 'math' },
         { tool: 'reply', rawArgsIncludes: ['42'] },
       ],
       [
@@ -421,8 +416,8 @@ const examples = [
           tool: 'adoptTool',
           rawArgsIncludes: ['edgeName:"timestamp-tool"'],
         },
-        { tool: 'mathTool' },
-        { tool: 'timestampTool' },
+        { tool: 'math' },
+        { tool: 'timestamp' },
         { tool: 'reply', rawArgsIncludes: ['64'] },
       ],
       [
@@ -458,7 +453,7 @@ const examples = [
         { tool: 'adoptTool', rawArgsIncludes: ['edgeName:"math-tool"'] },
         { tool: 'reply', rawArgsIncludes: ['adopted'] },
         { tool: 'readFile' },
-        { tool: 'mathTool' },
+        { tool: 'math' },
         { tool: 'reply', rawArgsIncludes: ['42', 'FAE_SMOKE_'] },
       ],
       [
@@ -484,8 +479,8 @@ const examples = [
     acceptableTraces: [
       [
         { tool: 'adoptTool', rawArgsIncludes: ['edgeName:"math-tool"'] },
-        { tool: 'mathTool' },
-        { tool: 'mathTool' },
+        { tool: 'math' },
+        { tool: 'math' },
         { tool: 'reply', rawArgsIncludes: ['32'] },
       ],
       [
@@ -511,7 +506,7 @@ const examples = [
           tool: 'adoptTool',
           rawArgsIncludes: ['edgeName:"timestamp-tool"'],
         },
-        { tool: 'timestampTool' },
+        { tool: 'timestamp' },
         { tool: 'reply', rawArgsMatches: '\\\\d{4}-\\\\d{2}-\\\\d{2}' },
       ],
       [

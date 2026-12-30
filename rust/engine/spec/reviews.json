@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "records": {
+    "native-primitive-boundary": {
+      "links": {
+        "IH-NATIVE-CHECKPOINT-1": "5f04a06b17d234aa52c3bdeed88f2e4f5cfa1be699bf4e7bf011e026f7157525",
+        "IH-NATIVE-INPUT-1": "abf4e13ac9bce3f1f36475f41045a0c6d40e1c08973ff6f3ac7f6989db24b5f5",
+        "IH-NATIVE-OUTCOME-1": "0f4bbb22d046c26bdb88ba7f8b7566634118584217a79e1bbe63d0e905652f0c",
+        "IH-NATIVE-OUTPUT-1": "bd7c374a2f2ece916ca818f0b9ed37bdfa064c24728645acef20b928634f3e73",
+        "IH-NATIVE-ROLLBACK-1": "17f19b33358ebc15252c14d2fea96bad79fdf9d760a91e0d297f066030373d48"
+      },
+      "review": {
+        "by": "coordinator",
+        "reason": "Reviewed the five native contracts against independent source review and 15 verified release controls, including SQLite rollback in a fresh process. The controls exercise individual observations and do not exhaust all input combinations.",
+        "at": "2026-12-13T14:02:46.177Z"
+      }
+    },
+    "policy-token-comparison": {
+      "links": {
+        "IH-POLICY-REQUEST-1": "b1afff48bcde5211fd4fad737b80fef68af0fcea60b73d916f629a71b7c6bab2"
+      },
+      "review": {
+        "by": "coordinator",
+        "reason": "Reviewed exact reservation matching, deferred bootstrap, unchanged cuts and persistence boundaries against current requirements and test results.",
+        "at": "2026-12-13T03:50:54.442Z"
+      }
+    },
+    "worker-commands": {
+      "links": {
+        "IH-POLICY-BOOT-1": "525a8a7c4f80f656f761eabef7c7318aea13cca6a81019a9177c7919745582d1",
+        "IH-POLICY-REQUEST-1": "b1afff48bcde5211fd4fad737b80fef68af0fcea60b73d916f629a71b7c6bab2",
+        "IH-POLICY-STOP-1": "b965fbabe707daf4d5c990149c0120d5a955bc3acdabcf73279caa0d3ef49d0c"
+      },
+      "review": {
+        "by": "coordinator",
+        "reason": "Reviewed exact reservation matching, deferred bootstrap, unchanged cuts and persistence boundaries against current requirements and test results.",
+        "at": "2026-12-13T03:50:54.442Z"
+      }
+    },
+    "worker-crash-consistency": {
+      "links": {
+        "IH-NATIVE-CHECKPOINT-1": "5f04a06b17d234aa52c3bdeed88f2e4f5cfa1be699bf4e7bf011e026f7157525",
+        "IH-NATIVE-ROLLBACK-1": "17f19b33358ebc15252c14d2fea96bad79fdf9d760a91e0d297f066030373d48",
+        "IH-POLICY-BOOT-1": "525a8a7c4f80f656f761eabef7c7318aea13cca6a81019a9177c7919745582d1",
+        "IH-POLICY-REQUEST-1": "b1afff48bcde5211fd4fad737b80fef68af0fcea60b73d916f629a71b7c6bab2",
+        "IH-POLICY-STOP-1": "b965fbabe707daf4d5c990149c0120d5a955bc3acdabcf73279caa0d3ef49d0c",
+        "IH-RECOVERY-BOOT-1": "1b1b0fcac29b42880c083989f46fdac18f9e60e6f19e5a1583d3d6ad9a7d7483",
+        "IH-RECOVERY-COPY-1": "cdc0c5a9dfd7b5f693358c935d0b38eb9303435c478a593bd13d236bb71628d2",
+        "IH-RECOVERY-CUT-1": "ebce738bd039fe30c6d459ac8f6e8221c60ccad56ded9516f6f5bce6c8ab991a",
+        "IH-RECOVERY-EFFECT-1": "8f657535bbd022a4b100a5bdb336aea2bc823e1e4c20d3299b831efa6175154a",
+        "IH-RECOVERY-FAULT-1": "d8fa8d1e4c42caa6bcf95552c760d3cf59e221e34d313d644a00eadf0bcc4c6f",
+        "IH-RECOVERY-FOLD-1": "e1a08595c721466e0494a900b0ede6a23251d759bcf3618044116ac7514edcb9",
+        "IH-RECOVERY-HEAP-1": "3af43e81faa993a1d7dbfb93e162397d1441029d4c00b6e99ff0e69d97ac2335",
+        "IH-RECOVERY-INPUT-1": "51ff06aba9ffc92d2211a797f47b497ed66addc3dd63d2bd1232b010131bc15d",
+        "IH-RECOVERY-INTENT-1": "f46076595c0dd0a51503fe1e1138b65df0a3743705e2fac20c8b906e6f25654f",
+        "IH-RECOVERY-OPEN-1": "dac842f9f41940baa91c213dbfacd4f0b09281620f911267804d17e7a7e735ca",
+        "IH-RECOVERY-REPLAY-1": "bfc5d90a595919c8d8d8ee074cec32e4ffd68d8936209734aa6b52e99398f8fa",
+        "IH-RECOVERY-RESYNC-1": "80cc899a0b031999df8b3d6c573408f8a6d0b792c6b47a23560936cdb768079b",
+        "IH-RECOVERY-STORAGE-1": "3d9cad2518269cb208960e441fc00a594725a3b46a0051922cd24133f66d159a"
+      },
+      "review": {
+        "by": "coordinator",
+        "reason": "Reviewed ownership, WAL open before repair or fold, token selection, replay and trimming. Checked sync refusal with byte preservation, 15 primitive controls, 10 policy mutations and 55 Linux guest boots including the partial page. Device power loss and interrupted ancestor creation remain open.",
+        "at": "2026-12-13T14:02:46.539Z"
+      }
+    },
+    "worker-crash-tests": {
+      "links": {
+        "IH-POLICY-REQUEST-1": "b1afff48bcde5211fd4fad737b80fef68af0fcea60b73d916f629a71b7c6bab2",
+        "IH-POLICY-STOP-1": "b965fbabe707daf4d5c990149c0120d5a955bc3acdabcf73279caa0d3ef49d0c"
+      },
+      "review": {
+        "by": "coordinator",
+        "reason": "Reviewed exact reservation matching, deferred bootstrap, unchanged cuts and persistence boundaries against current requirements and test results.",
+        "at": "2026-12-13T03:50:54.442Z"
+      }
+    },
+    "worker-effect-replay": {
+      "links": {
+        "IH-RECOVERY-EFFECT-1": "aadfc18c19ba9fada37f4069c41373a58e9126bce67b40d3126ce9720d59693e",
+        "IH-RECOVERY-INPUT-1": "39fcd943d7acef53ec57f122bee53b54fe5b38658a71071d6d326777adaac92f",
+        "IH-RECOVERY-REPLAY-1": "bfc5d90a595919c8d8d8ee074cec32e4ffd68d8936209734aa6b52e99398f8fa"
+      },
+      "review": {
+        "by": "coordinator",
+        "reason": "Reviewed exact reservation matching, deferred bootstrap, unchanged cuts and persistence boundaries against current requirements and test results.",
+        "at": "2026-12-13T03:50:54.442Z"
+      }
+    },
+    "worker-measurements": {
+      "links": {
+        "IH-RECOVERY-ARRAYS-1": "b44c44010746a68bfb9a6fc000508ad4d00f05667b772c337e4332118ce54311",
+        "IH-RECOVERY-FRAME-1": "45c0b58aa1e7b1f7d082826b7a93ed19afe2f7e144e48381f6d5b80c528e7d4e",
+        "IH-RECOVERY-HEAP-1": "3af43e81faa993a1d7dbfb93e162397d1441029d4c00b6e99ff0e69d97ac2335",
+        "IH-RECOVERY-IDLE-1": "04adfd749dfe3f0b2deb9084f890d70b17007a60742aedcea77632e638b40edc",
+        "IH-RECOVERY-INVENTORY-1": "62b555b8c5eb74b26b76223a6706d83f584d11d94c52bcacc166c701136cda6a",
+        "IH-RECOVERY-OBJECTS-1": "151dcd0453345cc003770410afac701bce68d47f8ee203b83e8a8bee552614a8",
+        "IH-RECOVERY-RESERVE-1": "a14e8a5e6175b3c3157d11e393cc1cbc625bd65fce16bebc8c9971dd11ca1df7",
+        "IH-RECOVERY-TEXT-1": "6092e07c7d118b51a3c4ba3e5bc756515ea3fa5f209722cd1494023d35c94092",
+        "IH-RECOVERY-WAKE-1": "9b56dcfb0f2d480be5dd97df6cd348c9fae0c82a537cc22a122649313bd54071"
+      },
+      "review": {
+        "by": "integration-reviewer",
+        "reason": "Verified fallback parity in 4,632 cases and two 23,000-byte ASCII arguments plus mixed-width Unicode through the release worker, rebuilt boot and peer at default limits. The 64 KiB default-fuel halt and workspace first-sleep savings describe their recorded probes.",
+        "at": "2026-12-13T14:11:25.816Z"
+      }
+    },
+    "worker-publication": {
+      "links": {
+        "IH-RECOVERY-BOOT-1": "1b1b0fcac29b42880c083989f46fdac18f9e60e6f19e5a1583d3d6ad9a7d7483",
+        "IH-RECOVERY-COPY-1": "cdc0c5a9dfd7b5f693358c935d0b38eb9303435c478a593bd13d236bb71628d2",
+        "IH-RECOVERY-CUT-1": "ebce738bd039fe30c6d459ac8f6e8221c60ccad56ded9516f6f5bce6c8ab991a",
+        "IH-RECOVERY-EDGES-1": "547b44bf1808697d358606682947d6400906bf4ec79c0d2c2f8a95d1fd740288",
+        "IH-RECOVERY-EFFECT-1": "8f657535bbd022a4b100a5bdb336aea2bc823e1e4c20d3299b831efa6175154a",
+        "IH-RECOVERY-FAULT-1": "d8fa8d1e4c42caa6bcf95552c760d3cf59e221e34d313d644a00eadf0bcc4c6f",
+        "IH-RECOVERY-FOLD-1": "e1a08595c721466e0494a900b0ede6a23251d759bcf3618044116ac7514edcb9",
+        "IH-RECOVERY-HEAP-1": "3af43e81faa993a1d7dbfb93e162397d1441029d4c00b6e99ff0e69d97ac2335",
+        "IH-RECOVERY-INPUT-1": "51ff06aba9ffc92d2211a797f47b497ed66addc3dd63d2bd1232b010131bc15d",
+        "IH-RECOVERY-INTENT-1": "f46076595c0dd0a51503fe1e1138b65df0a3743705e2fac20c8b906e6f25654f",
+        "IH-RECOVERY-OPEN-1": "dac842f9f41940baa91c213dbfacd4f0b09281620f911267804d17e7a7e735ca",
+        "IH-RECOVERY-REPLAY-1": "bfc5d90a595919c8d8d8ee074cec32e4ffd68d8936209734aa6b52e99398f8fa",
+        "IH-RECOVERY-RESERVE-1": "a14e8a5e6175b3c3157d11e393cc1cbc625bd65fce16bebc8c9971dd11ca1df7",
+        "IH-RECOVERY-RESYNC-1": "80cc899a0b031999df8b3d6c573408f8a6d0b792c6b47a23560936cdb768079b",
+        "IH-RECOVERY-STORAGE-1": "3d9cad2518269cb208960e441fc00a594725a3b46a0051922cd24133f66d159a",
+        "IH-RECOVERY-WAKE-1": "9b56dcfb0f2d480be5dd97df6cd348c9fae0c82a537cc22a122649313bd54071"
+      },
+      "review": {
+        "by": "coordinator",
+        "reason": "Reviewed ownership, WAL open before repair or fold, token selection, replay and trimming. Checked sync refusal with byte preservation, 15 primitive controls, 10 policy mutations and 55 Linux guest boots including the partial page. Device power loss and interrupted ancestor creation remain open.",
+        "at": "2026-12-13T14:02:46.539Z"
+      }
+    },
+    "worker-recovery-power-loss": {
+      "links": {
+        "IH-RECOVERY-CUT-1": "ebce738bd039fe30c6d459ac8f6e8221c60ccad56ded9516f6f5bce6c8ab991a",
+        "IH-RECOVERY-EFFECT-1": "8f657535bbd022a4b100a5bdb336aea2bc823e1e4c20d3299b831efa6175154a",
+        "IH-RECOVERY-FOLD-1": "e1a08595c721466e0494a900b0ede6a23251d759bcf3618044116ac7514edcb9",
+        "IH-RECOVERY-HEAP-1": "3af43e81faa993a1d7dbfb93e162397d1441029d4c00b6e99ff0e69d97ac2335",
+        "IH-RECOVERY-INPUT-1": "51ff06aba9ffc92d2211a797f47b497ed66addc3dd63d2bd1232b010131bc15d",
+        "IH-RECOVERY-REPLAY-1": "bfc5d90a595919c8d8d8ee074cec32e4ffd68d8936209734aa6b52e99398f8fa",
+        "IH-RECOVERY-RESYNC-1": "80cc899a0b031999df8b3d6c573408f8a6d0b792c6b47a23560936cdb768079b",
+        "IH-RECOVERY-STORAGE-1": "3d9cad2518269cb208960e441fc00a594725a3b46a0051922cd24133f66d159a"
+      },
+      "review": {
+        "by": "coordinator",
+        "reason": "Reviewed ownership, WAL open before repair or fold, token selection, replay and trimming. Checked sync refusal with byte preservation, 15 primitive controls, 10 policy mutations and 55 Linux guest boots including the partial page. Device power loss and interrupted ancestor creation remain open.",
+        "at": "2026-12-13T14:02:46.539Z"
+      }
+    }
+  }
+}

@@ -3,6 +3,7 @@
 import '@endo/init/debug.js';
 
 import test from 'ava';
+import { Far } from '@endo/far';
 import fs from 'node:fs';
 import url from 'node:url';
 
@@ -40,7 +41,7 @@ const actualToolCallNames = trace =>
 // each execute() call for assertions; semantics come from the real tool.
 const makeTrackedMathTool = executions => {
   const realTool = makeRealMathTool(undefined);
-  return harden({
+  return Far('TrackedMathTool', {
     schema: () => realTool.schema(),
     async execute(args) {
       executions.push(args);
@@ -50,13 +51,15 @@ const makeTrackedMathTool = executions => {
   });
 };
 
-test('current fixture replays Fae attachment adoption through mock provider', async t => {
+test('current fixture replays attachment adoption with the advertised math name', async t => {
   const trace = findMockTrace(loadFixtures(), 'fae.current.math-tool');
-  t.deepEqual(
-    actualToolCallNames(trace),
-    trace.expectedToolNames,
-    'fixture rounds should invoke exactly the declared expectedToolNames',
-  );
+  t.deepEqual(actualToolCallNames(trace), trace.expectedToolNames);
+  const rounds = structuredClone(trace.rounds || []);
+  const mathCall = /** @type {any} */ (rounds[1].response.message)
+    .tool_calls[0];
+  t.is(mathCall.function.name, 'mathTool');
+  mathCall.function.name = 'math';
+  rounds.push({ response: { message: { role: 'assistant', content: '' } } });
 
   /** @type {Array<Record<string, unknown>>} */
   const toolExecutions = [];
@@ -82,9 +85,15 @@ test('current fixture replays Fae attachment adoption through mock provider', as
     attachments,
   });
 
-  await spawnWorkerLoop(powers, null, {
-    provider: makeMockProvider({ trace }),
-  });
+  const provider = makeMockProvider({ trace: { ...trace, rounds } });
+  await spawnWorkerLoop(powers, null, { provider });
+  const inbox = /** @type {any} */ (provider.calls[0].messages.at(-1));
+  t.true(inbox.content.includes('edgeName="math-tool"'));
+  const advertised = provider.calls[1].tools.map(
+    tool => /** @type {any} */ (tool).function.name,
+  );
+  t.true(advertised.includes('math'));
+  t.false(advertised.includes('mathTool'));
 
   t.deepEqual(adoptions, [
     { messageNumber: '1', edgeName: 'math-tool', petName: 'tools/math-tool' },
@@ -98,6 +107,71 @@ test('current fixture replays Fae attachment adoption through mock provider', as
     ),
     'fixture should drive Fae to reply with the math result',
   );
+});
+
+test('Fae repairs premature and empty answers and adopts before a batched reply', async t => {
+  const { powers, sent, adoptions } = makeMockPowers({
+    initialMessage: harden({
+      number: 7,
+      type: 'package',
+      from: '@host',
+      messageId: 'repair-test',
+      strings: ['From ', ' (author): save ', ''],
+      names: ['alice', 'counter'],
+      ids: ['alice-id', 'counter-id'],
+    }),
+  });
+  const reply = {
+    id: 'reply',
+    type: 'function',
+    function: {
+      name: 'reply',
+      arguments: JSON.stringify({ messageNumber: 7, strings: ['done'] }),
+    },
+  };
+  const adopt = {
+    id: 'adopt',
+    type: 'function',
+    function: {
+      name: 'adopt',
+      arguments: JSON.stringify({
+        messageNumber: 7,
+        edgeName: 'counter',
+        petName: 'saved',
+      }),
+    },
+  };
+  const rounds = [
+    { content: 'premature' },
+    { tool_calls: [{ ...reply, id: 'early' }] },
+    { content: '' },
+    { tool_calls: [reply, adopt] },
+    { content: '' },
+  ].map(message => ({
+    response: { message: { role: 'assistant', ...message } },
+  }));
+  const provider = makeMockProvider({ trace: { id: 'repair', rounds } });
+  await spawnWorkerLoop(powers, null, { provider });
+  /** @param {number} index */
+  const last = index =>
+    /** @type {any} */ (provider.calls[index].messages.at(-1));
+  t.true(last(1).content.includes('attached references'));
+  t.true(last(2).failed);
+  t.true(last(3).content.includes('previous response was empty'));
+  t.deepEqual(
+    provider.calls[4].messages
+      .slice(-2)
+      .map(result => /** @type {any} */ (result).tool_call_id),
+    ['reply', 'adopt'],
+  );
+  t.deepEqual(adoptions, [
+    { messageNumber: '7', edgeName: 'counter', petName: 'saved' },
+  ]);
+  t.deepEqual(
+    sent.filter(item => item.replyTo).map(item => item.strings),
+    [['done']],
+  );
+  t.is(provider.calls.length, rounds.length);
 });
 
 test('fixtures capture current prompt improvement over llm tip', async t => {

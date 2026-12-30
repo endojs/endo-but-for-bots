@@ -1,17 +1,22 @@
 // @ts-check
 /// <reference types="ses"/>
 
+/** @import { WritableGitWorktree } from '@endo/exo-git' */
+
 import test from '@endo/ses-ava/prepare-endo.js';
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify as nodePromisify } from 'node:util';
 
-import { E, Far } from '@endo/far';
+import { E } from '@endo/eventual-send';
 import { makeNativeGitBackend } from '@endo/git';
+import { Far } from '@endo/pass-style';
+import { makePromiseKit } from '@endo/promise-kit';
 import {
   assertGitCredentialForUrl,
   getGitCredentialController,
@@ -19,14 +24,19 @@ import {
   makeBasicCredential,
   makeBearerCredential,
   makeGit,
+  makeGitCloner,
+  makeGitOperations,
   makeGitRemote,
+  makeGitRemoteEndpoint,
   makeNotYetImplementedBackend,
   makeUnavailableGitCredential,
   revokeGitCredential,
 } from '@endo/exo-git';
 
-import { makeFilePowers } from '../src/daemon-node-powers.js';
+import { start, stop, purge, makeEndoClient } from '../index.js';
+import { makeFilePowers } from '../src/manager-node-powers.js';
 import { lineageOf, makeMount } from '../src/mount.js';
+import { quiesceGitMaintenance, removeRepoTree } from './_git-fixture.js';
 
 const execFileAsync = nodePromisify(execFile);
 const exampleCredential = () =>
@@ -36,12 +46,92 @@ const exampleCredential = () =>
   });
 
 /**
+ * The remote tests exercise policy and transport paths that never touch the
+ * worktree.
+ * Keep their fake mount structurally honest enough for the writable
+ * Git construction contract without weakening it to an opaque object.
+ *
+ * @returns {WritableGitWorktree}
+ */
+const makeFakeGitMount = () => {
+  const entry = Far('FakeEntry', {
+    segments: () => [],
+    displayPath: () => '',
+    child: () => entry,
+    help: () => '',
+  });
+  const readOnlyMount = Far('FakeReadOnlyMount', {
+    has: async () => false,
+    list: async () => [],
+    lookup: async () => undefined,
+    sha256: () => '',
+    size: async () => 0n,
+  });
+  const mount = Far('FakeMount', {
+    has: async () => false,
+    list: async () => [],
+    lookup: async () => undefined,
+    write: async () => undefined,
+    remove: async () => undefined,
+    move: async () => undefined,
+    copy: async () => undefined,
+    makeDirectory: async () => mount,
+    readOnly: () => readOnlyMount,
+    snapshot: async () => readOnlyMount,
+    entry: () => entry,
+  });
+  return /** @type {WritableGitWorktree} */ (mount);
+};
+harden(makeFakeGitMount);
+
+/**
+ * @param {import('ava').ExecutionContext} t
+ */
+const provisionHostContext = async t => {
+  const root = await fs.promises.mkdtemp(
+    path.join(os.tmpdir(), 'git-clone-daemon-'),
+  );
+  const config = {
+    statePath: path.join(root, 'state'),
+    ephemeralStatePath: path.join(root, 'run'),
+    cachePath: path.join(root, 'cache'),
+    sockPath:
+      process.platform === 'win32'
+        ? String.raw`\\?\pipe\endo-git-clone-${path.basename(root)}.sock`
+        : path.join(root, 'endo.sock'),
+    address: '127.0.0.1:0',
+    pets: new Map(),
+    values: new Map(),
+    gcEnabled: true,
+  };
+  const { reject: cancel, promise: cancelled } = makePromiseKit();
+  cancelled.catch(() => {});
+  await purge(config);
+  await start(config);
+  const { getBootstrap, closed } = await makeEndoClient(
+    'client',
+    config.sockPath,
+    cancelled,
+  );
+  closed.catch(() => {});
+  t.teardown(async () => {
+    await stop(config);
+    cancel(Error('teardown'));
+    // The daemon clones repositories under its state directory, so this
+    // delete races the same background packing (see `removeRepoTree`).
+    await removeRepoTree(root);
+  });
+  return { host: E(getBootstrap()).host(), config };
+};
+
+/**
  * @param {import('ava').ExecutionContext} t
  */
 const provisionGitContext = async t => {
   const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'git-remote-'));
-  t.teardown(() => fs.promises.rm(root, { recursive: true, force: true }));
+  t.teardown(() => removeRepoTree(root));
   await execFileAsync('git', ['init', '-q', '-b', 'main'], { cwd: root });
+  await quiesceGitMaintenance(root);
   await execFileAsync(
     'git',
     [
@@ -61,7 +151,8 @@ const provisionGitContext = async t => {
   const backend = makeNativeGitBackend({ repoRoot: root });
   await backend.assertRepositoryRoot();
   const git = makeGit({ mount, backend, lineageOf });
-  return { git, mount, root };
+  const operations = makeGitOperations({ backend, git });
+  return { git, operations, mount, root };
 };
 
 /**
@@ -72,45 +163,18 @@ const provisionBareRemote = async (t, sourceRepo) => {
   const remoteParent = await fs.promises.mkdtemp(
     path.join(os.tmpdir(), 'git-remote-bare-'),
   );
-  t.teardown(() =>
-    fs.promises.rm(remoteParent, { recursive: true, force: true }),
-  );
+  t.teardown(() => removeRepoTree(remoteParent));
   const remoteRoot = path.join(remoteParent, 'remote.git');
   await execFileAsync('git', ['clone', '--bare', sourceRepo, remoteRoot]);
+  await quiesceGitMaintenance(remoteRoot);
   return remoteRoot;
 };
 
-/**
- * @param {import('ava').ExecutionContext} t
- * @param {string} remoteRoot
- */
-const advanceRemoteMain = async (t, remoteRoot) => {
-  const cloneRoot = await fs.promises.mkdtemp(
-    path.join(os.tmpdir(), 'git-remote-upstream-'),
-  );
-  t.teardown(() => fs.promises.rm(cloneRoot, { recursive: true, force: true }));
-  await execFileAsync('git', ['clone', remoteRoot, cloneRoot]);
-  await fs.promises.writeFile(
-    path.join(cloneRoot, 'upstream.txt'),
-    'upstream\n',
-  );
-  await execFileAsync('git', ['add', 'upstream.txt'], { cwd: cloneRoot });
-  await execFileAsync(
-    'git',
-    ['-c', 'user.email=t@t', '-c', 'user.name=T', 'commit', '-m', 'upstream'],
-    { cwd: cloneRoot },
-  );
-  await execFileAsync('git', ['push', 'origin', 'main'], { cwd: cloneRoot });
-  const { stdout } = await execFileAsync('git', ['rev-parse', 'main'], {
-    cwd: cloneRoot,
-  });
-  return stdout.trim();
-};
-
 test('makeGitRemote produces a paired (remote, controller) facet', async t => {
-  const { git } = await provisionGitContext(t);
+  const { git, operations } = await provisionGitContext(t);
   const { remote, controller } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential: exampleCredential(),
     policy: {
@@ -127,9 +191,10 @@ test('makeGitRemote produces a paired (remote, controller) facet', async t => {
 });
 
 test('GitRemote.inspect returns the current policy snapshot', async t => {
-  const { git } = await provisionGitContext(t);
+  const { git, operations } = await provisionGitContext(t);
   const { remote } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential: exampleCredential(),
     policy: {
@@ -155,7 +220,7 @@ test('GitRemote.inspect returns the current policy snapshot', async t => {
 });
 
 test('GitRemote validates endpoint and refspec policy at construction', async t => {
-  const { git } = await provisionGitContext(t);
+  const { git, operations } = await provisionGitContext(t);
   const basePolicy = harden({
     url: 'https://github.com/example/repo.git',
     allowedDirections: /** @type {Array<'fetch' | 'push'>} */ (['fetch']),
@@ -167,6 +232,7 @@ test('GitRemote validates endpoint and refspec policy at construction', async t 
     () =>
       makeGitRemote({
         git,
+        operations,
         name: 'origin',
         credential: exampleCredential(),
         policy: { ...basePolicy, url: 'http://github.com/example/repo.git' },
@@ -177,6 +243,7 @@ test('GitRemote validates endpoint and refspec policy at construction', async t 
     () =>
       makeGitRemote({
         git,
+        operations,
         name: 'origin',
         credential: exampleCredential(),
         policy: {
@@ -190,6 +257,7 @@ test('GitRemote validates endpoint and refspec policy at construction', async t 
     () =>
       makeGitRemote({
         git,
+        operations,
         name: 'origin',
         credential: exampleCredential(),
         policy: {
@@ -203,6 +271,7 @@ test('GitRemote validates endpoint and refspec policy at construction', async t 
     () =>
       makeGitRemote({
         git,
+        operations,
         name: 'origin',
         credential: exampleCredential(),
         policy: { ...basePolicy, fetchRefspecs: ['main:origin/main'] },
@@ -213,6 +282,7 @@ test('GitRemote validates endpoint and refspec policy at construction', async t 
     () =>
       makeGitRemote({
         git,
+        operations,
         name: 'origin',
         credential: exampleCredential(),
         policy: {
@@ -226,6 +296,7 @@ test('GitRemote validates endpoint and refspec policy at construction', async t 
     () =>
       makeGitRemote({
         git,
+        operations,
         name: 'origin',
         credential: exampleCredential(),
         policy: {
@@ -240,6 +311,7 @@ test('GitRemote validates endpoint and refspec policy at construction', async t 
     () =>
       makeGitRemote({
         git,
+        operations,
         name: 'origin',
         credential: exampleCredential(),
         policy: {
@@ -254,6 +326,7 @@ test('GitRemote validates endpoint and refspec policy at construction', async t 
     () =>
       makeGitRemote({
         git,
+        operations,
         name: 'origin',
         credential: exampleCredential(),
         policy: {
@@ -268,6 +341,7 @@ test('GitRemote validates endpoint and refspec policy at construction', async t 
     () =>
       makeGitRemote({
         git,
+        operations,
         name: 'origin',
         credential: exampleCredential(),
         policy: {
@@ -282,7 +356,7 @@ test('GitRemote validates endpoint and refspec policy at construction', async t 
 });
 
 test('GitRemote requires matching credential authority for HTTPS', async t => {
-  const { git } = await provisionGitContext(t);
+  const { git, operations } = await provisionGitContext(t);
   const policy = harden({
     url: 'https://github.com/example/repo.git',
     allowedDirections: /** @type {Array<'fetch' | 'push'>} */ (['fetch']),
@@ -294,6 +368,7 @@ test('GitRemote requires matching credential authority for HTTPS', async t => {
     () =>
       makeGitRemote({
         git,
+        operations,
         name: 'origin',
         policy,
       }),
@@ -304,6 +379,7 @@ test('GitRemote requires matching credential authority for HTTPS', async t => {
     () =>
       makeGitRemote({
         git,
+        operations,
         name: 'origin',
         credential: makeBearerCredential({
           audience: 'https://gitlab.com',
@@ -317,6 +393,7 @@ test('GitRemote requires matching credential authority for HTTPS', async t => {
   const credential = exampleCredential();
   const { remote } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential,
     policy,
@@ -330,6 +407,71 @@ test('GitRemote requires matching credential authority for HTTPS', async t => {
   });
 });
 
+test('GitRemote reports credential health before a push fails on it', async t => {
+  const backend = harden({ ...makeNotYetImplementedBackend() });
+  const git = makeGit({ mount: makeFakeGitMount(), backend, lineageOf });
+  const operations = makeGitOperations({ backend, git });
+  const credential = exampleCredential();
+  const { remote } = makeGitRemote({
+    git,
+    operations,
+    name: 'origin',
+    credential,
+    policy: {
+      url: 'https://github.com/example/repo.git',
+      allowedDirections: ['fetch'],
+      fetchRefspecs: ['+refs/heads/*:refs/remotes/origin/*'],
+      pushRefspecs: [],
+    },
+  });
+
+  const live = await E(remote).credentialHealth();
+  t.deepEqual(live, {
+    required: true,
+    kind: 'bearer',
+    audience: 'https://github.com',
+    available: true,
+    revoked: false,
+  });
+  // The leak check has to run while there is material to leak: after the
+  // revoke below the token is gone from the record either way.
+  t.false(JSON.stringify(live).includes('test-token'));
+
+  // A daemon restart leaves the record revoked with its material gone.
+  // Before this method, the next push was the first thing that said so.
+  revokeGitCredential(credential);
+  t.deepEqual(await E(remote).credentialHealth(), {
+    required: true,
+    kind: 'bearer',
+    audience: 'https://github.com',
+    available: false,
+    revoked: true,
+  });
+});
+
+test('GitRemote credential health is `required: false` and nothing else for a credential-free remote', async t => {
+  const backend = harden({ ...makeNotYetImplementedBackend() });
+  const git = makeGit({ mount: makeFakeGitMount(), backend, lineageOf });
+  const operations = makeGitOperations({ backend, git });
+  const { remote } = makeGitRemote({
+    git,
+    operations,
+    name: 'origin',
+    policy: {
+      url: 'file:///tmp/repo.git',
+      allowedDirections: ['fetch'],
+      fetchRefspecs: ['+refs/heads/*:refs/remotes/origin/*'],
+      pushRefspecs: [],
+      allowLocalFileTransport: true,
+    },
+  });
+
+  // The `required: false` arm is the whole record: a remote that needs no
+  // credential has no liveness to report, and the guard's rest pattern is the
+  // empty record, so a stray `kind`/`audience` here would not reach a caller.
+  t.deepEqual(await E(remote).credentialHealth(), { required: false });
+});
+
 test('GitRemote passes HTTPS credential material to backend transport only', async t => {
   /** @type {object[]} */
   const fetchCalls = [];
@@ -340,12 +482,18 @@ test('GitRemote passes HTTPS credential material to backend transport only', asy
       return harden({ updatedRefs: harden([]), text: 'ok' });
     },
   });
-  const git = makeGit({ mount: Far('FakeMount', {}), backend, lineageOf });
+  const git = makeGit({
+    mount: makeFakeGitMount(),
+    backend,
+    lineageOf,
+  });
+  const operations = makeGitOperations({ backend, git });
   const credential = exampleCredential();
   const credentialController = getGitCredentialController(credential);
   t.truthy(credentialController);
   const { remote } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential,
     policy: {
@@ -357,6 +505,10 @@ test('GitRemote passes HTTPS credential material to backend transport only', asy
   });
   const remoteController = getGitRemoteController(remote);
   t.truthy(remoteController);
+  const liveRemoteController =
+    /** @type {import('@endo/exo-git').GitRemoteController} */ (
+      remoteController
+    );
 
   t.false(JSON.stringify(await E(remote).inspect()).includes('test-token'));
   await E(remote).fetch();
@@ -377,7 +529,7 @@ test('GitRemote passes HTTPS credential material to backend transport only', asy
   await t.throwsAsync(E(remote).fetch(), {
     message: /credential .* revoked/,
   });
-  const remoteAudit = JSON.stringify(await E(remoteController).audit());
+  const remoteAudit = JSON.stringify(await E(liveRemoteController).audit());
   t.false(remoteAudit.includes('test-token'));
   t.false(remoteAudit.includes('rotated-token'));
   const credentialView = JSON.stringify(
@@ -397,12 +549,18 @@ test('GitCredentialController rotates material used by existing remotes', async 
       return harden({ updatedRefs: harden([]), text: 'ok' });
     },
   });
-  const git = makeGit({ mount: Far('FakeMount', {}), backend, lineageOf });
+  const git = makeGit({
+    mount: makeFakeGitMount(),
+    backend,
+    lineageOf,
+  });
+  const operations = makeGitOperations({ backend, git });
   const credential = exampleCredential();
   const controller = getGitCredentialController(credential);
   t.truthy(controller);
   const { remote } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential,
     policy: {
@@ -459,9 +617,15 @@ test('GitRemoteController.revoke during in-flight fetch prevents stale success',
       return fetchResult;
     },
   });
-  const git = makeGit({ mount: Far('FakeMount', {}), backend, lineageOf });
+  const git = makeGit({
+    mount: makeFakeGitMount(),
+    backend,
+    lineageOf,
+  });
+  const operations = makeGitOperations({ backend, git });
   const { remote, controller } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential: exampleCredential(),
     policy: {
@@ -517,12 +681,18 @@ test('GitCredentialController.rotate during in-flight fetch prevents stale succe
       return harden({ updatedRefs: harden([]), text: 'ok' });
     },
   });
-  const git = makeGit({ mount: Far('FakeMount', {}), backend, lineageOf });
+  const git = makeGit({
+    mount: makeFakeGitMount(),
+    backend,
+    lineageOf,
+  });
+  const operations = makeGitOperations({ backend, git });
   const credential = exampleCredential();
   const credentialController = getGitCredentialController(credential);
   t.truthy(credentialController);
   const { remote, controller } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential,
     policy: {
@@ -562,6 +732,83 @@ test('GitCredentialController.rotate during in-flight fetch prevents stale succe
   t.like(audit[2], { type: 'fetch', outcome: 'ok' });
 });
 
+test('GitCloner fences HTTPS credential changes during in-flight clone', async t => {
+  /**
+   * @param {'rotate' | 'revoke'} change
+   * @param {RegExp} expected
+   */
+  const exerciseChange = async (change, expected) => {
+    const credential = exampleCredential();
+    const credentialController = getGitCredentialController(credential);
+    t.truthy(credentialController);
+    const endpoint = makeGitRemoteEndpoint({
+      url: 'https://github.com/example/repo.git',
+      credential,
+    });
+    /** @type {AbortSignal | undefined} */
+    let cloneSignal;
+    /** @type {unknown} */
+    let cloneCredential;
+    /** @type {(value?: unknown) => void} */
+    let cloneStartedResolve = () => {};
+    const cloneStarted = new Promise(resolve => {
+      cloneStartedResolve = resolve;
+    });
+    /** @type {(value: unknown) => void} */
+    let cloneResolve = () => {};
+    const cloneResult = new Promise(resolve => {
+      cloneResolve = resolve;
+    });
+    let makeGitCalled = false;
+    let makeRemoteCalled = false;
+    const cloner = makeGitCloner({
+      endpoint,
+      clone: async input => {
+        cloneCredential = /** @type {{ credential?: unknown }} */ (input)
+          .credential;
+        cloneSignal = /** @type {{ signal?: AbortSignal }} */ (input).signal;
+        cloneStartedResolve();
+        return cloneResult;
+      },
+      makeGit: async () => {
+        makeGitCalled = true;
+        return Far('FakeGit', {});
+      },
+      makeRemote: async () => {
+        makeRemoteCalled = true;
+        return /** @type {import('@endo/exo-git').GitRemote} */ (
+          /** @type {unknown} */ (Far('FakeRemote', {}))
+        );
+      },
+    });
+
+    const cloneP = cloner.clone({
+      destMount: Far('FakeMount', {}),
+      destPath: '/tmp/clone-destination',
+    });
+    await cloneStarted;
+    t.deepEqual(
+      cloneCredential,
+      harden({ kind: 'bearer', material: harden({ token: 'test-token' }) }),
+    );
+    t.false(cloneSignal?.aborted);
+    if (change === 'rotate') {
+      await E(credentialController).rotate({ token: 'new-token' });
+    } else {
+      await E(credentialController).revoke();
+    }
+    t.true(cloneSignal?.aborted);
+    cloneResolve('ok');
+
+    await t.throwsAsync(cloneP, { message: expected });
+    t.false(makeGitCalled);
+    t.false(makeRemoteCalled);
+  };
+
+  await exerciseChange('rotate', /changed during clone/);
+  await exerciseChange('revoke', /revoked during clone/);
+});
+
 test('GitRemoteController.revoke during in-flight pull aborts before local integration', async t => {
   /** @type {AbortSignal | undefined} */
   let fetchSignal;
@@ -588,9 +835,15 @@ test('GitRemoteController.revoke during in-flight pull aborts before local integ
       return 'merged';
     },
   });
-  const git = makeGit({ mount: Far('FakeMount', {}), backend, lineageOf });
+  const git = makeGit({
+    mount: makeFakeGitMount(),
+    backend,
+    lineageOf,
+  });
+  const operations = makeGitOperations({ backend, git });
   const { remote, controller } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential: exampleCredential(),
     policy: {
@@ -621,136 +874,264 @@ test('GitRemoteController.revoke during in-flight pull aborts before local integ
   t.like(audit[2], { type: 'pull', outcome: 'error' });
 });
 
-test('GitRemote fetch / pull / push use the bounded native data plane', async t => {
-  const { git, mount, root } = await provisionGitContext(t);
-  const remoteRoot = await provisionBareRemote(t, root);
+test('GitRemote push round-trips to an independent fetcher over file://', async t => {
+  t.timeout(2000);
+  // Producer worktree pushes a branch to a real file:// bare remote; a second,
+  // independent consumer worktree fetches that same branch back and recovers
+  // the full commit object.
+  const producer = await provisionGitContext(t);
+  const remoteRoot = await provisionBareRemote(t, producer.root);
   const remoteUrl = pathToFileURL(remoteRoot).href;
-  const remoteHead = await advanceRemoteMain(t, remoteRoot);
 
-  const { remote, controller } = makeGitRemote({
-    git,
+  const { remote: producerRemote } = makeGitRemote({
+    git: producer.git,
+    operations: producer.operations,
     name: 'origin',
     policy: {
       url: remoteUrl,
       allowLocalFileTransport: true,
-      allowedDirections: ['fetch', 'push'],
-      fetchRefspecs: ['+refs/heads/main:refs/remotes/origin/main'],
+      allowedDirections: ['push'],
+      fetchRefspecs: [],
       pushRefspecs: ['refs/heads/agent/*:refs/heads/agent/*'],
-      allowDelete: true,
     },
   });
 
-  const fetchResult = await E(remote).fetch({ prune: true });
-  const fetchUpdates = [...fetchResult.updatedRefs];
-  t.is(fetchUpdates.length, 1);
-  t.deepEqual(fetchUpdates[0], {
-    local: {
-      name: 'refs/remotes/origin/main',
-      kind: 'branch',
-      oid: remoteHead,
-    },
-    remote: 'refs/heads/main',
+  await E(producer.git).createBranch('agent/feature', {
+    switchAfterCreate: true,
+  });
+  const payload = 'feature-payload\n';
+  const entry = await E(producer.mount).entry(['feature.txt']);
+  await E(producer.mount).writeText(entry, payload);
+  await E(producer.git).add([entry]);
+  await E(producer.git).commit('test: feature commit to round-trip');
+
+  const pushResult = await E(producerRemote).push({
+    source: 'refs/heads/agent/feature',
+    destination: 'refs/heads/agent/feature',
+  });
+  const pushedRefs = [...pushResult.updatedRefs];
+  t.is(pushedRefs.length, 1);
+  const [pushedRef] = pushedRefs;
+  assert(pushedRef && pushedRef.local, 'push should report a local ref');
+  const pushedOid = pushedRef.local.oid;
+  assert(pushedOid, 'pushed ref should report an oid');
+  t.regex(pushedOid, /^[0-9a-f]{40}$/u);
+  t.like(pushedRef, {
+    remote: 'refs/heads/agent/feature',
     result: 'created',
   });
-  const fetched = await E(git).revParse('refs/remotes/origin/main');
-  t.is(fetched.oid, remoteHead);
 
-  const pullResult = await E(remote).pull({
-    branch: 'refs/remotes/origin/main',
-    strategy: 'ff-only',
+  // A second worktree, unrelated to the producer's repository, fetches the
+  // pushed branch from the same bare remote.
+  const consumer = await provisionGitContext(t);
+  const { remote: consumerRemote } = makeGitRemote({
+    git: consumer.git,
+    operations: consumer.operations,
+    name: 'origin',
+    policy: {
+      url: remoteUrl,
+      allowLocalFileTransport: true,
+      allowedDirections: ['fetch'],
+      fetchRefspecs: ['+refs/heads/agent/*:refs/remotes/origin/agent/*'],
+      pushRefspecs: [],
+    },
   });
-  t.is(pullResult.integration, 'fast-forward');
+
+  const fetchResult = await E(consumerRemote).fetch();
   t.deepEqual(
-    [...pullResult.fetch.updatedRefs],
+    [...fetchResult.updatedRefs],
     [
       {
         local: {
-          name: 'refs/remotes/origin/main',
-          kind: 'branch',
-          oid: remoteHead,
-        },
-        remote: 'refs/heads/main',
-        result: 'up-to-date',
-      },
-    ],
-  );
-  t.is(await E(mount).readText(['upstream.txt']), 'upstream\n');
-
-  const upToDatePullResult = await E(remote).pull({
-    branch: 'refs/remotes/origin/main',
-    strategy: 'ff-only',
-  });
-  t.is(upToDatePullResult.integration, 'up-to-date');
-
-  await E(git).createBranch('agent/topic', { switchAfterCreate: true });
-  const note = await E(mount).entry(['agent.txt']);
-  await E(mount).writeText(note, 'agent\n');
-  await E(git).add([note]);
-  await E(git).commit('test: agent branch');
-  const pushResult = await E(remote).push({
-    source: 'refs/heads/agent/topic',
-    destination: 'refs/heads/agent/topic',
-    setUpstream: true,
-  });
-  const { stdout: pushedRef } = await execFileAsync(
-    'git',
-    ['show-ref', '--hash', 'refs/heads/agent/topic'],
-    { cwd: remoteRoot },
-  );
-  const pushedOid = pushedRef.trim();
-  t.regex(pushedOid, /^[0-9a-f]{40}$/u);
-  t.deepEqual(
-    [...pushResult.updatedRefs],
-    [
-      {
-        local: {
-          name: 'refs/heads/agent/topic',
+          name: 'refs/remotes/origin/agent/feature',
           kind: 'branch',
           oid: pushedOid,
         },
-        remote: 'refs/heads/agent/topic',
+        remote: 'refs/heads/agent/feature',
         result: 'created',
       },
     ],
   );
-  const { stdout: upstreamRemote } = await execFileAsync(
-    'git',
-    ['config', '--get', 'branch.agent/topic.remote'],
-    { cwd: root },
-  );
-  const { stdout: upstreamMerge } = await execFileAsync(
-    'git',
-    ['config', '--get', 'branch.agent/topic.merge'],
-    { cwd: root },
-  );
-  t.is(upstreamRemote.trim(), remoteUrl);
-  t.is(upstreamMerge.trim(), 'refs/heads/agent/topic');
 
-  const audit = await E(controller).audit();
-  t.deepEqual(
-    audit.map(event => event.type),
-    ['create', 'fetch', 'pull', 'pull', 'push'],
+  const fetched = await E(consumer.git).revParse(
+    'refs/remotes/origin/agent/feature',
   );
-  t.like(audit[1], { type: 'fetch', outcome: 'ok' });
-  t.like(audit[2], {
-    type: 'pull',
-    outcome: 'ok',
-    integration: 'fast-forward',
-  });
-  t.like(audit[3], {
-    type: 'pull',
-    outcome: 'ok',
-    integration: 'up-to-date',
-  });
-  t.like(audit[4], { type: 'push', outcome: 'ok' });
-  t.deepEqual([...audit[4].updatedRefs], [...pushResult.updatedRefs]);
+  t.is(fetched.oid, pushedOid);
+
+  // The commit and its blob must be materially present in the consumer's
+  // object store, not just a dangling ref. Inspect the consumer repo with
+  // raw git so the assertion is about observable git state, not the exo.
+  const { stdout: objectType } = await execFileAsync(
+    'git',
+    ['cat-file', '-t', pushedOid],
+    { cwd: consumer.root },
+  );
+  t.is(objectType.trim(), 'commit');
+  const { stdout: blob } = await execFileAsync(
+    'git',
+    ['cat-file', '-p', `${pushedOid}:feature.txt`],
+    { cwd: consumer.root },
+  );
+  t.is(blob, payload);
 });
 
+test.serial(
+  'EndoHost.provideGitClone clones file endpoint into a Git plus origin remote',
+  async t => {
+    const { root } = await provisionGitContext(t);
+    const remoteRoot = await provisionBareRemote(t, root);
+    const remoteUrl = pathToFileURL(remoteRoot).href;
+    const { host } = await provisionHostContext(t);
+
+    const destMount = await E(host).provideScratchMount('clone-destination');
+    await t.throwsAsync(
+      E(host).provideGitClone({
+        destMount: Far('NotMount', {}),
+        endpoint: { url: remoteUrl, allowLocalFileTransport: true },
+      }),
+      { message: /destMount must be a daemon-minted mount cap/ },
+    );
+    await t.throwsAsync(
+      E(host).provideGitClone({
+        destMount,
+        endpoint: /** @type {any} */ ({
+          url: remoteUrl,
+          allowLocalFileTransport: 'true',
+        }),
+      }),
+      { message: /endpoint\.allowLocalFileTransport must be a boolean/ },
+    );
+    await t.throwsAsync(
+      E(host).provideGitClone({
+        destMount,
+        endpoint: /** @type {any} */ ({
+          url: 1,
+          allowLocalFileTransport: true,
+        }),
+      }),
+      { message: /endpoint\.url must be a string/ },
+    );
+    const { git, remote } = await E(host).provideGitClone({
+      destMount,
+      endpoint: {
+        url: remoteUrl,
+        allowLocalFileTransport: true,
+      },
+    });
+
+    t.is((await E(git).currentBranch()).name, 'main');
+    t.deepEqual(await E(git).status(), { entries: [], truncated: false });
+    t.like(await E(remote).inspect(), {
+      allowedDirections: ['fetch', 'push'],
+      fetchRefspecs: ['+refs/heads/*:refs/remotes/origin/*'],
+      pushRefspecs: ['refs/heads/*:refs/heads/*'],
+    });
+
+    await E(destMount).writeText(['clone.txt'], 'clone wrote back\n');
+    const entry = await E(destMount).entry(['clone.txt']);
+    await E(git).add([entry]);
+    await E(git).commit('test: clone writeback');
+    const pushResult = await E(remote).push({
+      source: 'refs/heads/main',
+      destination: 'refs/heads/main',
+    });
+    t.like([...pushResult.updatedRefs][0], {
+      remote: 'refs/heads/main',
+      result: 'fast-forward',
+    });
+
+    const { stdout } = await execFileAsync('git', [
+      '--git-dir',
+      remoteRoot,
+      'show',
+      'main:clone.txt',
+    ]);
+    t.is(stdout, 'clone wrote back\n');
+  },
+);
+
+test.serial(
+  'EndoHost.provideGitClone attributes a formula-owned identity to clone commits',
+  async t => {
+    const { root } = await provisionGitContext(t);
+    const remoteRoot = await provisionBareRemote(t, root);
+    const remoteUrl = pathToFileURL(remoteRoot).href;
+    const { host } = await provisionHostContext(t);
+
+    const destMount = await E(host).provideScratchMount(
+      'clone-identity-destination',
+    );
+    const { git, remote } = await E(host).provideGitClone({
+      destMount,
+      endpoint: { url: remoteUrl, allowLocalFileTransport: true },
+      identity: { authorName: 'Ada Agent', authorEmail: 'ada@example.test' },
+    });
+
+    await E(destMount).writeText(['identity.txt'], 'clone identity\n');
+    const entry = await E(destMount).entry(['identity.txt']);
+    await E(git).add([entry]);
+    const commit = await E(git).commit('clone identity subject');
+    await E(remote).push({
+      source: 'refs/heads/main',
+      destination: 'refs/heads/main',
+    });
+
+    // Read the pushed commit back from the bare remote so the assertion does
+    // not depend on the host-private destination worktree path.
+    const { stdout } = await execFileAsync('git', [
+      '--git-dir',
+      remoteRoot,
+      'show',
+      '-s',
+      '--format=%an%x00%ae%x00%cn%x00%ce',
+      commit.oid,
+    ]);
+    t.is(
+      stdout.replace(/\n$/u, ''),
+      ['Ada Agent', 'ada@example.test', 'Ada Agent', 'ada@example.test'].join(
+        '\0',
+      ),
+      'the clone identity attributes both author and committer',
+    );
+  },
+);
+
+test.serial(
+  'EndoHost.provideGitClone rejects read-only destination without mutation',
+  async t => {
+    const { root } = await provisionGitContext(t);
+    const remoteRoot = await provisionBareRemote(t, root);
+    const remoteUrl = pathToFileURL(remoteRoot).href;
+    const { host } = await provisionHostContext(t);
+
+    const destMount = await E(host).provideScratchMount(
+      'read-only-clone-destination',
+      { readOnly: true },
+    );
+    const destPath = await E(host).provideHostPath(destMount);
+    t.deepEqual(await fs.promises.readdir(destPath), []);
+
+    await t.throwsAsync(
+      E(host).provideGitClone({
+        destMount,
+        endpoint: {
+          url: remoteUrl,
+          allowLocalFileTransport: true,
+        },
+      }),
+      { message: /destMount must be writable/ },
+    );
+
+    t.deepEqual(await fs.promises.readdir(destPath), []);
+  },
+);
+
 test('GitRemote enforces allowedDirections at the call boundary', async t => {
-  const { git } = await provisionGitContext(t);
+  const { git, operations } = await provisionGitContext(t);
   // Fetch-only policy: push must be refused before transport is reached.
   const { remote, controller } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential: exampleCredential(),
     policy: {
@@ -780,12 +1161,14 @@ test('GitRemote enforces tag and prune policy at the call boundary', async t => 
     ...makeNotYetImplementedBackend(),
     remoteFetch: async input => {
       fetchCalls.push(input);
-      return harden({ updatedRefs: [] });
+      return harden({ updatedRefs: [], text: 'ok' });
     },
   });
   const git = makeGit({ mount, backend, lineageOf });
+  const operations = makeGitOperations({ backend, git });
   const { remote, controller } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential: exampleCredential(),
     policy: {
@@ -821,12 +1204,14 @@ test('GitRemote wildcard push policy binds source and destination names', async 
     ...makeNotYetImplementedBackend(),
     remotePush: async input => {
       pushCalls.push(input);
-      return harden({ updatedRefs: [] });
+      return harden({ updatedRefs: [], text: 'ok' });
     },
   });
   const git = makeGit({ mount, backend, lineageOf });
+  const operations = makeGitOperations({ backend, git });
   const { remote } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential: exampleCredential(),
     policy: {
@@ -855,6 +1240,344 @@ test('GitRemote wildcard push policy binds source and destination names', async 
   });
 });
 
+test('GitRemote.push forwards a destination-scoped force-with-lease', async t => {
+  const { mount } = await provisionGitContext(t);
+  /** @type {unknown[]} */
+  const pushCalls = [];
+  const backend = harden({
+    ...makeNotYetImplementedBackend(),
+    remotePush: async input => {
+      pushCalls.push(input);
+      return harden({ updatedRefs: [], text: 'ok' });
+    },
+  });
+  const git = makeGit({ mount, backend, lineageOf });
+  const operations = makeGitOperations({ backend, git });
+  const { remote } = makeGitRemote({
+    git,
+    operations,
+    name: 'origin',
+    credential: exampleCredential(),
+    policy: {
+      url: 'https://github.com/example/repo.git',
+      allowedDirections: ['push'],
+      fetchRefspecs: [],
+      pushRefspecs: ['refs/heads/safe/*:refs/heads/safe/*'],
+      allowForcePush: true,
+    },
+  });
+
+  const expectedOid = '0123456789abcdef0123456789abcdef01234567';
+  await E(remote).push({
+    source: 'refs/heads/safe/topic',
+    forceWithLease: expectedOid,
+  });
+
+  t.like(
+    /** @type {{ refspecs?: string[], forceWithLease?: unknown }} */ (
+      pushCalls[0]
+    ),
+    {
+      refspecs: ['refs/heads/safe/topic:refs/heads/safe/topic'],
+      forceWithLease: {
+        ref: 'refs/heads/safe/topic',
+        expectedOid,
+      },
+    },
+  );
+
+  await t.throwsAsync(E(remote).push({ forceWithLease: expectedOid }), {
+    message: /forceWithLease require an explicit source/,
+  });
+  await t.throwsAsync(
+    E(remote).push({
+      source: 'refs/heads/safe/topic',
+      force: true,
+      forceWithLease: expectedOid,
+    }),
+    { message: /mutually exclusive/ },
+  );
+});
+
+test('GitRemote.push scopes the lease to the destination, not the source', async t => {
+  const { mount } = await provisionGitContext(t);
+  /** @type {unknown[]} */
+  const pushCalls = [];
+  const backend = harden({
+    ...makeNotYetImplementedBackend(),
+    remotePush: async input => {
+      pushCalls.push(input);
+      return harden({ updatedRefs: [], text: 'ok' });
+    },
+  });
+  const git = makeGit({ mount, backend, lineageOf });
+  const operations = makeGitOperations({ backend, git });
+  const { remote } = makeGitRemote({
+    git,
+    operations,
+    name: 'origin',
+    credential: exampleCredential(),
+    policy: {
+      url: 'https://github.com/example/repo.git',
+      allowedDirections: ['push'],
+      fetchRefspecs: [],
+      // A mirroring policy, so source and destination are DIFFERENT names and
+      // the lease's binding is observable. With source === destination (as the
+      // sibling test has it) a regression to `ref: source` would pass.
+      pushRefspecs: ['refs/heads/safe/*:refs/heads/mirror/*'],
+      allowForcePush: true,
+    },
+  });
+
+  const expectedOid = '0123456789abcdef0123456789abcdef01234567';
+  await E(remote).push({
+    source: 'refs/heads/safe/topic',
+    destination: 'refs/heads/mirror/topic',
+    forceWithLease: expectedOid,
+  });
+
+  t.like(
+    /** @type {{ refspecs?: string[], forceWithLease?: unknown }} */ (
+      pushCalls[0]
+    ),
+    {
+      refspecs: ['refs/heads/safe/topic:refs/heads/mirror/topic'],
+      forceWithLease: { ref: 'refs/heads/mirror/topic', expectedOid },
+    },
+  );
+
+  // Git matches a `--force-with-lease` refname with `refname_match` (DWIM, no
+  // globbing) and does not warn when an entry matches nothing, so a wildcard
+  // destination would bind the lease to nothing and silently degrade the push
+  // to an unguarded one.
+  await t.throwsAsync(
+    E(remote).push({
+      source: 'refs/heads/safe/*',
+      destination: 'refs/heads/mirror/*',
+      forceWithLease: expectedOid,
+    }),
+    { message: /forceWithLease requires a concrete destination ref/ },
+  );
+  t.is(pushCalls.length, 1);
+});
+
+test('GitRemote.push of the policy refspecs never carries a lease', async t => {
+  const { mount } = await provisionGitContext(t);
+  /** @type {unknown[]} */
+  const pushCalls = [];
+  const backend = harden({
+    ...makeNotYetImplementedBackend(),
+    remotePush: async input => {
+      pushCalls.push(input);
+      return harden({ updatedRefs: [], text: 'ok' });
+    },
+  });
+  const git = makeGit({ mount, backend, lineageOf });
+  const operations = makeGitOperations({ backend, git });
+  const { remote } = makeGitRemote({
+    git,
+    operations,
+    name: 'origin',
+    credential: exampleCredential(),
+    policy: {
+      url: 'https://github.com/example/repo.git',
+      allowedDirections: ['push'],
+      fetchRefspecs: [],
+      pushRefspecs: ['refs/heads/safe/*:refs/heads/safe/*'],
+      allowForcePush: true,
+    },
+  });
+
+  // The no-source/no-destination branch pushes the policy's own refspecs. Pin
+  // that it emits no lease even under a force-permitting policy, and that
+  // `force` is dropped rather than smuggled onto a policy refspec.
+  await E(remote).push();
+  await E(remote).push({ force: true });
+  for (const call of pushCalls) {
+    t.like(
+      /** @type {{ refspecs?: string[], forceWithLease?: unknown, setUpstream?: unknown }} */ (
+        call
+      ),
+      {
+        refspecs: ['refs/heads/safe/*:refs/heads/safe/*'],
+        forceWithLease: undefined,
+        setUpstream: false,
+      },
+    );
+  }
+  t.is(pushCalls.length, 2);
+});
+
+test('GitRemote.push reads its authority flags coerce-free', async t => {
+  const { mount } = await provisionGitContext(t);
+  /** @type {unknown[]} */
+  const pushCalls = [];
+  const backend = harden({
+    ...makeNotYetImplementedBackend(),
+    remotePush: async input => {
+      pushCalls.push(input);
+      return harden({ updatedRefs: [], text: 'ok' });
+    },
+  });
+  const git = makeGit({ mount, backend, lineageOf });
+  const operations = makeGitOperations({ backend, git });
+  const { remote } = makeGitRemote({
+    git,
+    operations,
+    name: 'origin',
+    credential: exampleCredential(),
+    policy: {
+      url: 'https://github.com/example/repo.git',
+      allowedDirections: ['push'],
+      fetchRefspecs: [],
+      pushRefspecs: ['refs/heads/safe/*:refs/heads/safe/*'],
+      allowForcePush: true,
+    },
+  });
+
+  // The guard on this options record is `M.recordOf(M.string(), M.any())`, so
+  // nothing upstream constrains the value and an LLM now sits directly on it.
+  // The string 'false' is the common wrong spelling, and truthiness would turn
+  // it into a real force push. Fail closed, exactly as `requirePolicyBoolean`
+  // does for the policy-side flags.
+  await Promise.all(
+    ['false', 'true', 0, 1, {}].map(wrong =>
+      t.throwsAsync(
+        E(remote).push(
+          /** @type {any} */ ({
+            source: 'refs/heads/safe/topic',
+            force: wrong,
+          }),
+        ),
+        { message: /GitRemote\.push force must be a boolean/ },
+      ),
+    ),
+  );
+  await t.throwsAsync(
+    E(remote).push(
+      /** @type {any} */ ({
+        source: 'refs/heads/safe/topic',
+        setUpstream: 'yes',
+      }),
+    ),
+    { message: /GitRemote\.push setUpstream must be a boolean/ },
+  );
+  t.is(pushCalls.length, 0);
+
+  // Real booleans still work, and `force: false` does not prefix the refspec.
+  await E(remote).push({ source: 'refs/heads/safe/topic', force: false });
+  t.like(/** @type {{ refspecs?: string[] }} */ (pushCalls[0]), {
+    refspecs: ['refs/heads/safe/topic:refs/heads/safe/topic'],
+  });
+});
+
+test('GitRemote.push pins the force-with-lease OID domain', async t => {
+  const { mount } = await provisionGitContext(t);
+  /** @type {unknown[]} */
+  const pushCalls = [];
+  const backend = harden({
+    ...makeNotYetImplementedBackend(),
+    remotePush: async input => {
+      pushCalls.push(input);
+      return harden({ updatedRefs: [], text: 'ok' });
+    },
+  });
+  const git = makeGit({ mount, backend, lineageOf });
+  const operations = makeGitOperations({ backend, git });
+  const { remote } = makeGitRemote({
+    git,
+    operations,
+    name: 'origin',
+    credential: exampleCredential(),
+    policy: {
+      url: 'https://github.com/example/repo.git',
+      allowedDirections: ['push'],
+      fetchRefspecs: [],
+      pushRefspecs: ['refs/heads/safe/*:refs/heads/safe/*'],
+      allowForcePush: true,
+    },
+  });
+  const push = forceWithLease =>
+    E(remote).push({ source: 'refs/heads/safe/topic', forceWithLease });
+  const oid = '0123456789abcdef0123456789abcdef01234567';
+
+  // The length boundary either side, plus the non-string and empty cases.
+  await Promise.all(
+    [oid.slice(0, 39), `${oid}0`, '', null, 42, {}, [oid]].map(rejected =>
+      t.throwsAsync(push(rejected), {
+        message: /40-character hexadecimal object ID/,
+      }),
+    ),
+  );
+
+  // Git reads a null-OID lease as "expect this ref NOT to exist" — create-only
+  // rather than guard-an-update, inverting what the option publishes. An agent
+  // deriving a lease from an unresolvable ref emits exactly this value.
+  await t.throwsAsync(push('0'.repeat(40)), {
+    message: /must not be the null object ID/,
+  });
+  t.is(pushCalls.length, 0);
+
+  // The accept side of the domain: the exo's `/iu` regex and the tool schema's
+  // `[0-9a-fA-F]` class both admit uppercase, and they must stay in agreement.
+  await push(oid.toUpperCase());
+  t.is(pushCalls.length, 1);
+});
+
+test('GitRemote.push force-with-lease is gated by allowForcePush', async t => {
+  const { mount } = await provisionGitContext(t);
+  /** @type {unknown[]} */
+  const pushCalls = [];
+  const backend = harden({
+    ...makeNotYetImplementedBackend(),
+    remotePush: async input => {
+      pushCalls.push(input);
+      return harden({ updatedRefs: [], text: 'ok' });
+    },
+  });
+  const git = makeGit({ mount, backend, lineageOf });
+  const operations = makeGitOperations({ backend, git });
+  const { remote } = makeGitRemote({
+    git,
+    operations,
+    name: 'origin',
+    credential: exampleCredential(),
+    policy: {
+      url: 'https://github.com/example/repo.git',
+      allowedDirections: ['push'],
+      fetchRefspecs: [],
+      pushRefspecs: ['refs/heads/safe/*:refs/heads/safe/*'],
+      allowForcePush: false,
+    },
+  });
+
+  // A lease refspec deliberately carries no `+` (the `+` would defeat the
+  // lease), so `assertPushRefspecAllowed`'s `parsed.force` gate can never
+  // fire for a lease push. The explicit `allowForcePush` check is therefore
+  // the ONLY policy gate standing between a lease push and a force-update;
+  // pin it, or a policy that forbids force push silently permits one.
+  const expectedOid = '0123456789abcdef0123456789abcdef01234567';
+  await t.throwsAsync(
+    E(remote).push({
+      source: 'refs/heads/safe/topic',
+      forceWithLease: expectedOid,
+    }),
+    { message: /forceWithLease requires allowForcePush/ },
+  );
+  t.is(pushCalls.length, 0);
+
+  // A non-OID lease is rejected before the policy gate, so a malformed value
+  // can never reach the backend as an unbounded `--force-with-lease`.
+  await t.throwsAsync(
+    E(remote).push({
+      source: 'refs/heads/safe/topic',
+      forceWithLease: 'not-an-object-id',
+    }),
+    { message: /40-character hexadecimal object ID/ },
+  );
+  t.is(pushCalls.length, 0);
+});
+
 test('GitRemote.push revalidates concrete tag overrides against allowTags', async t => {
   // P2-3: a broad tag-disabled policy refspec (refs/heads/*:refs/*)
   // wildcard-matches a concrete override pushing a branch to a tag
@@ -868,12 +1591,14 @@ test('GitRemote.push revalidates concrete tag overrides against allowTags', asyn
     ...makeNotYetImplementedBackend(),
     remotePush: async input => {
       pushCalls.push(input);
-      return harden({ updatedRefs: [] });
+      return harden({ updatedRefs: [], text: 'ok' });
     },
   });
   const git = makeGit({ mount, backend, lineageOf });
+  const operations = makeGitOperations({ backend, git });
   const { remote, controller } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential: exampleCredential(),
     policy: {
@@ -920,12 +1645,14 @@ test('GitRemote.pull rejects an integration branch outside fetch policy', async 
     ...makeNotYetImplementedBackend(),
     remoteFetch: async input => {
       fetchCalls.push(input);
-      return harden({ updatedRefs: [] });
+      return harden({ updatedRefs: [], text: 'ok' });
     },
   });
   const git = makeGit({ mount, backend, lineageOf });
+  const operations = makeGitOperations({ backend, git });
   const { remote, controller } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential: exampleCredential(),
     policy: {
@@ -969,7 +1696,7 @@ test('makeGitRemote rejects non-boolean allow flags at construction', async t =>
   // P2-2: allow* flags are policy authority gates.  A non-boolean must
   // be rejected, not truthiness-coerced — allowLocalFileTransport:
   // 'false' is a string and would otherwise enable file: transport.
-  const { git } = await provisionGitContext(t);
+  const { git, operations } = await provisionGitContext(t);
   const basePolicy = harden({
     url: 'https://github.com/example/repo.git',
     allowedDirections: /** @type {Array<'fetch' | 'push'>} */ (['fetch']),
@@ -990,6 +1717,7 @@ test('makeGitRemote rejects non-boolean allow flags at construction', async t =>
       () =>
         makeGitRemote({
           git,
+          operations,
           name: 'origin',
           credential: exampleCredential(),
           policy: /** @type {any} */ ({ ...basePolicy, [flag]: 'false' }),
@@ -1002,6 +1730,7 @@ test('makeGitRemote rejects non-boolean allow flags at construction', async t =>
       () =>
         makeGitRemote({
           git,
+          operations,
           name: 'origin',
           credential: exampleCredential(),
           policy: /** @type {any} */ ({ ...basePolicy, [flag]: 1 }),
@@ -1014,6 +1743,7 @@ test('makeGitRemote rejects non-boolean allow flags at construction', async t =>
   t.notThrows(() =>
     makeGitRemote({
       git,
+      operations,
       name: 'origin',
       credential: exampleCredential(),
       policy: { ...basePolicy, allowTags: true, allowDelete: false },
@@ -1022,12 +1752,13 @@ test('makeGitRemote rejects non-boolean allow flags at construction', async t =>
 });
 
 test('makeGitRemote rejects a read-only Git cap', async t => {
-  const { git } = await provisionGitContext(t);
+  const { git, operations } = await provisionGitContext(t);
   const readOnlyGit = await E(git).readOnly();
   t.throws(
     () =>
       makeGitRemote({
         git: readOnlyGit,
+        operations,
         name: 'origin',
         credential: exampleCredential(),
         policy: {
@@ -1042,21 +1773,27 @@ test('makeGitRemote rejects a read-only Git cap', async t => {
 });
 
 test('makeGitRemote rejects a spoofed Git cap not minted by the daemon', async t => {
-  // A spoof exo shaped like Git is not in the daemon's
-  // `gitReadOnly` / `gitBackends` WeakMaps, so `getGitBackend`
-  // returns undefined and the constructor refuses.  This pins the
-  // host-side check-before-trust gate that keeps `makeGitRemote`
-  // from composing against a guest-fabricated Git.
+  // A spoof exo shaped like Git is not a `reader` / `writer` / `rewriter`
+  // facet of the real Git exo class kit, so `isGitReadOnly` returns
+  // `undefined` (neither confirms nor denies read-only). Passing
+  // `operations: undefined` alone would only exercise the
+  // operations-shape check below, not the `git` identity check itself, so
+  // this pairs the spoofed `git` with a well-formed `operations` from a
+  // real backend (as a composing caller that trusted `git` without
+  // checking it might do) to pin that the `git` identity check rejects
+  // the spoof on its own, independent of `operations`.
   const spoofGit = Far('SpoofGit', {
     /** @returns {Promise<unknown>} */
     async readOnly() {
       return spoofGit;
     },
   });
+  const { operations } = await provisionGitContext(t);
   t.throws(
     () =>
       makeGitRemote({
         git: spoofGit,
+        operations,
         name: 'origin',
         credential: exampleCredential(),
         policy: {
@@ -1070,10 +1807,102 @@ test('makeGitRemote rejects a spoofed Git cap not minted by the daemon', async t
   );
 });
 
-test('GitRemoteController mutates policy, snapshot reflects the change', async t => {
+test('makeGitRemote rejects a spoofed Git cap even with operations undefined', async t => {
+  // Pins the operations-shape check independently of the `git` identity
+  // check above: a spoofed `git` paired with no `operations` at all must
+  // still be rejected (for either reason — both checks reject this
+  // input).
+  const spoofGit = Far('SpoofGit', {
+    /** @returns {Promise<unknown>} */
+    async readOnly() {
+      return spoofGit;
+    },
+  });
+  t.throws(
+    () =>
+      makeGitRemote({
+        git: spoofGit,
+        // Deliberately malformed: pins the runtime rejection of a Git cap
+        // with no paired `GitOperations`.
+        operations: /** @type {any} */ (undefined),
+        name: 'origin',
+        credential: exampleCredential(),
+        policy: {
+          url: 'https://github.com/example/repo.git',
+          allowedDirections: ['fetch'],
+          fetchRefspecs: [],
+          pushRefspecs: [],
+        },
+      }),
+    { message: /GitRemote requires a daemon-minted Git cap/ },
+  );
+});
+
+test('makeGitRemote rejects a genuine Git cap paired with another instance’s operations', async t => {
+  // Both `git` and `operations` are individually genuine, daemon-minted
+  // values, just minted for two different repos. Neither the read-only
+  // check nor the operations-shape check catches this: it is the
+  // `gitPairingTokenFor` pairing-token check that must reject the
+  // mismatched pair.
   const { git } = await provisionGitContext(t);
+  const { operations: foreignOperations } = await provisionGitContext(t);
+  t.throws(
+    () =>
+      makeGitRemote({
+        git,
+        operations: foreignOperations,
+        name: 'origin',
+        credential: exampleCredential(),
+        policy: {
+          url: 'https://github.com/example/repo.git',
+          allowedDirections: ['fetch'],
+          fetchRefspecs: [],
+          pushRefspecs: [],
+        },
+      }),
+    { message: /GitRemote requires operations minted for this git cap/ },
+  );
+});
+
+test('makeGitRemote rejects operations: null with the operations-shape error', async t => {
+  // `operations === null` must fail the operations-shape check with the
+  // same diagnostic as `undefined`, not throw a raw TypeError from reading
+  // `.backend` off `null` (`typeof null === 'object'`, so the shape check
+  // must special-case `null` explicitly).
+  const { git } = await provisionGitContext(t);
+  t.throws(
+    () =>
+      makeGitRemote({
+        git,
+        operations: /** @type {any} */ (null),
+        name: 'origin',
+        credential: exampleCredential(),
+        policy: {
+          url: 'https://github.com/example/repo.git',
+          allowedDirections: ['fetch'],
+          fetchRefspecs: [],
+          pushRefspecs: [],
+        },
+      }),
+    { message: /GitRemote requires a daemon-minted Git cap/ },
+  );
+});
+
+test('makeGitOperations rejects a null backend', t => {
+  t.throws(
+    () =>
+      makeGitOperations({
+        backend: /** @type {any} */ (null),
+      }),
+    { message: /makeGitOperations requires a backend/ },
+  );
+});
+
+test('GitRemoteController mutates policy, snapshot reflects the change', async t => {
+  const { git, operations } = await provisionGitContext(t);
   const { remote, controller } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential: exampleCredential(),
     policy: {
@@ -1113,9 +1942,10 @@ test('GitRemoteController mutates policy, snapshot reflects the change', async t
 });
 
 test('GitRemoteController.revoke makes all remote ops refuse', async t => {
-  const { git } = await provisionGitContext(t);
+  const { git, operations } = await provisionGitContext(t);
   const { remote, controller } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential: exampleCredential(),
     policy: {
@@ -1130,6 +1960,9 @@ test('GitRemoteController.revoke makes all remote ops refuse', async t => {
   // Every guest-visible operation now refuses.  The controller still
   // works so the host can inspect after revocation.
   await t.throwsAsync(E(remote).inspect(), { message: /has been revoked/ });
+  await t.throwsAsync(E(remote).credentialHealth(), {
+    message: /has been revoked/,
+  });
   await t.throwsAsync(E(remote).fetch({}), { message: /has been revoked/ });
   const view = await E(controller).inspect();
   t.true(view.revoked);
@@ -1142,11 +1975,12 @@ test('GitRemoteController.revoke makes all remote ops refuse', async t => {
 });
 
 test('makeGitRemote rejects an empty url or empty name', async t => {
-  const { git } = await provisionGitContext(t);
+  const { git, operations } = await provisionGitContext(t);
   t.throws(
     () =>
       makeGitRemote({
         git,
+        operations,
         name: '',
         policy: {
           url: 'https://x',
@@ -1161,6 +1995,7 @@ test('makeGitRemote rejects an empty url or empty name', async t => {
     () =>
       makeGitRemote({
         git,
+        operations,
         name: 'origin',
         policy: {
           url: '',
@@ -1191,9 +2026,10 @@ test('GitRemoteController policy setters update the snapshot for refspecs and fl
   // setAllowedBranches / setAllowedDirections are exercised in the
   // "mutates policy" test above; setAllowTags / setAllowDelete in the
   // tag-and-prune test.
-  const { git } = await provisionGitContext(t);
+  const { git, operations } = await provisionGitContext(t);
   const { remote, controller } = makeGitRemote({
     git,
+    operations,
     name: 'origin',
     credential: exampleCredential(),
     policy: {

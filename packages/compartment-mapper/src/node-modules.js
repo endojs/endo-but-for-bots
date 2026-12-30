@@ -23,7 +23,11 @@ import {
   ENTRY_COMPARTMENT,
   generateCanonicalName,
 } from './policy-format.js';
-import { dependencyAllowedByPolicy, makePackagePolicy } from './policy.js';
+import {
+  dependencyAllowedByPolicy,
+  makePackagePolicy,
+  findUnknownCanonicalNames,
+} from './policy.js';
 import { unpackReadPowers } from './powers.js';
 import { search, searchDescriptor } from './search.js';
 import { GenericGraph, makeShortestPath } from './generic-graph.js';
@@ -53,6 +57,7 @@ import { GenericGraph, makeShortestPath } from './generic-graph.js';
  *   SomePackagePolicy,
  *   PackageCompartmentDescriptorName,
  *   PackageData,
+ *   PackageDataCanonicalName,
  * } from './types.js'
  * @import {
  *   Graph,
@@ -67,7 +72,7 @@ import { GenericGraph, makeShortestPath } from './generic-graph.js';
  *   FinalGraph,
  *   CanonicalNameMap,
  *   FinalNode,
- TranslateGraphOptions,
+ *   TranslateGraphOptions,
  * } from './types/node-modules.js'
  */
 
@@ -221,15 +226,17 @@ const assertPackageDescriptor = allegedPackageDescriptor => {
  * Asserts that the given `PackageDescriptor` has a non-empty `name`.
  *
  * `name` is required by {@link PackageDescriptor} and the compartment mapper
- * relies on it to label and link compartments. Without it, downstream
- * failures are obscure (for example, the bundler reports an undefined name
- * far from the offending `package.json`). This surfaces a precise
- * diagnostic that points at the offending file so the misconfiguration
- * is easy to fix.
+ * relies on it to label and link compartments. Without it, downstream failures
+ * are obscure (for example, the bundler reports an undefined name far from the
+ * offending `package.json`). This surfaces a precise diagnostic that points at
+ * the offending file so the misconfiguration is easy to fix.
+ *
+ * The names of the entry compartment and attenuators compartment are reserved
+ * and cannot be used.
  *
  * @param {PackageDescriptor} packageDescriptor
- * @param {string} packageDescriptorLocation - URL of the `package.json`
- * file that produced this descriptor, used to attribute errors.
+ * @param {string} packageDescriptorLocation - URL of the `package.json` file
+ * that produced this descriptor, used to attribute errors.
  * @returns {void}
  */
 const assertPackageDescriptorHasName = (
@@ -240,6 +247,11 @@ const assertPackageDescriptorHasName = (
   if (name === undefined || name === '') {
     throw Error(
       `package.json at ${q(packageDescriptorLocation)} must have a "name" field; consider naming it after the parent directory`,
+    );
+  }
+  if (name === ENTRY_COMPARTMENT || name === ATTENUATORS_COMPARTMENT) {
+    throw Error(
+      `package.json at ${q(packageDescriptorLocation)} must not have a "name" field of ${q(name)}. This might indicate malware.`,
     );
   }
 };
@@ -969,11 +981,32 @@ const translateGraph = (
       label,
       sourceDirname,
       internalAliases,
-      patterns,
+      patterns: inferredPatterns,
       parsers,
       types,
       packageDescriptor,
     } = graph[dependeeLocation];
+
+    // Patterns installed on this compartment.
+    //
+    // A package's own "exports" patterns are keyed by the subpath an *importer*
+    // asks for, so they must never be installed verbatim: "./cjs/*" means
+    // "pkg/cjs/*" to the outside world, and Node never re-resolves a package's
+    // own internal specifiers through "exports". Installed as-is, they hijack
+    // those specifiers, either loading the wrong module in silence; or, when the
+    // pattern matches its own output as "./cjs/*" -> "./cjs/*.cjs" does,
+    // appending another suffix on every pass until an OOM exception. Fun!
+    //
+    // Export patterns still reach this compartment name-prefixed, via
+    // `digestExternalAliases` below: reflexively so the package can reference
+    // itself by name, and onto each dependee so it can reference this one.
+    //
+    // Only "imports" patterns, which are keyed by "#" and are internal by
+    // definition, belong to the package's own compartment as inferred.
+    const patterns = inferredPatterns.filter(({ from }) =>
+      from.startsWith('#'),
+    );
+
     /** @type {Record<string, CompartmentModuleConfiguration>} */
     const moduleDescriptors = create(null);
     /** @type {Record<string, ScopeDescriptor<PackageCompartmentDescriptorName>>} */
@@ -1268,73 +1301,6 @@ const finalizeGraph = (
 };
 
 /**
- * Returns an array of "issue" objects if any resources referenced in `policy`
- * are unknown.
- *
- * @param {Set<CanonicalName>} canonicalNames Set of all known canonical names
- * @param {SomePolicy} policy Policy to validate
- * @returns {Array<{canonicalName: CanonicalName, message: string, path:
- * string[], suggestion?: CanonicalName}>} Array of issue objects, or `undefined` if no issues were
- * found
- */
-const validatePolicyResources = (canonicalNames, policy) => {
-  /**
-   * Finds a suggestion for `badName` if it is a suffix of any
-   * canonical name in `canonicalNames`.
-   *
-   * @param {string} badName Unknown canonical name
-   * @returns {CanonicalName | undefined}
-   */
-  const findSuggestion = badName => {
-    for (const canonicalName of canonicalNames) {
-      if (canonicalName.endsWith(`>${badName}`)) {
-        return canonicalName;
-      }
-    }
-    return undefined;
-  };
-
-  /** @type {Array<{canonicalName: CanonicalName, message: string, path: string[], suggestion?: CanonicalName}>} */
-  const issues = [];
-  for (const [resourceName, resourcePolicy] of entries(
-    policy.resources ?? {},
-  )) {
-    if (!canonicalNames.has(resourceName)) {
-      const issueMessage = `Resource ${q(resourceName)} was not found`;
-      const suggestion = findSuggestion(resourceName);
-      const issue = {
-        canonicalName: resourceName,
-        message: issueMessage,
-        path: ['resources', resourceName],
-      };
-      if (suggestion) {
-        issue.suggestion = suggestion;
-      }
-      issues.push(issue);
-    }
-    if (typeof resourcePolicy?.packages === 'object') {
-      for (const packageName of keys(resourcePolicy.packages)) {
-        if (!canonicalNames.has(packageName)) {
-          const issueMessage = `Resource ${q(packageName)} from resource ${q(resourceName)} was not found`;
-          const suggestion = findSuggestion(packageName);
-          const issue = {
-            canonicalName: packageName,
-            message: issueMessage,
-            path: ['resources', resourceName, 'packages', packageName],
-          };
-          if (suggestion) {
-            issue.suggestion = suggestion;
-          }
-          issues.push(issue);
-        }
-      }
-    }
-  }
-
-  return issues;
-};
-
-/**
  * @param {ReadFn | ReadPowers<FileUrlString> | MaybeReadPowers<FileUrlString>} readPowers
  * @param {FileUrlString} entryPackageLocation
  * @param {Set<string>} conditionsOption
@@ -1366,7 +1332,7 @@ export const compartmentMapForNodeModules_ = async (
   for (const { location: additionalLocation } of additionalLocations) {
     try {
       assertFileUrlString(additionalLocation);
-    } catch (error) {
+    } catch (_error) {
       throw new TypeError(
         `Invalid additional location: ${q(additionalLocation)}; must be a file URL string`,
       );
@@ -1471,8 +1437,8 @@ export const compartmentMapForNodeModules_ = async (
   // of known canonical names and fire the `unknownCanonicalName` hook for each
   // unknown resource, if found
   if (policy) {
-    const canonicalNames = new Set(canonicalNameMap.keys());
-    const issues = validatePolicyResources(canonicalNames, policy) ?? [];
+    const knownCanonicalNames = new Set(canonicalNameMap.keys());
+    const issues = findUnknownCanonicalNames(knownCanonicalNames, policy);
     // Call default handler first if policy exists
     for (const { message, canonicalName, path, suggestion } of issues) {
       const hookInput = {
@@ -1495,7 +1461,7 @@ export const compartmentMapForNodeModules_ = async (
   // Fire packageData hook with all package data before translateGraph
   if (packageDataHook) {
     const packageData =
-      /** @type {Map<PackageCompartmentDescriptorName, PackageData>} */ (
+      /** @type {Map<PackageDataCanonicalName, PackageData>} */ (
         new Map(
           values(finalGraph).map(node => [
             node.label,

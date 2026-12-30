@@ -1,37 +1,15 @@
 // @ts-check
 /// <reference types="ses"/>
 
-/** @import { Model } from '@earendil-works/pi-ai' */
-/** @import { StreamFn } from '@earendil-works/pi-agent-core' */
-/** @import { GetApiKey } from '../harness/credentials.js' */
-/** @import { ThinkingLevel } from '../harness/model.js' */
-/** @import { GitScenario, ReadText } from './types.js' */
+/** @import { RunGitScenarioOptions, RunGitScenarioResult } from './types.js' */
 
-import { makeCodeModeGitLoopAgent } from '../execute/preset.js';
-
-/**
- * @typedef {object} RunGitScenarioOptions
- * @property {Model<string>} model The model under eval (faux or live).
- * @property {unknown} workspace A live writable `@endo/platform/fs` Filesystem
- *   over the scenario repository.
- * @property {unknown} git A live read/write `@endo/exo-git` Git capability over
- *   the same repository.
- * @property {GitScenario} scenario
- * @property {ReadText} readText Read a committed File's content as UTF-8; passed
- *   through to the scenario's outcome assertion.
- * @property {GetApiKey} [getApiKey] Resolve the model's API key. Omit for a
- *   faux/local model.
- * @property {ThinkingLevel} [thinkingLevel]
- * @property {StreamFn} [streamFn]
- *
- * @typedef {object} RunGitScenarioResult
- * @property {import('./outcome-kit.js').OutcomeReport} outcome
- */
+import { makeCodeModeGitLoopAgent } from '../code-mode.js';
+import { makeRunMetricsRecorder } from './metrics.js';
 
 /**
  * Run one git code-mode scenario end to end and score it by outcome assertion.
  *
- * The agent is the real code-mode git-loop preset: its sole tool is `execute`,
+ * The agent is the real code-mode git-loop preset: its sole tool is `evaluate`,
  * which evaluates JavaScript against the live `workspace` and `git` powers in a
  * Compartment. Only the model varies between a no-LLM run (a scripted faux
  * model) and a live run (a credentialed provider) — the agent, the powers, and
@@ -39,9 +17,8 @@ import { makeCodeModeGitLoopAgent } from '../execute/preset.js';
  * live path does.
  *
  * Scoring is outcome assertion, never trace-edit-distance: this returns the
- * scenario's `OutcomeReport` (did the repository reach the target end-state),
- * not a transcript score. Capturing the run's events for debugging is a
- * separate, optional concern and is not the gate.
+ * scenario's `OutcomeReport` (did the repository reach the target end-state)
+ * plus diagnostic run metrics. Metrics are recorded, but are not the gate.
  *
  * @param {RunGitScenarioOptions} options
  * @returns {Promise<RunGitScenarioResult>}
@@ -55,6 +32,7 @@ export const runGitScenario = async ({
   getApiKey,
   thinkingLevel,
   streamFn,
+  onEvent,
 }) => {
   const agent = makeCodeModeGitLoopAgent({
     model,
@@ -67,10 +45,20 @@ export const runGitScenario = async ({
 
   // `agent` is a local pi-agent-core instance (not a remotable), so drive it
   // directly rather than through eventual-send, matching the code-mode tests.
-  await agent.prompt(scenario.prompt);
-  await agent.waitForIdle();
+  const metricsRecorder = makeRunMetricsRecorder();
+  const unsubscribeMetrics = agent.subscribe(metricsRecorder.listener);
+  const unsubscribeEvents =
+    onEvent === undefined ? undefined : agent.subscribe(onEvent);
+  await null; // safe-await-separator
+  try {
+    await agent.prompt(scenario.prompt);
+    await agent.waitForIdle();
+  } finally {
+    unsubscribeEvents?.();
+    unsubscribeMetrics();
+  }
 
   const outcome = await scenario.assertOutcome({ git, workspace, readText });
-  return harden({ outcome });
+  return harden({ outcome, metrics: metricsRecorder.snapshot() });
 };
 harden(runGitScenario);

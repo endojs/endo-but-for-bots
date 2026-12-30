@@ -65,6 +65,34 @@ declarations](#typescript-declarations) for more details.
   Use a top-level `/** @import {Foo} from 'bar' */` comment instead of inline
   `{import('bar').Foo}` in `@param`, `@type`, or `@returns` tags.
 
+- Import a name from the package that originally defines and exports it, not
+  from another package that plain-re-exports it.
+  A *plain re-export* is a non-renaming `export { name } from 'other-package'`
+  (or `export *`) that adds nothing an importer could not get by importing
+  `name` straight from the originating package.
+  The convenience re-exporter `@endo/far` is the canonical case.
+  A single canonical import source per name spares IDEs and AI tools a pointless
+  choice of where to import from, keeps bundles minimal, and lets the import
+  list document the layering across packages.
+  See
+  [`designs/inter-package-plain-re-exports.md`](./designs/inter-package-plain-re-exports.md).
+
+- Within a package, import a name from the module that originally defines and
+  exports it, not from a sibling module that plain-re-exports it.
+  A *plain re-export* is a non-renaming `export { name } from './other.js'`
+  (or `export *`) that adds nothing an importer could not get from `./other.js`
+  directly.
+  In particular, a module should not reach back through its own package's public
+  barrel (`import { name } from './index.js'`) for a name a sibling module
+  defines.
+  A single canonical import source per name spares IDEs and AI tools a pointless
+  choice of where to import from, keeps bundles minimal, and lets the import
+  list document the package's internal layering.
+  The package's public entry barrel itself is a deliberate API surface and is
+  exempt; this rule is about intra-package import edges.
+  See
+  [`designs/intra-package-plain-re-exports.md`](./designs/intra-package-plain-re-exports.md).
+
 ## Markdown Style Guide
 
 When writing Markdown documentation:
@@ -142,6 +170,41 @@ CI checks that these files are in sync with the generator output.
 If the composite build complains about `TS5055` "would overwrite input file"
 errors, you have stale `.d.ts` outputs from a previous per-package build.
 Run `yarn build:types --clean` once to reset, then build normally.
+
+## TypeScript contract tests
+
+Packages opt into public type-contract tests by owning `.test-d.ts` fixtures and
+providing a `test:types` package script.
+The repository task runs only those opted-in package scripts through Turbo.
+
+All type-contract suites now use `expect-type` assertions compiled by
+checked-in `tsconfig.test-types.json` projects.
+Their scripts invoke `tsc --project tsconfig.test-types.json` with checked-in
+fixture lists.
+Their `expect-type` assertions supply exact and assignability contract checks
+while the TypeScript compiler supplies diagnostics and the failing exit status.
+
+Generate declarations before running the contract tests:
+
+```sh
+yarn build:types
+yarn test:types
+```
+
+For migrated fixtures, use `expect-type` assertions according to the property
+being tested:
+
+- `expectTypeOf(value).toEqualTypeOf<T>()` requires exact type identity.
+- `expectTypeOf(value).toExtend<T>()` checks that the expression is assignable
+  to `T`.
+- `expectTypeOf(value).not.toEqualTypeOf<T>()` records a negative exact-type
+  contract that ordinary `tsc` checking may not express.
+- `// @ts-expect-error` records an expression that must produce a diagnostic.
+
+When adding a fixture to a package, keep its contract tool, checked-in project,
+and `test:types` script aligned with the migration tranche that owns it.
+Do not add a package merely to increase coverage counts; type-contract testing
+remains opt-in.
 
 
 ## Rebuilding `ses`

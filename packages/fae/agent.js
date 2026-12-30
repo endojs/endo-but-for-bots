@@ -6,15 +6,40 @@ import { M } from '@endo/patterns';
 import { E } from '@endo/eventual-send';
 import { passableAsJustin, makeMarshal } from '@endo/marshal';
 import { iterateReader } from '@endo/exo-stream/iterate-reader.js';
-import { createProvider } from '@endo/lal/providers/index.js';
+import { Far } from '@endo/pass-style';
+import { makePromiseKit } from '@endo/promise-kit';
+import { DEFAULT_WORKLOAD_LIMITS } from '@endo/hosted-agent/workload-limits.js';
+import {
+  planContextCompaction,
+  summarizeContext,
+} from '@endo/lal/providers/index.js';
 import {
   makeConversationTree,
   makeEndoPetstoreBackend,
 } from '@endo/conversation-tree';
 
+import {
+  decodeImageResult,
+  imageResultText,
+} from '@endo/hosted-agent/image-result.js';
+import { makeProviderOwner } from './src/provider-owner.js';
+import { restoreInboxConversation } from './src/inbox-conversation.js';
+import { guestSystemPrompt } from './src/system-prompt.js';
+import {
+  attachmentNames,
+  buildInboxMessageContent,
+} from './src/inbox-message-format.js';
+import { formulaIdFromMessageId } from './src/message-id.js';
+import { addAdoptionHintToError } from './src/tool-error-hint.js';
+import {
+  adoptionRepairMessage,
+  emptyResponseRepairMessage,
+} from './src/repair-messages.js';
 import { discoverTools, executeTool } from './src/tools.js';
 import {
   makeListPetnamesTool,
+  makeDescribeCapabilityTool,
+  makeReadSourcesTool,
   makeLookupTool,
   makeStoreTool,
   makeRemoveTool,
@@ -27,20 +52,44 @@ import {
   makeListMessagesTool,
   makeDismissTool,
   makeExecTool,
+  makeViewImageTool,
   makeReadChannelTool,
 } from './src/tool-makers.js';
 import { extractToolCallsFromContent } from './src/extract-tool-calls.js';
-import { buildInboxMessageContent } from './src/inbox-message-format.js';
-import { formulaIdFromMessageId } from './src/message-id.js';
-import { guestSystemPrompt } from './src/system-prompt.js';
-import { addAdoptionHintToError } from './src/tool-error-hint.js';
+import { DEFAULT_MAX_TOOL_ROUNDS, runAgenticTurn } from './src/turn-engine.js';
 import {
-  adoptionRepairMessage,
-  emptyResponseRepairMessage,
-} from './src/repair-messages.js';
+  assertAgentName,
+  composeSubagentSystemPrompt,
+  isSameFormula,
+  makeSubagentDelegations,
+  makeSubagentTools,
+  DEFAULT_SUBAGENT_LIMITS,
+  selectFaeWorkloadEnv,
+} from './src/subagent.js';
+import { provisionFaeAgent } from './src/subagent-host.js';
+import { AUTH_SECRET_PETNAME } from './src/credentials.js';
+import { readFaeWorkloadConfig } from './src/workload-config.js';
 
 /** Same pattern as isSpecialName in packages/daemon/src/pet-name.js */
 const specialNamePattern = /^[A-Z][A-Z0-9-]{0,127}$/;
+
+/**
+ * Errors whose text this agent wrote itself, and may therefore mail back.
+ *
+ * A turn's failure is reported to whoever sent the message, and anyone holding
+ * a mail handle can send one. A provider's own error text answers a question
+ * they should not get to ask — "is this deployment's credential still live?" —
+ * in plain English: an expired key comes back as "authentication failed",
+ * a spent quota as the provider's 429 detail. Only text this module composed
+ * travels; everything else is logged and answered generically.
+ */
+const senderVisibleErrors = new WeakSet();
+
+/** @param {Error} error */
+const senderVisible = error => {
+  senderVisibleErrors.add(error);
+  return error;
+};
 
 const m = makeMarshal(undefined, undefined, {
   errorTagging: 'off',
@@ -58,7 +107,15 @@ const FaeFactoryInterface = M.interface('FaeFactory', {
  * @typedef {object} ProviderConstructorConfig
  * @property {string} host - LAL host URL.
  * @property {string} model - LAL model identifier.
- * @property {string} authToken - LAL auth token.
+ */
+
+/**
+ * @typedef {object} SubscriptionProviderConfig
+ * @property {'subscription-responses'} kind
+ * @property {any} subscription - Existing subscription, never credentials.
+ * @property {string} model
+ * @property {string} [reasoningEffort]
+ * @property {number} [contextLength] - Provider-observed catalog metadata.
  */
 
 /**
@@ -72,8 +129,25 @@ const FaeFactoryInterface = M.interface('FaeFactory', {
  *
  * @param {any} powers - Guest powers (manager's own or a sub-guest's)
  * @param {Promise<object> | object | undefined} context - Context for cancellation
- * @param {ProviderConstructorConfig | InjectedProviderConfig} providerConfig - LLM provider config. Pass `provider` to inject a pre-built provider (e.g. for tests); otherwise host/model/authToken are used to construct one.
+ * @param {ProviderConstructorConfig | SubscriptionProviderConfig | InjectedProviderConfig} providerConfig - Token-free HTTP config, subscription recipe, or an injected provider.
  * @param {string} [systemPrompt] - Override system prompt (defaults to guestSystemPrompt)
+ * @param {object} [options]
+ * @param {any} [options.spawner] - A `SubagentSpawner` capability. Present only
+ *   for an agent this deployment allows to delegate; its absence is what
+ *   withholds the subagent tools.
+ * @param {{ setTimeout: typeof setTimeout, clearTimeout: typeof clearTimeout }} [options.timers]
+ * @param {string} [options.delegatedPrompt] - Standing instructions written by
+ *   this agent's parent, appended to the system prompt rather than replacing
+ *   it. See `composeSubagentSystemPrompt`.
+ * @param {() => Promise<string>} [options.provideAuthToken] - Reads the auth
+ *   token afresh for each turn, so a rotated secret reaches a running agent and
+ *   a revoked one stops it. Absent when the caller injected a built provider.
+ * @param {string} [options.sessionId] - Stable pool identity, required for subscriptions.
+ * @param {boolean} [options.forceCompaction] Acceptance-only trigger.
+ * @param {string} [options.providerIdentity] Locator of the exact retained provider recipe.
+ * @param {typeof DEFAULT_SUBAGENT_LIMITS} [options.subagentLimits]
+ * @param {number} [options.maxToolRounds]
+ * @param {number} [options.requestTimeoutMs]
  * @returns {Promise<void>}
  */
 export const spawnWorkerLoop = async (
@@ -81,74 +155,144 @@ export const spawnWorkerLoop = async (
   context,
   providerConfig,
   systemPrompt,
+  {
+    spawner,
+    timers,
+    provideAuthToken,
+    delegatedPrompt,
+    sessionId,
+    forceCompaction = false,
+    providerIdentity,
+    subagentLimits = DEFAULT_SUBAGENT_LIMITS,
+    maxToolRounds = DEFAULT_MAX_TOOL_ROUNDS,
+    requestTimeoutMs = DEFAULT_WORKLOAD_LIMITS.inferenceTimeoutMs,
+  } = {},
 ) => {
+  /**
+   * The agent's cancellation promise, boxed.
+   *
+   * Called, never duck-typed. A caplet's context arrives over CapTP as a
+   * *presence* — an empty Far object whose methods are reachable only through
+   * `E()` — so `typeof resolvedContext.whenCancelled` is `'undefined'` there
+   * however the daemon defined it. Testing for the property answered "this
+   * agent has no cancellation signal" for every agent that had one, and the
+   * loop could not be stopped short of a daemon restart.
+   *
+   * Boxed because an async function *adopts* a promise it returns, and
+   * `whenCancelled` is typed `() => Promise<never>`: returning it directly
+   * would mean `await getCancelled()` never settled.
+   *
+   * Three events reach the handler and all three mean stop: the agent was
+   * cancelled; the connection to the daemon dropped, so the promise rejects
+   * as disconnected; or the context does not implement the method, which is a
+   * construction bug better surfaced as a stopped loop than as a loop nothing
+   * can stop. `packages/sandbox/src/factory.js` makes the same collapse and
+   * explains it at length.
+   *
+   * @returns {Promise<{ promise: Promise<unknown> } | null>}
+   */
   const getCancelled = async () => {
     if (!context) return null;
     const resolvedContext = await context;
     if (!resolvedContext) return null;
-    if (typeof resolvedContext.whenCancelled === 'function') {
-      return E(resolvedContext).whenCancelled();
-    }
-    if (resolvedContext.cancelled) {
-      return resolvedContext.cancelled;
-    }
-    return null;
+    return harden({ promise: E(resolvedContext).whenCancelled() });
   };
 
-  const provider =
-    providerConfig.provider ||
-    createProvider({
-      LAL_HOST: providerConfig.host,
-      LAL_MODEL: providerConfig.model,
-      LAL_AUTH_TOKEN: providerConfig.authToken,
-    });
+  // Resolved per turn rather than captured when the loop starts, so a rotated
+  // secret reaches an agent that is already running and a revoked one stops
+  // its next turn. Subscription-backed providers leave credential custody to
+  // the retained subscription capability instead.
+  const providerOwner = makeProviderOwner({
+    config: providerConfig,
+    sessionId,
+    requestTimeoutMs,
+    ...(provideAuthToken ? { provideAuthToken } : {}),
+  });
+  const loopAbort = new AbortController();
+  const loopCancelled = makePromiseKit();
+  void loopCancelled.promise.catch(() => undefined);
+  // Wait for admitted evidence writers, not a borrowed model's stalled read.
+  // Failed publication stays retained and fences the loop instead of allowing
+  // another turn to obscure known effects that were not durably recorded.
+  const evidenceWrites = new Set();
+  const retainWrite = () => {
+    const completion = makePromiseKit();
+    evidenceWrites.add(completion.promise);
+    void completion.promise.then(
+      () => evidenceWrites.delete(completion.promise),
+      error => {
+        loopAbort.abort(error);
+        loopCancelled.reject(error);
+      },
+    );
+    return completion;
+  };
+  const disposeProvider = async () => {
+    const settled = await Promise.allSettled([
+      providerOwner.dispose(),
+      ...evidenceWrites,
+    ]);
+    const failures = settled
+      .filter(result => result.status === 'rejected')
+      .map(result => result.reason);
+    if (failures.length)
+      throw new AggregateError(
+        failures,
+        'Fae provider/evidence disposal failed',
+      );
+  };
+  const stopProvider = () => {
+    loopAbort.abort(Error('Fae agent cancelled'));
+    loopCancelled.reject(loopAbort.signal.reason);
+    return disposeProvider();
+  };
+  // Every route owns conversation writers; the subscription route also owns
+  // late-endpoint cleanup. A borrowed provider owns neither our tree nor its
+  // cleanup acknowledgement. This is cancellation, not permanent GC.
+  if (context) {
+    await E(context).addDisposalHook(Far('FaeLoopDisposal', stopProvider));
+  }
+
+  /**
+   * The provider a turn runs on, resolved once when the turn starts.
+   *
+   * Not once per round: a turn may make many provider calls,
+   * and reading the secret for each of them would multiply the daemon's audit
+   * trail by the model's tool use — burying the retry pattern that trail exists
+   * to show, and paying three eventual-sends per round for it. Per turn is the
+   * granularity rotation and revocation actually need.
+   * @type {any}
+   */
+  let turnProvider;
 
   /**
    * @param {object[]} messages
    * @param {object[]} toolSchemas
    * @returns {Promise<{message: object}>}
    */
-  const chat = (messages, toolSchemas) => provider.chat(messages, toolSchemas);
+  const chat = async (messages, toolSchemas) =>
+    Promise.race([
+      turnProvider.chat(messages, toolSchemas, loopAbort.signal),
+      loopCancelled.promise,
+    ]);
 
-  const effectivePrompt = systemPrompt || guestSystemPrompt;
+  const effectivePrompt = composeSubagentSystemPrompt(
+    systemPrompt || guestSystemPrompt,
+    delegatedPrompt,
+  );
   const tree = makeConversationTree(makeEndoPetstoreBackend(powers));
 
-  /**
-   * Find or create the root node that carries the system prompt.
-   * If the system prompt has changed since the last root was created,
-   * start a fresh conversation tree so old messages with stale
-   * instructions don't confuse the LLM.
-   *
-   * @returns {Promise<string>} rootNodeId
-   */
-  const getOrCreateRoot = async () => {
-    const roots = await tree.getRoots();
-    if (roots.length > 0) {
-      const existingRoot = await tree.getNode(roots[0].id);
-      if (existingRoot) {
-        const rootMsg = existingRoot.messages[0];
-        if (rootMsg && rootMsg.content === effectivePrompt) {
-          return roots[0].id;
-        }
-        // System prompt changed — start fresh
-        console.log(
-          '[fae] System prompt changed, creating fresh conversation tree',
-        );
-      }
-    }
-    const root = await tree.addNode(null, [
-      { role: 'system', content: effectivePrompt },
-    ]);
-    return root.id;
-  };
-
-  const rootNodeIdP = getOrCreateRoot();
+  // Restore before following the replaying mailbox. Starting from an arbitrary
+  // root or forgetting admission receipts would rerun old tools after restart.
+  let conversation;
 
   // Built-in tools: petname ops + mail (no filesystem tools for guest)
   /** @type {Map<string, object>} */
   const localTools = new Map();
   localTools.set('list', makeListPetnamesTool(powers));
   localTools.set('lookup', makeLookupTool(powers));
+  localTools.set('describeCapability', makeDescribeCapabilityTool(powers));
+  localTools.set('readSources', makeReadSourcesTool(powers));
   localTools.set('store', makeStoreTool(powers));
   localTools.set('remove', makeRemoveTool(powers));
   localTools.set('adopt', makeAdoptTool(powers));
@@ -164,8 +308,9 @@ export const spawnWorkerLoop = async (
     harden({
       schema: () => baseReplyTool.schema(),
       async execute(/** @type {any} */ args) {
+        const result = await baseReplyTool.execute(args);
         replyTracker.sent = true;
-        return baseReplyTool.execute(args);
+        return result;
       },
       help: () => baseReplyTool.help(),
     }),
@@ -175,116 +320,130 @@ export const spawnWorkerLoop = async (
   localTools.set('editMessage', makeEditMessageTool(powers));
   localTools.set('messageHistory', makeMessageHistoryTool(powers));
   localTools.set('exec', makeExecTool(powers));
+  localTools.set('viewImage', makeViewImageTool(powers));
   localTools.set('readChannel', makeReadChannelTool(powers));
 
-  /**
-   * @param {object} toolCall
-   * @returns {Record<string, unknown>}
-   */
-  const decodeToolArgs = toolCall => {
-    const { arguments: argsRaw } = /** @type {any} */ (toolCall).function;
-    try {
-      const jsonString =
-        typeof argsRaw === 'string' ? argsRaw : JSON.stringify(argsRaw);
-      return decodeSmallcaps(jsonString);
-    } catch {
-      try {
-        const jsonString =
-          typeof argsRaw === 'string' ? argsRaw : JSON.stringify(argsRaw);
-        return JSON.parse(jsonString);
-      } catch {
-        return {};
-      }
+  // Delegation is capability-gated: without a spawner there are no subagent
+  // tools and `claim` has nothing to match, so the inbox loop below behaves
+  // exactly as it did before.
+  const delegations = makeSubagentDelegations(
+    harden({ powers, limits: subagentLimits, ...(timers ? { timers } : {}) }),
+  );
+  if (spawner) {
+    for (const [name, tool] of makeSubagentTools({
+      powers,
+      spawner,
+      delegations,
+      limits: subagentLimits,
+      // The inbox loop dismisses every claimed reply (see below), so a reply's
+      // attachments cannot be adopted afterwards; the tool must not say they
+      // can.
+      retainsAttachments: false,
+    })) {
+      localTools.set(name, tool);
     }
-  };
+  }
 
   /**
    * Process tool calls from the LLM response.
    * Parses JSON arguments and encodes results with passableAsJustin.
    *
-   * When `unattemptedEdges` is non-empty, adoption calls (`adopt`,
-   * `adoptTool`) in the batch run first; the local pending-edges set
-   * is updated as each adoption is attempted, and non-adoption calls
-   * are rejected only if pending edges remain.  This lets the model
-   * parallel-fire `adoptTool` + `reply` in one turn instead of paying
-   * for a second LLM round trip when the same batch covers the only
-   * pending edge.  Results are returned in input order so each
-   * tool_call_id still pairs with the model's original invocation.
-   *
    * @param {object[]} toolCalls
    * @param {Map<string, object>} toolMap
-   * @param {{ unattemptedEdges?: Iterable<string> }} [options]
-   * @returns {Promise<{ results: object[], attemptedAdoptionEdges: string[] }>}
+   * @param {Set<string>} pending
+   * @param {bigint} messageNumber
+   * @returns {Promise<object[]>}
    */
-  const processToolCalls = async (toolCalls, toolMap, options = {}) => {
-    /** @type {Set<string>} */
-    const pendingEdges = new Set(options.unattemptedEdges ?? []);
-    const attemptedAdoptionEdges = new Set();
-
+  const processToolCalls = async (
+    toolCalls,
+    toolMap,
+    pending,
+    messageNumber,
+  ) => {
     /** @type {object[]} */
     const results = new Array(toolCalls.length);
-
-    // Pair each call with its original index, then sort so adoption
-    // calls run first within the batch.  `Array.prototype.sort` is
-    // stable in modern engines, so non-adoption calls keep their
-    // relative order.
-    const indexed = toolCalls.map((call, idx) => ({ idx, call }));
-    indexed.sort((a, b) => {
-      const aKind = ['adopt', 'adoptTool'].includes(
-        /** @type {any} */ (a.call).function?.name,
-      )
-        ? 0
-        : 1;
-      const bKind = ['adopt', 'adoptTool'].includes(
-        /** @type {any} */ (b.call).function?.name,
-      )
-        ? 0
-        : 1;
-      return aKind - bKind;
+    const batch = toolCalls.map((toolCall, index) => {
+      const { name } = /** @type {any} */ (toolCall).function;
+      return {
+        toolCall,
+        index,
+        adopting: name === 'adopt' || name === 'adoptTool',
+      };
     });
+    if (pending.size) {
+      batch.sort(
+        (left, right) => Number(right.adopting) - Number(left.adopting),
+      );
+    }
 
-    for (const { idx, call } of indexed) {
-      const { name } = /** @type {any} */ (call).function;
-      const args = decodeToolArgs(call);
-      const isAdoptionCall = ['adopt', 'adoptTool'].includes(name);
-      if (isAdoptionCall && typeof args.edgeName === 'string') {
-        attemptedAdoptionEdges.add(args.edgeName);
-        pendingEdges.delete(args.edgeName);
+    for (const { toolCall, index, adopting } of batch) {
+      const { name, arguments: argsRaw } = /** @type {any} */ (toolCall)
+        .function;
+
+      /** @type {Record<string, unknown>} */
+      let args;
+      try {
+        const jsonString =
+          typeof argsRaw === 'string' ? argsRaw : JSON.stringify(argsRaw);
+        args = decodeSmallcaps(jsonString);
+      } catch {
+        // Smallcaps decoding failed — try plain JSON parse
+        try {
+          const jsonString =
+            typeof argsRaw === 'string' ? argsRaw : JSON.stringify(argsRaw);
+          args = JSON.parse(jsonString);
+        } catch {
+          args = {};
+        }
       }
 
       console.log(`[tool] ${name}(${passableAsJustin(harden(args), false)})`);
-      replyTracker.anyToolCalled = true;
 
       let result;
-      if (!isAdoptionCall && pendingEdges.size > 0) {
-        const errorMessage =
-          'Attached references must each be adopted or attempted before using other tools.';
-        result = harden({ error: errorMessage });
-        console.error(`[tool] ${name} error: ${errorMessage}`);
+      let failed = false;
+      if (loopAbort.signal.aborted) {
+        result = harden({
+          error: 'Not executed: Fae agent cancelled before tool admission',
+        });
+        failed = true;
+      } else if (pending.size && !adopting) {
+        result = harden({
+          error: `Attempt adoption of the remaining attached references first: ${[...pending].join(', ')}`,
+        });
+        failed = true;
       } else {
         try {
+          if (
+            adopting &&
+            String(args.messageNumber) === String(messageNumber) &&
+            typeof args.edgeName === 'string'
+          ) {
+            pending.delete(args.edgeName);
+          }
           result = await executeTool(name, args, toolMap);
-          console.log(`[tool] ${name} -> ${passableAsJustin(result, false)}`);
+          console.log(
+            `[tool] ${name} -> ${decodeImageResult(result) ? imageResultText(result) : passableAsJustin(result, false)}`,
+          );
         } catch (error) {
-          const rawMessage =
+          const errorMessage =
             error instanceof Error ? error.message : String(error);
-          const errorMessage = addAdoptionHintToError(rawMessage);
-          result = harden({ error: errorMessage });
+          result = harden({ error: addAdoptionHintToError(errorMessage) });
+          failed = true;
           console.error(`[tool] ${name} error: ${errorMessage}`);
         }
       }
 
-      results[idx] = {
+      results[index] = {
         role: 'tool',
-        content: passableAsJustin(result, false),
-        tool_call_id: /** @type {any} */ (call).id,
+        content: decodeImageResult(result)
+          ? result
+          : passableAsJustin(result, false),
+        tool_call_id: /** @type {any} */ (toolCall).id,
+        ...(failed ? { failed: true } : {}),
       };
     }
 
-    return harden({
-      results,
-      attemptedAdoptionEdges: [...attemptedAdoptionEdges],
-    });
+    return results;
   };
 
   /**
@@ -298,161 +457,242 @@ export const spawnWorkerLoop = async (
    * @param {object[]} initialSchemas
    * @param {Map<string, object>} initialToolMap
    * @param {string} leafNodeId - the node to continue from
-   * @param {string[]} requiredAdoptionEdges - attachment edge names to attempt
-   * @returns {Promise<string>} the final leaf node ID after the loop completes
+   * @param {bigint} messageNumber
+   * @param {Set<string>} pending
+   * @returns {Promise<{ answered: boolean, exhausted: boolean, leafId: string, message?: any }>} the turn outcome
    */
   const runAgenticLoop = async (
     initialSchemas,
     initialToolMap,
     leafNodeId,
-    requiredAdoptionEdges,
+    messageNumber,
+    pending,
   ) => {
-    const maxEmptyResponseRetries = 2;
-    let currentSchemas = initialSchemas;
-    let currentToolMap = initialToolMap;
-    let currentLeafId = leafNodeId;
-    let emptyResponseRetries = 0;
     let adoptionReminderSent = false;
-    const unattemptedAdoptionEdges = new Set(requiredAdoptionEdges);
-    /** @type {boolean} */
-    let continueLoop = true;
-    while (continueLoop) {
-      const conversationContext = await tree.getPath(currentLeafId);
-      console.log(
-        `[fae] context has ${conversationContext.length} messages, sending to LLM`,
-      );
-      console.log(
-        `[fae] chat messages: ${JSON.stringify(conversationContext, null, 2)}`,
-      );
-      const response = await chat(conversationContext, currentSchemas);
-
-      const { message: responseMessage } = response;
-      if (!responseMessage) {
-        break;
-      }
-
-      const rm = /** @type {any} */ (responseMessage);
-      if ((!rm.tool_calls || rm.tool_calls.length === 0) && rm.content) {
-        const extracted = extractToolCallsFromContent(rm.content);
-        if (extracted.toolCalls) {
-          rm.tool_calls = extracted.toolCalls;
-          rm.content = extracted.cleanedContent;
+    let emptyResponseRetries = 0;
+    let toolWrite;
+    let responseUsage;
+    let forced = false;
+    const turnImages = new Map();
+    let unseenImages = false;
+    const firstTools = harden({
+      schemas: initialSchemas,
+      toolMap: initialToolMap,
+    });
+    const outcome = await runAgenticTurn({
+      leafId: leafNodeId,
+      signal: loopAbort.signal,
+      maxRounds: maxToolRounds,
+      getTools: round =>
+        round === 0 ? firstTools : discoverTools(powers, localTools),
+      getContext: async (currentLeafId, tools) => {
+        let providerContext = await conversation.getContext(currentLeafId);
+        const reading = await conversation.getLatestUsage(currentLeafId);
+        // Give a newly read image to the model before any summary can replace
+        // it with a receipt. Prior request usage does not include these pixels.
+        const plan = unseenImages
+          ? undefined
+          : planContextCompaction(providerContext, {
+              tools: tools.schemas,
+              // Only caller-supplied exact next-model catalog metadata is a
+              // capacity guarantee. A router's previous served model is not.
+              windowTokens: providerConfig.contextLength ?? 0,
+              usedTokens: reading?.context?.usedTokens ?? 0,
+              force: forceCompaction && !forced,
+            });
+        if (plan) {
+          const checkpoint = await summarizeContext(
+            plan,
+            messages => chat(messages, []),
+            loopAbort.signal,
+          );
+          loopAbort.signal.throwIfAborted();
+          const write = retainWrite();
+          try {
+            const node = await conversation.appendCheckpoint(
+              currentLeafId,
+              checkpoint.summary,
+              checkpoint.retained,
+            );
+            currentLeafId = node.id;
+            providerContext = checkpoint.context;
+            forced = true;
+            write.resolve(undefined);
+          } catch (error) {
+            write.reject(error);
+            throw error;
+          }
         }
-      }
-
-      console.log(`[fae] sent: ${JSON.stringify(responseMessage, null, 2)}`);
-
-      const toolCalls = Array.isArray(rm.tool_calls) ? rm.tool_calls : [];
-      if (toolCalls.length !== 0) {
-        const requiresAdoptionAttempt = unattemptedAdoptionEdges.size > 0;
-        const { results: toolResults, attemptedAdoptionEdges } =
-          await processToolCalls(toolCalls, currentToolMap, {
-            unattemptedEdges: unattemptedAdoptionEdges,
+        console.log(
+          `[fae] context has ${providerContext.length} messages, sending to LLM`,
+        );
+        return harden({ leafId: currentLeafId, messages: providerContext });
+      },
+      invoke: async (providerContext, tools) => {
+        const response = await chat(providerContext, tools.schemas);
+        unseenImages = false;
+        loopAbort.signal.throwIfAborted();
+        responseUsage = response.usage;
+        const responseMessage = response.message;
+        if (responseMessage) {
+          const rm = /** @type {any} */ (responseMessage);
+          if (
+            !rm.responsesOutput &&
+            (!rm.tool_calls || rm.tool_calls.length === 0) &&
+            rm.content
+          ) {
+            const extracted = extractToolCallsFromContent(rm.content);
+            if (extracted.toolCalls) {
+              rm.tool_calls = extracted.toolCalls;
+              rm.content = extracted.cleanedContent;
+            }
+          }
+          console.log(
+            `[fae] sent: ${JSON.stringify(responseMessage, null, 2)}`,
+          );
+        }
+        return harden({ message: responseMessage });
+      },
+      getToolCalls: message =>
+        Array.isArray(message.tool_calls) ? message.tool_calls : [],
+      runTools: async (calls, tools) => {
+        toolWrite = retainWrite();
+        try {
+          const results = await processToolCalls(
+            calls,
+            tools.toolMap,
+            pending,
+            messageNumber,
+          );
+          for (const result of results) {
+            if (decodeImageResult(result.content)) {
+              unseenImages = true;
+            }
+          }
+          console.log(
+            `[fae] tool results: ${JSON.stringify(
+              results.map(result => ({
+                ...result,
+                content: imageResultText(result.content),
+              })),
+              null,
+              2,
+            )}`,
+          );
+          return results;
+        } catch (error) {
+          toolWrite.reject(error);
+          throw error;
+        }
+      },
+      commitStep: async (currentLeafId, message, results) => {
+        try {
+          const node = await conversation.append(
+            currentLeafId,
+            [message, ...results],
+            { providerUsage: responseUsage ?? null },
+          );
+          for (const result of results) {
+            if (decodeImageResult(result.content)) {
+              const key = JSON.stringify([result.tool_call_id, result.content]);
+              turnImages.set(key, (turnImages.get(key) ?? 0) + 1);
+            }
+          }
+          toolWrite.resolve(undefined);
+          return node.id;
+        } catch (error) {
+          toolWrite.reject(error);
+          throw error;
+        }
+      },
+      getRepair: message => {
+        if (replyTracker.sent) return undefined;
+        if (pending.size && !adoptionReminderSent) {
+          adoptionReminderSent = true;
+          console.log('[fae] attached references were not adopted');
+          return adoptionRepairMessage;
+        }
+        if (
+          (!message.content ||
+            (typeof message.content === 'string' && !message.content.trim())) &&
+          emptyResponseRetries < 2
+        ) {
+          emptyResponseRetries += 1;
+          console.log('[fae] empty-content response');
+          return emptyResponseRepairMessage;
+        }
+        return undefined;
+      },
+      commitFinal: async (currentLeafId, message, repair) => {
+        const write = retainWrite();
+        try {
+          const messages = repair
+            ? [message, { role: 'user', content: repair }]
+            : [message];
+          const node = await conversation.append(currentLeafId, messages, {
+            providerUsage: responseUsage ?? null,
           });
-        for (const edgeName of attemptedAdoptionEdges) {
-          unattemptedAdoptionEdges.delete(edgeName);
+          write.resolve(undefined);
+          if (message.content) console.log(`[fae] ${message.content}`);
+          return node.id;
+        } catch (error) {
+          write.reject(error);
+          throw error;
         }
-        if (requiresAdoptionAttempt) {
-          console.log(
-            `[fae] awaiting adoption attempts for: ${[...unattemptedAdoptionEdges].join(', ') || '<none>'}`,
+      },
+    }).catch(async error => {
+      if (turnImages.size === 0) throw error;
+      // handleMessage retains the whole turn completion obligation, so stop
+      // acknowledgement waits for this checkpoint before finishTurn clears
+      // its fence. Never admit another inference or tool while cancelling.
+      // Keep original tool nodes as evidence. On a rejected request, stop
+      // replaying this turn's images via a durable context checkpoint. Match
+      // newest occurrences first so successful earlier images survive even
+      // if a provider reuses tool IDs or reads the same file again.
+      const providerContext = await conversation.getContext(
+        conversation.getLeafId(),
+      );
+      const remaining = new Map(turnImages);
+      let changed = false;
+      const retained = [...providerContext]
+        .reverse()
+        .map(message => {
+          if (message.role !== 'tool') return message;
+          const key = JSON.stringify([message.tool_call_id, message.content]);
+          const count = remaining.get(key) ?? 0;
+          if (!count) return message;
+          remaining.set(key, count - 1);
+          changed = true;
+          return {
+            ...message,
+            content: `${imageResultText(message.content)} [Not replayed after an incomplete turn; use viewImage again if needed.]`,
+          };
+        })
+        .reverse()
+        .filter(message => message.role !== 'system');
+      if (changed) {
+        const write = retainWrite();
+        try {
+          await conversation.appendCheckpoint(
+            conversation.getLeafId(),
+            'The previous turn did not complete. Its new image inputs are represented by receipts below; original tool evidence is retained.',
+            retained,
           );
-        }
-        console.log(
-          `[fae] tool results: ${JSON.stringify(toolResults, null, 2)}`,
-        );
-
-        // Store the assistant response + tool results as a single tree node.
-        const stepNode = await tree.addNode(currentLeafId, [
-          responseMessage,
-          ...toolResults,
-        ]);
-        currentLeafId = stepNode.id;
-
-        const adopted = toolCalls.some(
-          tc => /** @type {any} */ (tc).function?.name === 'adoptTool',
-        );
-        const replied = toolCalls.some(
-          tc => /** @type {any} */ (tc).function?.name === 'reply',
-        );
-        if (adopted) {
-          const refreshed = await discoverTools(powers, localTools);
-          currentSchemas = refreshed.schemas;
-          currentToolMap = refreshed.toolMap;
-          console.log(
-            `[fae] Re-discovered tools after adoption: ${currentSchemas.length} available`,
-          );
-        }
-        if (replied && replyTracker.sent) {
-          continueLoop = false;
-        }
-      } else if (unattemptedAdoptionEdges.size > 0 && !adoptionReminderSent) {
-        console.log(
-          '[fae] attached references were not adopted; asking model to retry once',
-        );
-        // These repair injections are harness-level corrections, not real
-        // user input. We tag them role:'user' with a "[system]" prefix for
-        // portability across chat providers. This could be changed to
-        // role:'system' outright, provided the provider layer translates
-        // it for Anthropic (which takes system as a top-level param, not
-        // a message role).
-        const repairNode = await tree.addNode(currentLeafId, [
-          responseMessage,
-          {
-            role: 'user',
-            content: adoptionRepairMessage,
-          },
-        ]);
-        currentLeafId = repairNode.id;
-        adoptionReminderSent = true;
-      } else if (
-        !rm.content &&
-        !replyTracker.sent &&
-        emptyResponseRetries < maxEmptyResponseRetries
-      ) {
-        console.log(
-          `[fae] empty-content response; asking model to continue (${emptyResponseRetries + 1}/${maxEmptyResponseRetries})`,
-        );
-        // See note above on adoption-repair: role:'user' + "[system]" prefix
-        // is a portability hack; could become role:'system' once the
-        // provider layer translates for Anthropic.
-        const repairNode = await tree.addNode(currentLeafId, [
-          responseMessage,
-          {
-            role: 'user',
-            content: emptyResponseRepairMessage,
-          },
-        ]);
-        currentLeafId = repairNode.id;
-        emptyResponseRetries += 1;
-      } else {
-        // Final assistant response — store as a tree node.
-        const finalNode = await tree.addNode(currentLeafId, [responseMessage]);
-        currentLeafId = finalNode.id;
-        continueLoop = false;
-        if (rm.content) {
-          console.log(`[fae] ${rm.content}`);
-        } else if (!replyTracker.sent) {
-          console.log('[fae] empty-content fallthrough; no reply sent');
+          write.resolve(undefined);
+        } catch (publicationError) {
+          write.reject(publicationError);
+          throw publicationError;
         }
       }
-    }
-    return currentLeafId;
+      throw error;
+    });
+    return outcome;
   };
 
   /**
    * Initialize: move any introduced tool entries into the tools/ subdirectory.
    * Tools introduced via provideGuest's introducedNames appear at the top level.
    * We detect them by checking for the FaeTool interface (schema, execute, help).
-   *
-   * Uses `__getMethodNames__()` to filter rather than duck-typing with
-   * `.schema()` / `.help()`.  Duck-typing generates a noisy
-   * `CapTP <name> exception: TypeError: target has no method "schema"`
-   * line in the worker log for every non-FaeTool guest in the
-   * namespace (e.g., `llm-provider`, `agent`), since `connection.js`'s
-   * default `onReject` fires before our local `catch` swallows the
-   * error.  `makeExo` objects expose `__getMethodNames__()` for
-   * exactly this kind of interface introspection — see the repo-root
-   * `CLAUDE.md` § "CapTP introspection".
    *
    * @returns {Promise<void>}
    */
@@ -469,20 +709,14 @@ export const spawnWorkerLoop = async (
         if (name !== 'tools' && !specialNamePattern.test(name)) {
           try {
             const entry = await E(powers).lookup([name]);
-            const methodNames = /** @type {string[]} */ (
-              // eslint-disable-next-line no-underscore-dangle
-              await E(entry).__getMethodNames__()
-            );
-            const isFaeTool = ['schema', 'execute', 'help'].every(method =>
-              methodNames.includes(method),
-            );
-            if (isFaeTool) {
-              await E(powers).copy([name], ['tools', name]);
-              await E(powers).remove(name);
-              console.log(`[fae] Moved introduced tool "${name}" into tools/`);
-            }
+            await E(entry).schema();
+            await E(entry).help();
+            // Looks like a FaeTool — move it into tools/
+            await E(powers).copy([name], ['tools', name]);
+            await E(powers).remove(name);
+            console.log(`[fae] Moved introduced tool "${name}" into tools/`);
           } catch {
-            // Not introspectable or move failed; leave it alone.
+            // Not a FaeTool; leave it alone.
           }
         }
       }
@@ -497,24 +731,77 @@ export const spawnWorkerLoop = async (
    * @returns {Promise<void>}
    */
   const runAgent = async () => {
-    await initializeIntroducedTools();
+    const cancelled = await getCancelled();
+    // `whenCancelled` is a `Promise<never>`: it never fulfills, and a
+    // *rejection* is the ordinary deliberate-cancellation path, carrying the
+    // daemon's reason. Two other rejections reach the same arm — the
+    // connection dropped, or the context does not implement the method — and
+    // all three mean stop, so the reason is logged rather than classified.
+    // Something must be: `runAgent` returns normally afterwards, so the
+    // driver's own `.catch` never fires and an agent that simply goes quiet is
+    // otherwise indistinguishable from one that was never wired up.
+    const contextStopped = cancelled
+      ? cancelled.promise.then(
+          () => {
+            void stopProvider().catch(error =>
+              console.error('[fae] provider cleanup failed:', error),
+            );
+            console.error(
+              '[fae] cancellation signal fulfilled, which it never should; stopping the inbox loop',
+            );
+            return { cancelled: true };
+          },
+          reason => {
+            void stopProvider().catch(error =>
+              console.error('[fae] provider cleanup failed:', error),
+            );
+            console.error(
+              '[fae] stopping the inbox loop:',
+              /** @type {Error} */ (reason)?.message ?? reason,
+            );
+            return { cancelled: true };
+          },
+        )
+      : null;
+    const cancelledSignal = Promise.race([
+      loopCancelled.promise.then(
+        () => ({ cancelled: true }),
+        () => ({ cancelled: true }),
+      ),
+      ...(contextStopped ? [contextStopped] : []),
+    ]);
 
+    // Restoration can create a root and publish its selection. Retain that
+    // startup publication before starting it; disposal cannot acknowledge and
+    // then let the detached startup write new state or announce readiness.
+    if (loopAbort.signal.aborted) return;
+    const startup = retainWrite();
+    try {
+      conversation = await restoreInboxConversation({
+        powers,
+        tree,
+        prompt: effectivePrompt,
+        providerIdentity: JSON.stringify([
+          'common-context-v1',
+          providerConfig.kind ?? 'http',
+          providerConfig.host ?? '',
+          providerConfig.model ?? 'injected',
+          providerIdentity ?? 'borrowed',
+        ]),
+      });
+      startup.resolve(undefined);
+    } catch (error) {
+      startup.reject(error);
+      throw error;
+    }
+    if (loopAbort.signal.aborted) return;
+    await initializeIntroducedTools();
+    if (loopAbort.signal.aborted) return;
     await E(powers).send('@host', ['Fae agent ready.'], [], []);
 
     /** @type {string | undefined} */
     const selfLocator = await E(powers).locate('@self');
-    const cancelled = await getCancelled();
-    const cancelledSignal = cancelled
-      ? cancelled.then(
-          () => ({ cancelled: true }),
-          () => ({ cancelled: true }),
-        )
-      : null;
-
-    // Track the most recent leaf across messages so that follow-up
-    // messages from the same sender continue the conversation rather
-    // than branching from the root (which would lose all context).
-    let lastLeafId = await rootNodeIdP;
+    if (loopAbort.signal.aborted) return;
 
     /**
      * Track inbound message numbers we have already processed.  Re-emission
@@ -527,108 +814,53 @@ export const spawnWorkerLoop = async (
      */
     const seenInboundNumbers = new Set();
 
-    const messageIterator = iterateReader(E(powers).followMessages());
-    while (true) {
-      const nextMessage = messageIterator.next();
-      const raced = cancelledSignal
-        ? await Promise.race([
-            cancelledSignal,
-            nextMessage.then(result => ({ cancelled: false, result })),
-          ])
-        : { cancelled: false, result: await nextMessage };
-      if (raced.cancelled) {
-        try {
-          await messageIterator.return?.();
-        } catch {
-          // ignore iterator return errors on cancellation
-        }
-        break;
-      }
-      const { value: message, done } = raced.result;
-      if (done) {
-        break;
-      }
-      const {
-        from: fromId,
-        number,
-        type,
-        strings,
-        names,
-        done: messageDone = true,
-        ids,
-      } = /** @type {any} */ (message);
+    /**
+     * Run one inbound message as a turn.
+     *
+     * Called only from the serial worker below, never from the pump, so a turn
+     * that blocks inside `askSubagent` cannot stop the stream that carries its
+     * answer.
+     *
+     * @param {any} message
+     */
+    const runMessage = async message => {
+      const { from: fromId, number, messageId, replyTo } = message;
 
-      if (fromId !== selfLocator) {
-        const { messageId, replyTo } = /** @type {any} */ (message);
+      console.error(`[fae] New message #${number} from ${fromId}`);
 
-        // Skip partial (in-flight) submissions: wait until the sender
-        // marks the message done before spinning up an LLM turn.
-        if (messageDone === false) {
-          console.log(
-            `[fae] Message #${number} is not yet done; deferring until settled`,
-          );
-          // eslint-disable-next-line no-continue
-          continue;
-        }
-
-        // Re-emission of a previously-processed number means the sender
-        // edited a settled message.  Do not start a new turn; the
-        // history is available via the messageHistory tool.
-        if (seenInboundNumbers.has(number)) {
-          console.log(
-            `[fae] Message #${number} was edited after settlement; ` +
-              `not rerunning. Use messageHistory(${number}) for the prior text.`,
-          );
-          // eslint-disable-next-line no-continue
-          continue;
-        }
-        seenInboundNumbers.add(number);
-
-        await rootNodeIdP;
-
-        console.log(`[fae] New message #${number} from ${fromId}`);
-        console.log(
-          `[fae] inbound envelope: ${JSON.stringify({ type, strings, names, ids, replyTo, messageId }, null, 2)}`,
-        );
-
-        // Discover tools (picks up newly adopted tools each turn)
-        const { schemas: toolSchemas, toolMap } = await discoverTools(
-          powers,
-          localTools,
-        );
-
-        const probeKind = async id => {
+      const pending = new Set(attachmentNames(message));
+      const userContent = await Promise.race([
+        buildInboxMessageContent(message, async id => {
           if (!id) return 'unknown';
           try {
             const ref = await E(powers).lookupById(formulaIdFromMessageId(id));
-            try {
-              await E(ref).schema();
-              return 'tool';
-            } catch {
-              return 'value';
-            }
+            // eslint-disable-next-line no-underscore-dangle
+            const methods = await E(
+              /** @type {any} */ (ref),
+            ).__getMethodNames__();
+            return ['schema', 'execute', 'help'].every(method =>
+              methods.includes(method),
+            )
+              ? 'tool'
+              : 'value';
           } catch {
             return 'unknown';
           }
-        };
-        const userContent = await buildInboxMessageContent(
-          { number, type, strings, names, ids },
-          probeKind,
-        );
-        console.log(`[fae] user prompt:\n${userContent}`);
+        }),
+        loopCancelled.promise,
+      ]);
 
-        // Determine the parent node for this message:
-        //  1. If replyTo matches a node in the tree, branch from there
-        //  2. Otherwise continue from the last leaf (preserves context)
-        let parentId = lastLeafId;
-        if (typeof replyTo === 'string') {
-          const existingNode = await tree.getNode(replyTo);
-          if (existingNode !== null) {
-            parentId = replyTo;
-          }
-        }
-
-        const userNode = await tree.addNode(
+      // Retain admission before provider selection or any effectful tool call.
+      // A queued but unadmitted message can run after restart; an admitted one
+      // cannot, even if its outcome is unknown. Selection is acknowledged too.
+      if (loopAbort.signal.aborted) return;
+      const parentId = await conversation.parentForReply(replyTo);
+      if (loopAbort.signal.aborted) return;
+      const admission = retainWrite();
+      let userNode;
+      try {
+        await conversation.beginTurn();
+        userNode = await conversation.append(
           parentId,
           [
             {
@@ -636,45 +868,320 @@ export const spawnWorkerLoop = async (
               content: userContent,
             },
           ],
-          { messageId },
+          { messageId, inboundNumber: number },
         );
+        admission.resolve(undefined);
+      } catch (error) {
+        admission.reject(error);
+        throw error;
+      }
 
-        try {
-          replyTracker.sent = false;
-          lastLeafId = await runAgenticLoop(
-            toolSchemas,
-            toolMap,
-            userNode.id,
-            Array.isArray(names) ? names : [],
+      // A revoked or unreadable credential is not a peer-visible diagnostic.
+      try {
+        turnProvider = await Promise.race([
+          providerOwner.forTurn(),
+          loopCancelled.promise,
+        ]);
+        loopAbort.signal.throwIfAborted();
+      } catch (error) {
+        if (loopAbort.signal.aborted) return;
+        console.error(
+          '[fae] provider unavailable:',
+          error instanceof Error ? error.message : String(error),
+        );
+        await E(powers).reply(
+          number,
+          ['This agent cannot reach its language model right now.'],
+          [],
+          [],
+        );
+        return;
+      }
+
+      try {
+        // Discover tools (picks up newly adopted tools each turn).
+        const { schemas: toolSchemas, toolMap } = await discoverTools(
+          powers,
+          localTools,
+        );
+        loopAbort.signal.throwIfAborted();
+        replyTracker.sent = false;
+        const outcome = await runAgenticLoop(
+          toolSchemas,
+          toolMap,
+          userNode.id,
+          number,
+          pending,
+        );
+        loopAbort.signal.throwIfAborted();
+        if (!outcome.answered) {
+          throw senderVisible(
+            Error(
+              outcome.exhausted
+                ? `FAE turn exceeded ${maxToolRounds} tool rounds`
+                : 'FAE provider returned no assistant message',
+            ),
           );
+        }
 
-          // If the LLM produced a final response without calling the reply
-          // tool, send the content as a fallback reply so the sender
-          // (e.g. a Whylip UI) actually receives it.
-          if (!replyTracker.sent) {
-            const finalNode = await tree.getNode(lastLeafId);
-            if (finalNode) {
-              const lastMsg = finalNode.messages[finalNode.messages.length - 1];
-              if (lastMsg && lastMsg.role === 'assistant' && lastMsg.content) {
-                console.log(
-                  '[fae] No reply tool called, sending fallback reply',
-                );
-                await E(powers).reply(number, [lastMsg.content], [], []);
-              }
+        // If the LLM produced a final response without calling the reply
+        // tool, send the content as a fallback reply so the sender
+        // (e.g. a Whylip UI) actually receives it.
+        if (!replyTracker.sent) {
+          const finalNode = await tree.getNode(outcome.leafId);
+          loopAbort.signal.throwIfAborted();
+          if (finalNode) {
+            const lastMsg = finalNode.messages[finalNode.messages.length - 1];
+            if (lastMsg && lastMsg.role === 'assistant' && lastMsg.content) {
+              console.error(
+                '[fae] No reply tool called, sending fallback reply',
+              );
+              await E(powers).reply(number, [lastMsg.content], [], []);
             }
           }
+        }
+      } catch (error) {
+        if (loopAbort.signal.aborted) return;
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        console.error('[fae] turn failed:', errorMessage);
+        await E(powers).reply(
+          number,
+          [
+            error instanceof Error && senderVisibleErrors.has(error)
+              ? errorMessage
+              : 'This agent could not complete that request. The reason is in its log.',
+          ],
+          [],
+          [],
+        );
+      }
+    };
+
+    const handleMessage = async message => {
+      // This narrow obligation covers settling the durable turn fence, not a
+      // borrowed provider read: chat/selection are independently cancel-raced.
+      const completion = retainWrite();
+      try {
+        await runMessage(message);
+        // claim() settles an ask synchronously, but its receipt is retained in
+        // that same stack before the waiting tool can resume. Drain those
+        // writers too before clearing the turn fence; exclude our own promise.
+        const writes = await Promise.allSettled(
+          [...evidenceWrites].filter(write => write !== completion.promise),
+        );
+        const failures = writes
+          .filter(write => write.status === 'rejected')
+          .map(write => write.reason);
+        if (failures.length) {
+          throw new AggregateError(failures, 'Fae turn publication failed');
+        }
+        await conversation.finishTurn();
+        completion.resolve(undefined);
+      } catch (error) {
+        completion.reject(error);
+        throw error;
+      }
+    };
+
+    // Turns run in a worker beside the pump below, not inside it.
+    //
+    // `askSubagent` blocks inside a turn until `delegations.claim` observes the
+    // subagent's reply, and the only thing that feeds `claim` is the pump. A
+    // turn awaited inside the pump therefore waits for a message the pump can
+    // no longer read: every ask times out. The queue keeps mail strictly
+    // ordered while leaving the pump free to run.
+    //
+    // It is deliberately unbounded. What it holds is a reference to a message
+    // the daemon is holding anyway — Fae never dismisses — and it drains
+    // monotonically. Declining past a bound would be worse: the pump reads
+    // ahead of the model as fast as the stream yields, so a backlog of mail
+    // arriving during one slow turn would be refused wholesale even though the
+    // agent goes idle moments later.
+    /** @type {any[]} */
+    const pendingTurns = [];
+    /** @type {(() => void) | undefined} */
+    let wakeWorker;
+    let pumpEnded = false;
+    let stopping = false;
+
+    const wake = () => {
+      const notify = wakeWorker;
+      wakeWorker = undefined;
+      if (notify) notify();
+    };
+
+    /** @param {any} message */
+    const enqueueTurn = message => {
+      pendingTurns.push(message);
+      wake();
+    };
+
+    const turnWorker = (async () => {
+      for (;;) {
+        if (stopping || loopAbort.signal.aborted) return;
+        if (pendingTurns.length === 0) {
+          if (pumpEnded) return;
+
+          await new Promise(resolve => {
+            wakeWorker = resolve;
+          });
+          // eslint-disable-next-line no-continue
+          continue;
+        }
+        const message = pendingTurns.shift();
+        try {
+          await handleMessage(message);
         } catch (error) {
-          const errorMessage =
-            error instanceof Error ? error.message : String(error);
-          console.error('[fae] LLM error, notifying sender:', errorMessage);
-          await E(powers).reply(number, [errorMessage], [], []);
+          // `handleMessage` already mails its own failures back to the sender;
+          // reaching here means even that failed, and the worker must survive.
+          console.error(
+            '[fae] turn failed:',
+            error instanceof Error ? error.message : String(error),
+          );
         }
       }
+    })();
+
+    const messageIterator = iterateReader(E(powers).followMessages());
+    // The tail below runs however this loop leaves — normally, by cancellation,
+    // or by a throw from the stream or from `dismiss`. Without it, a pump that
+    // died left the worker parked on a wake that would never come, holding
+    // every message it had already read and every ask waiting out its timeout.
+    try {
+      while (true) {
+        const nextMessage = messageIterator.next();
+        const raced = await Promise.race([
+          cancelledSignal,
+          nextMessage.then(result => ({ cancelled: false, result })),
+        ]);
+        if (raced.cancelled) {
+          // Queued turns are abandoned rather than drained: cancellation must
+          // be prompt, and an in-flight provider call can take minutes.
+          stopping = true;
+          // Asked to close, never awaited. The reader pump observes a close
+          // only *between* pulls, so once it is parked in the source's
+          // `next()` on a quiet mailbox this promise never settles — and
+          // awaiting it here would hold the `finally` below, leaving every
+          // pending ask to wait out its own timeout for a reply that cannot
+          // arrive and the worker parked on a wake nobody will send.
+          void Promise.resolve(messageIterator.return?.()).catch(
+            () => undefined,
+          );
+          return;
+        }
+        const { value: message, done } = raced.result;
+        if (done) {
+          break;
+        }
+        const {
+          from: fromId,
+          number,
+          done: messageDone = true,
+        } = /** @type {any} */ (message);
+        if (loopAbort.signal.aborted) {
+          stopping = true;
+          return;
+        }
+
+        // Offer every message — including this agent's own outbound mail — to
+        // the delegation registry before any other routing. It learns a
+        // delegation's identity from the echo of the send and consumes the
+        // matching reply, which the awaiting `askSubagent` call returns
+        // instead.
+        const delegated = delegations.claim(message);
+        if (delegated.claimed) {
+          const receipt = retainWrite();
+          try {
+            await conversation.recordClaimedReply(number);
+            receipt.resolve(undefined);
+          } catch (error) {
+            receipt.reject(error);
+            throw error;
+          }
+          console.error(
+            `[fae] Message #${number} answers a pending subagent ask`,
+          );
+          // Record it the way a handled message is recorded, so a later edit of
+          // the reply does not arrive as if it were a fresh request.
+          seenInboundNumbers.add(number);
+          // A claimed reply must not survive into the next incarnation: with no
+          // ask pending, a replayed reply becomes an ordinary request, this
+          // agent answers the subagent, and the subagent answers back — two
+          // models in an unbounded exchange. Its attachments were offered to
+          // the model in the ask's result, which is the last moment they can be
+          // adopted.
+          void E(powers)
+            .dismiss(number)
+            .catch(error => {
+              console.error(
+                `[fae] could not dismiss claimed reply #${number}:`,
+                error instanceof Error ? error.message : String(error),
+              );
+            });
+          // eslint-disable-next-line no-continue
+          continue;
+        }
+
+        if (!isSameFormula(fromId, selfLocator)) {
+          // Skip partial (in-flight) submissions: wait until the sender
+          // marks the message done before spinning up an LLM turn.
+          if (messageDone === false) {
+            console.error(
+              `[fae] Message #${number} is not yet done; deferring until settled`,
+            );
+            // eslint-disable-next-line no-continue
+            continue;
+          }
+
+          // Re-emission of a previously-processed number means the sender
+          // edited a settled message.  Do not start a new turn; the
+          // history is available via the messageHistory tool.
+          if (
+            seenInboundNumbers.has(number) ||
+            conversation.hasAdmission(number)
+          ) {
+            console.error(
+              `[fae] Message #${number} was edited after settlement; ` +
+                `not rerunning. Use messageHistory(${number}) for the prior text.`,
+            );
+            // eslint-disable-next-line no-continue
+            continue;
+          }
+          seenInboundNumbers.add(number);
+          enqueueTurn(message);
+        }
+      }
+    } catch (error) {
+      // A failed mailbox cannot be allowed to leave a late provider response
+      // capable of admitting tools. Normal EOF still drains admitted turns.
+      stopping = true;
+      loopAbort.abort(error);
+      loopCancelled.reject(error);
+      void Promise.resolve(messageIterator.return?.()).catch(() => undefined);
+      throw error;
+    } finally {
+      // Nothing can feed `claim` once this loop is out, so an ask that kept
+      // waiting would hold the queue open for its whole timeout — up to an
+      // hour — for a reply that can no longer arrive.
+      pumpEnded = true;
+      delegations.close(
+        Error(stopping ? 'Fae agent cancelled' : 'Fae agent mailbox closed'),
+      );
+      wake();
     }
+
+    // The stream ended of its own accord: let the queue drain so a reply that
+    // was about to be sent is not dropped.
+    await turnWorker;
   };
 
   // Start the worker loop
-  await runAgent();
+  try {
+    await runAgent();
+  } finally {
+    await disposeProvider();
+  }
 };
 harden(spawnWorkerLoop);
 
@@ -683,6 +1190,7 @@ harden(spawnWorkerLoop);
 // ============================================================================
 
 const driverSpecifier = new URL('driver.js', import.meta.url).href;
+const spawnerSpecifier = new URL('subagent-spawner.js', import.meta.url).href;
 
 /**
  * Creates a Fae factory that provisions and manages agent instances.
@@ -693,10 +1201,15 @@ const driverSpecifier = new URL('driver.js', import.meta.url).href;
  *
  * @param {import('@endo/eventual-send').FarRef<object>} guestPowers
  * @param {Promise<object> | object | undefined} _context
+ * @param root0
+ * @param root0.env
  * @returns {Promise<object>}
  */
-// eslint-disable-next-line no-underscore-dangle
-export const make = async (guestPowers, _context) => {
+
+export const make = async (guestPowers, _context, { env = {} } = {}) => {
+  const workloadEnv = selectFaeWorkloadEnv(env);
+  const { maxSubagents, maxDepth: defaultMaxDepth } =
+    readFaeWorkloadConfig(workloadEnv);
   /** @type {any} */
   const powers = guestPowers;
 
@@ -716,57 +1229,58 @@ export const make = async (guestPowers, _context) => {
      * @param {object} [options]
      * @param {string} [options.systemPrompt] - Override system prompt
      * @param {boolean} [options.pin] - Pin the driver to PINS for restart survival
+     * @param {number} [options.maxSubagentDepth] - Layers of delegation this
+     *   agent's tree may reach. 0 withholds the subagent tools entirely.
      * @returns {Promise<string>} The agent's profile petname
      */
     async createAgent(name, options = {}) {
-      const { systemPrompt, pin } =
-        /** @type {{ systemPrompt?: string, pin?: boolean }} */ (options);
-
-      const guestName = name;
-      const profileName = `profile-for-${guestName}`;
-      const driverHandleName = `${name}-driver-handle`;
-      const driverProfileName = `profile-for-${driverHandleName}`;
-      const driverResultName = `${name}-driver`;
-
-      if (await E(hostAgent).has(driverResultName)) {
-        throw new Error(`Agent "${name}" already exists.`);
-      }
-
-      // 1. Create the agent guest (inbox, petstore, tools).
-      await E(hostAgent).provideGuest(guestName, {
-        agentName: profileName,
-      });
-
-      // 2. Create a lightweight driver guest whose namespace will hold
-      //    capability references to the provider config and the agent.
-      const driverGuest = await E(hostAgent).provideGuest(driverHandleName, {
-        agentName: driverProfileName,
-      });
-
-      // 3. Write capability references into the driver's namespace.
-      const providerLocator = await E(powers).locate('llm-provider');
-      await E(driverGuest).storeLocator('llm-provider', providerLocator);
-
-      const agentLocator = await E(hostAgent).locate(profileName);
-      await E(driverGuest).storeLocator('agent', agentLocator);
-
-      // 4. Launch the driver caplet.
-      await E(hostAgent).makeUnconfined('@main', driverSpecifier, {
-        powersName: driverProfileName,
-        resultName: driverResultName,
-        env: harden({ FAE_SYSTEM_PROMPT: systemPrompt || '' }),
-      });
-
-      // 5. Pin the driver so it auto-restarts on daemon reboot.
-      if (pin) {
-        await E(hostAgent).copy(
-          [driverResultName],
-          ['@pins', driverResultName],
+      const { systemPrompt, pin, maxSubagentDepth } =
+        /** @type {{ systemPrompt?: string, pin?: boolean, maxSubagentDepth?: number }} */ (
+          options
         );
-        console.log(`[fae-factory] Pinned driver "${driverResultName}"`);
+      // Root and subagent names land in one flat host namespace and must parse
+      // the same way. In particular a root name may carry no dot, which is
+      // what keeps `SUBAGENT_INFIX` a delimiter nobody can forge — two root
+      // agents `p` and `p-sub` would otherwise both claim `p-sub-sub-x`, and
+      // either could enumerate and tear down the other's subagent.
+      assertAgentName(name);
+      const maxDepth =
+        maxSubagentDepth === undefined ? defaultMaxDepth : maxSubagentDepth;
+      if (!Number.isInteger(maxDepth) || maxDepth < 0) {
+        throw new Error('maxSubagentDepth must be a non-negative integer.');
       }
 
-      console.log(`[fae-factory] Created agent "${name}"`);
+      // The auth token travels as a capability, not as a value: when the
+      // factory holds a SecretBlob, every agent it creates gets the same one,
+      // so a rotation or revocation reaches all of them at once.
+      const hasAuthSecret = await E(powers).has(AUTH_SECRET_PETNAME);
+      const { profileName } = await provisionFaeAgent({
+        hostAgent,
+        name,
+        providerLocator: /** @type {string} */ (
+          await E(powers).locate('llm-provider')
+        ),
+        hostAgentLocator: /** @type {string} */ (
+          await E(powers).locate('host-agent')
+        ),
+        ...(hasAuthSecret
+          ? {
+              authSecretLocator: /** @type {string} */ (
+                await E(powers).locate(AUTH_SECRET_PETNAME)
+              ),
+            }
+          : {}),
+        driverSpecifier,
+        spawnerSpecifier,
+        depth: 0,
+        maxDepth,
+        maxSubagents,
+        workloadEnv,
+        systemPrompt,
+        pin,
+      });
+
+      console.error(`[fae-factory] Created agent "${name}"`);
       return profileName;
     },
 

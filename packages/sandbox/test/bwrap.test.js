@@ -1,7 +1,5 @@
 // @ts-check
 
-/* global Buffer */
-
 import test from '@endo/ses-ava/prepare-endo.js';
 import { E } from '@endo/eventual-send';
 import { makeExo } from '@endo/exo';
@@ -9,6 +7,7 @@ import { iterateBytesReader } from '@endo/exo-stream/iterate-bytes-reader.js';
 import { M } from '@endo/patterns';
 
 import { spawn as nodeSpawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import * as nodeFs from 'node:fs';
 import * as nodeOs from 'node:os';
 import * as nodePath from 'node:path';
@@ -248,6 +247,73 @@ const drainReader = async reader => {
   return Buffer.concat(chunks.map(c => Buffer.from(c)));
 };
 
+/**
+ * Describe the host processes still in a process group, so a cleanup
+ * failure shows what survived and in which state (`Z` zombie, `D`
+ * uninterruptible, ...).
+ *
+ * @param {number} pgid
+ * @returns {string}
+ */
+const describeProcessGroup = pgid => {
+  /** @type {string[]} */
+  const members = [];
+  let entries;
+  try {
+    entries = nodeFs.readdirSync('/proc');
+  } catch {
+    return 'members unknown';
+  }
+  for (const entry of entries) {
+    if (/^\d+$/.test(entry)) {
+      try {
+        const stat = nodeFs.readFileSync(`/proc/${entry}/stat`, 'utf8');
+        // Fields after the parenthesized comm: state ppid pgrp ...
+        const close = stat.lastIndexOf(')');
+        const comm = stat.slice(stat.indexOf('(') + 1, close);
+        const [state, ppid, pgrp] = stat.slice(close + 2).split(' ');
+        if (Number(pgrp) === pgid) {
+          members.push(`${entry}(${comm}) state=${state} ppid=${ppid}`);
+        }
+      } catch {
+        // The process exited while we looked.
+      }
+    }
+  }
+  return members.length ? members.join(', ') : 'no members found';
+};
+
+/**
+ * Wait for a driver-owned host process group to disappear.
+ *
+ * Node reports the bwrap leader's exit before the kernel has finished
+ * with the rest of the group: bwrap's pid-namespace init stays in the
+ * group until the kernel has killed every process in the namespace and
+ * torn down its mount namespace, and then it lingers as a zombie until
+ * the host reaper collects it.  When the podman suite runs alongside,
+ * that teardown can take several seconds on a CI runner, so the bound
+ * is generous.  A process that escaped containment survives any bound.
+ *
+ * @param {number} pid
+ * @param {number} [timeoutMs]
+ */
+const waitForProcessGroupGone = async (pid, timeoutMs = 10_000) => {
+  await null;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(-pid, 0);
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code === 'ESRCH') return;
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw new Error(
+    `process group ${pid} survived bounded cleanup (${timeoutMs}ms): ${describeProcessGroup(pid)}`,
+  );
+};
+
 test.serial('bwrap probe reports available with a version', async t => {
   // eslint-disable-next-line @jessie.js/safe-await-separator
   if (!(await bwrapCheck(t))) {
@@ -387,7 +453,7 @@ const runInSlice = async (t, handle, argv) => {
 
     // Retries exhausted — skip rather than fail.  This is an
     // environment limitation (concurrent userns contention), not a
-    // regression in the sandbox code under test.  See TODO/17.
+    // regression in the sandbox code under test.
     const m = result.stderr.match(BWRAP_DIAGNOSTIC_RE);
     t.pass(
       `SKIP: ${argv}: persistent transient bwrap failure after ${transientRetries} attempts (${m ? m[0] : result.stderr.trim()})`,
@@ -589,7 +655,7 @@ test.serial(
     }
     // Phase 1 accepts `network: 'private'` for slice construction;
     // the egress filter is documented in src/net/private-egress.nft.
-    // Full wiring (pasta + nft) lands alongside the genie integration.
+    // Full wiring (pasta + nft) lands alongside the first consumer.
     const driver = makeBwrapDriver({ env: {} });
     const { powers, tmpdirs } = makeStubScratchProvider();
     const factory = makeSandboxFactory({
@@ -845,18 +911,25 @@ test.serial('prlimit nproc cap is enforced inside the slice', async t => {
       }
     }
   });
-  // /bin/sh's `ulimit -u` reports RLIMIT_NPROC, the same value
-  // prlimit set.  We assert the cap is in effect rather than
-  // running an actual fork bomb (which would also stress the host
-  // the test process is running on).
-  const result = await runInSlice(t, handle, ['/bin/sh', '-c', 'ulimit -u']);
+  // /proc/self/limits reports RLIMIT_NPROC as "Max processes", the
+  // same value prlimit set.  We assert the cap is in effect rather
+  // than running an actual fork bomb (which would also stress the
+  // host the test process is running on).  We read /proc rather than
+  // `ulimit -u` because /bin/sh is dash on Debian and Ubuntu, and
+  // dash spells that flag `-p`.
+  const result = await runInSlice(t, handle, [
+    '/bin/sh',
+    '-c',
+    'cat /proc/self/limits',
+  ]);
   if (result === null) return;
   t.is(
     result.exit.code,
     0,
-    `ulimit -u exit code 0 (got ${result.exit.code}); ${formatCapture('stdout', result.stdout)} ${formatCapture('stderr', result.stderr)}`,
+    `cat /proc/self/limits exit code 0 (got ${result.exit.code}); ${formatCapture('stdout', result.stdout)} ${formatCapture('stderr', result.stderr)}`,
   );
-  const reported = Number(result.stdout.trim());
+  const nprocLine = result.stdout.match(/^Max processes\s+(\S+)/m);
+  const reported = Number(nprocLine?.[1]);
   t.is(
     reported,
     cap,
@@ -864,7 +937,7 @@ test.serial('prlimit nproc cap is enforced inside the slice', async t => {
   );
 });
 
-test.serial('fork() throws notImplemented before Phase 3', async t => {
+test.serial('bwrap slice has no unimplemented management methods', async t => {
   // eslint-disable-next-line @jessie.js/safe-await-separator
   if (!(await bwrapCheck(t))) {
     return;
@@ -891,17 +964,320 @@ test.serial('fork() throws notImplemented before Phase 3', async t => {
       }
     }
   });
-  await t.throwsAsync(() => E(handle).fork(), {
-    message: /Phase 3/,
+  // eslint-disable-next-line no-underscore-dangle
+  const methods = await E(/** @type {any} */ (handle)).__getMethodNames__();
+  t.deepEqual(methods.filter(method => !method.startsWith('__')).sort(), [
+    'dispose',
+    'help',
+    'policy',
+    'spawn',
+  ]);
+});
+
+test.serial('bwrap serializes spawn and dispose in both orderings', async t => {
+  t.timeout(20_000);
+  // eslint-disable-next-line @jessie.js/safe-await-separator
+  if (!(await bwrapCheck(t))) return;
+  const driver = makeBwrapDriver({ env: {} });
+  const { powers, tmpdirs } = makeStubScratchProvider();
+  const factory = makeSandboxFactory({
+    drivers: harden([driver]),
+    scratchProvider: powers,
   });
+  t.teardown(() => {
+    for (const dir of tmpdirs)
+      nodeFs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const spawnFirst = await E(factory).make(
+    harden({ rootfs: { kind: 'host-bind' }, network: 'none' }),
+  );
+  const spawned = E(spawnFirst).spawn(
+    harden(['/bin/sleep', '300']),
+    harden({ captureStdout: false, captureStderr: false }),
+  );
+  const disposed = E(spawnFirst).dispose();
+  // If disposal wins before spawn settles, spawn rejects; otherwise wait()
+  // reports disposal. Either arm must leave the process group gone.
+  /** @type {Awaited<typeof spawned> | undefined} */
+  let proc;
+  /** @type {Error | undefined} */
+  let admissionError;
+  try {
+    proc = await spawned;
+  } catch (e) {
+    admissionError = /** @type {Error} */ (e);
+  }
+  await disposed;
+  if (proc !== undefined) {
+    const pid = await E(proc).pid();
+    await t.throwsAsync(() => E(proc).wait(), { message: /disposed/ });
+    await waitForProcessGroupGone(pid);
+  } else {
+    t.regex(/** @type {Error} */ (admissionError).message, /disposed/);
+  }
+  await E(spawnFirst).dispose();
+
+  const disposeFirst = await E(factory).make(
+    harden({ rootfs: { kind: 'host-bind' }, network: 'none' }),
+  );
+  await E(disposeFirst).dispose();
+  await t.throwsAsync(() => E(disposeFirst).spawn(harden(['/bin/true'])), {
+    message: /disposed/,
+  });
+});
+
+test.serial('bwrap keeps split UTF-8 stdout separate from stderr', async t => {
+  t.timeout(10_000);
+  // eslint-disable-next-line @jessie.js/safe-await-separator
+  if (!(await bwrapCheck(t))) return;
+  const driver = makeBwrapDriver({ env: {} });
+  const { powers, tmpdirs } = makeStubScratchProvider();
+  const factory = makeSandboxFactory({
+    drivers: harden([driver]),
+    scratchProvider: powers,
+  });
+  const handle = await E(factory).make(
+    harden({ rootfs: { kind: 'host-bind' }, network: 'none' }),
+  );
+  t.teardown(async () => {
+    await E(handle).dispose();
+    for (const dir of tmpdirs)
+      nodeFs.rmSync(dir, { recursive: true, force: true });
+  });
+  const proc = await E(handle).spawn(
+    harden([
+      '/bin/sh',
+      '-c',
+      "printf '\\342'; sleep 0.05; printf '\\202\\254'; printf err >&2",
+    ]),
+    harden({ stdoutByteLimit: 4n, stderrByteLimit: 4n }),
+  );
+  const [stdout, stderr, status] = await Promise.all([
+    drainReader(await E(proc).stdout()),
+    drainReader(await E(proc).stderr()),
+    E(proc).wait(),
+  ]);
+  t.is(stdout.toString('utf8'), '€');
+  t.is(stderr.toString('utf8'), 'err');
+  t.deepEqual(status, { code: 0, signal: null });
+});
+
+test.serial(
+  'bwrap output cap kills a soft-refusing group with a pipe-holding descendant',
+  async t => {
+    t.timeout(20_000);
+    // eslint-disable-next-line @jessie.js/safe-await-separator
+    if (!(await bwrapCheck(t))) return;
+    const driver = makeBwrapDriver({ env: {} });
+    const { powers, tmpdirs } = makeStubScratchProvider();
+    const factory = makeSandboxFactory({
+      drivers: harden([driver]),
+      scratchProvider: powers,
+    });
+    const handle = await E(factory).make(
+      harden({ rootfs: { kind: 'host-bind' }, network: 'none' }),
+    );
+    t.teardown(async () => {
+      await E(handle).dispose();
+      for (const dir of tmpdirs)
+        nodeFs.rmSync(dir, { recursive: true, force: true });
+    });
+    const proc = await E(handle).spawn(
+      harden([
+        '/bin/sh',
+        '-c',
+        'trap "" TERM; (trap "" TERM; while :; do sleep 60; done) & printf 1234; while :; do sleep 60; done',
+      ]),
+      harden({ stdoutByteLimit: 4n, stderrByteLimit: 1024n }),
+    );
+    const pid = await E(proc).pid();
+    const stdout = drainReader(await E(proc).stdout()).catch(e => e);
+    await t.throwsAsync(() => E(proc).wait(), {
+      message: /stdout.*byte limit/,
+    });
+    await stdout;
+    await waitForProcessGroupGone(pid);
+  },
+);
+
+test.serial(
+  'bwrap timeout and repeated cancellation reap process groups',
+  async t => {
+    t.timeout(30_000);
+    // eslint-disable-next-line @jessie.js/safe-await-separator
+    if (!(await bwrapCheck(t))) return;
+    const driver = makeBwrapDriver({ env: {} });
+    const { powers, tmpdirs } = makeStubScratchProvider();
+    const factory = makeSandboxFactory({
+      drivers: harden([driver]),
+      scratchProvider: powers,
+    });
+    const handle = await E(factory).make(
+      harden({ rootfs: { kind: 'host-bind' }, network: 'none' }),
+    );
+    t.teardown(async () => {
+      await E(handle).dispose();
+      for (const dir of tmpdirs)
+        nodeFs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    // Timeout may win before spawn settles (spawn rejects) or afterwards
+    // (wait() reports timeout); either arm must leave the process group gone.
+    /** @type {Error | undefined} */
+    let admissionError;
+    const timed = await E(handle)
+      .spawn(
+        harden(['/bin/sh', '-c', 'trap "" TERM; while :; do sleep 60; done']),
+        harden({ timeoutMs: 25, captureStdout: false, captureStderr: false }),
+      )
+      .catch(e => {
+        admissionError = /** @type {Error} */ (e);
+        return undefined;
+      });
+    if (timed !== undefined) {
+      const timedPid = await E(timed).pid();
+      await t.throwsAsync(() => E(timed).wait(), { message: /timed out/ });
+      await waitForProcessGroupGone(timedPid);
+    } else {
+      t.regex(/** @type {Error} */ (admissionError).message, /timed out/);
+    }
+
+    const cancelled = await E(handle).spawn(
+      harden(['/bin/sleep', '300']),
+      harden({ captureStdout: false, captureStderr: false }),
+    );
+    const cancelledPid = await E(cancelled).pid();
+    await Promise.all([E(cancelled).kill(), E(cancelled).kill()]);
+    await t.throwsAsync(() => E(cancelled).wait(), { message: /cancelled/ });
+    await waitForProcessGroupGone(cancelledPid);
+  },
+);
+
+test.serial(
+  'bwrap timeouts across startup leave no orphaned namespace init',
+  async t => {
+    t.timeout(60_000);
+    // eslint-disable-next-line @jessie.js/safe-await-separator
+    if (!(await bwrapCheck(t))) return;
+    const driver = makeBwrapDriver({ env: {} });
+    const { powers, tmpdirs } = makeStubScratchProvider();
+    const factory = makeSandboxFactory({
+      drivers: harden([driver]),
+      scratchProvider: powers,
+    });
+    const handle = await E(factory).make(
+      harden({ rootfs: { kind: 'host-bind' }, network: 'none' }),
+    );
+    t.teardown(async () => {
+      await E(handle).dispose();
+      for (const dir of tmpdirs)
+        nodeFs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    // A SIGTERM that lands while bwrap is still setting up kills the outer
+    // bwrap, which has no handler for it, but not the namespace init it has
+    // already cloned: a pid namespace's init takes no signal from the host
+    // but SIGKILL and SIGSTOP, and until it has bound its lifetime to the
+    // outer bwrap with --die-with-parent, the outer's death leaves it
+    // sleeping, reparented to pid 1, in the slice's process group. Where in
+    // that window a timeout lands depends on the host's load, so a spread
+    // of timeouts around bwrap's startup time is swept. Each must leave the
+    // group gone, whichever member exited first.
+    /**
+     * @param {number} timeoutMs
+     * @returns {Promise<boolean>} whether the timeout fired after admission
+     */
+    const sweep = async timeoutMs => {
+      /** @type {Error | undefined} */
+      let admissionError;
+      const timed = await E(handle)
+        .spawn(
+          harden(['/bin/sh', '-c', 'trap "" TERM; while :; do sleep 60; done']),
+          harden({ timeoutMs, captureStdout: false, captureStderr: false }),
+        )
+        .catch(e => {
+          admissionError = /** @type {Error} */ (e);
+          return undefined;
+        });
+      if (timed === undefined) {
+        t.regex(/** @type {Error} */ (admissionError).message, /timed out/);
+        return false;
+      }
+      const pid = await E(timed).pid();
+      await t.throwsAsync(() => E(timed).wait(), { message: /timed out/ });
+      await waitForProcessGroupGone(pid);
+      return true;
+    };
+    const timeouts = [5, 10, 15, 20, 25, 30, 40];
+    let admitted = 0;
+    for (const timeoutMs of timeouts) {
+      // eslint-disable-next-line no-await-in-loop
+      if (await sweep(timeoutMs)) admitted += 1;
+    }
+    t.log(`${admitted} of ${timeouts.length} timeouts fired after admission`);
+  },
+);
+
+test.serial('bwrap parent death leaves no owned process group', async t => {
+  t.timeout(20_000);
+  // eslint-disable-next-line @jessie.js/safe-await-separator
+  if (!(await bwrapCheck(t))) return;
+  const scratch = nodeFs.mkdtempSync(
+    nodePath.join(nodeOs.tmpdir(), 'endo-sandbox-owner-death-'),
+  );
+  const fixture = new URL('./fixtures/bwrap-owner.js', import.meta.url);
+  const owner = nodeSpawn(process.execPath, [fixture.pathname, scratch], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  t.teardown(() => {
+    try {
+      owner.kill('SIGKILL');
+    } catch {
+      // already gone
+    }
+    nodeFs.rmSync(scratch, { recursive: true, force: true });
+  });
+  /** @type {Buffer[]} */
+  const stderr = [];
+  owner.stderr?.on('data', chunk => stderr.push(chunk));
+  const pid = await new Promise((resolve, reject) => {
+    let output = '';
+    const timer = setTimeout(
+      () => reject(new Error('bwrap owner fixture did not become ready')),
+      5000,
+    );
+    owner.stdout?.on('data', chunk => {
+      output += String(chunk);
+      const match = output.match(/^(\d+)$/m);
+      if (match !== null) {
+        clearTimeout(timer);
+        resolve(Number(match[1]));
+      }
+    });
+    owner.once('exit', code => {
+      clearTimeout(timer);
+      reject(
+        new Error(
+          `bwrap owner fixture exited ${code}: ${Buffer.concat(stderr).toString('utf8')}`,
+        ),
+      );
+    });
+  });
+  t.true(Number.isSafeInteger(pid), `owner reported pid ${pid}`);
+  owner.kill('SIGKILL');
+  await new Promise(resolve => owner.once('close', resolve));
+  await t.notThrowsAsync(() =>
+    waitForProcessGroupGone(/** @type {number} */ (pid)),
+  );
 });
 
 // --- PATH synthesis tests --------------------------------------------------
 //
 // These exercise `assembleSliceArgv` directly without spawning bwrap so
 // they run on every host (including non-Linux CI matrix entries).  They
-// assert the `--setenv PATH …` argv slot reflects the rules in
-// `TADA/22_sandbox_bwrap_path_refinements.md` for each rootfs shape.
+// assert the `--setenv PATH …` argv slot reflects the `$PATH` synthesis
+// rules (see § "$PATH semantics" in the README) for each rootfs shape.
 
 /**
  * Pull the `--setenv PATH …` value out of an argv produced by
@@ -1466,4 +1842,214 @@ test('PATH synthesis: ambient PATH undefined is not an error', async t => {
     },
   );
   t.is(extractSetenvPath(argv), DEFAULT_PATH);
+});
+
+// --- teardown bounding -----------------------------------------------------
+//
+// These drive `teardown` against an injected `child_process` stub, so
+// they run on every host.  The scenario under test is the one the
+// driver's `'close'`-based liveness tracking exists to detect: the slice
+// child has exited, but a descendant that escaped the process group
+// still holds the inherited pipe, so `'close'` never arrives and the
+// driver must retain cleanup ownership.
+
+/**
+ * Build a `child_process`-shaped stub whose `spawn` returns a fake child
+ * that has already exited (so `killProcessGroup` correctly declines to
+ * signal a pid it no longer owns) and whose stdio behaviour is dictated
+ * by `closeOnKill`:
+ *
+ *   - `false` — `'close'` never fires, the escaped-fd case.
+ *   - `true`  — `'close'` fires on the next turn, the ordinary case.
+ *
+ * @param {{ closeOnKill: boolean }} opts
+ * @returns {{ childProcess: any, children: any[] }}
+ */
+const makeStubChildProcess = ({ closeOnKill }) => {
+  /** @type {any[]} */
+  const children = [];
+  const childProcess = {
+    spawn: () => {
+      /** @type {any} */
+      const child = new EventEmitter();
+      // A pid Node has already reaped: `exitCode !== null` makes
+      // `killProcessGroup` decline to signal, so no real process group
+      // on the test host is ever touched.
+      child.pid = 999_999;
+      child.exitCode = 0;
+      child.signalCode = null;
+      child.stdin = null;
+      child.stdout = null;
+      child.stderr = null;
+      if (closeOnKill) {
+        setTimeout(() => child.emit('close', 0, null), 0);
+      }
+      children.push(child);
+      return child;
+    },
+  };
+  return { childProcess, children };
+};
+
+/**
+ * Drive `prepareSlice` + one `spawn` against a stubbed child process.
+ *
+ * @param {any} childProcess
+ * @param {boolean} [spawn]
+ * @returns {Promise<{ driver: any, slice: any }>}
+ */
+const prepareStubbedSlice = async (childProcess, spawn = true) => {
+  const driver = /** @type {any} */ (
+    makeBwrapDriver({ env: {}, childProcess })
+  );
+  const slice = await driver.prepareSlice(
+    makeStubSpec({ rootfs: { kind: 'host-bind' } }),
+  );
+  if (spawn) await driver.spawn(slice, ['/bin/true'], {});
+  return { driver, slice };
+};
+
+test('failed teardown retains its child until a later close permits cleanup', async t => {
+  // Guards the hang: ownership ends only on 'close', so
+  // without a bound this teardown never settles and `dispose()` wedges
+  // the whole shutdown path.
+  t.timeout(10_000);
+  const { childProcess, children } = makeStubChildProcess({
+    closeOnKill: false,
+  });
+  const { driver, slice } = await prepareStubbedSlice(childProcess);
+  t.is(children.length, 1, 'the stub should have produced one child');
+  t.teardown(() => children[0].emit('close', 0, null));
+  // `spawn` leaves its own liveness listener attached; the assertion
+  // below is that teardown's bounded wait adds none of its own on top.
+  const listenersBefore = children[0].listenerCount('close');
+
+  const started = Date.now();
+  const first = driver.teardown(slice);
+  t.is(driver.teardown(slice), first);
+  const error = await t.throwsAsync(first, {
+    instanceOf: AggregateError,
+    message: /shutdown pending/,
+  });
+  t.regex(error.errors[0].message, /could not prove containment/);
+  const elapsed = Date.now() - started;
+  t.true(
+    elapsed < 5000,
+    `teardown must settle within its own bound, took ${elapsed}ms`,
+  );
+
+  await t.throwsAsync(driver.teardown(slice), { message: /shutdown pending/ });
+  t.is(
+    children[0].listenerCount('close'),
+    listenersBefore,
+    "a bounded-out child must not retain teardown's close listener",
+  );
+  await t.throwsAsync(async () => driver.spawn(slice, ['/bin/true'], {}), {
+    message: /shutting down/,
+  });
+  children[0].emit('close', 0, null);
+  await driver.teardown(slice);
+});
+
+test('teardown resolves as soon as the child stdio closes', async t => {
+  // The bound is a ceiling, not a floor: the ordinary path must not
+  // wait it out.
+  t.timeout(10_000);
+  const { childProcess, children } = makeStubChildProcess({
+    closeOnKill: true,
+  });
+  const { driver, slice } = await prepareStubbedSlice(childProcess);
+
+  const started = Date.now();
+  await t.notThrowsAsync(driver.teardown(slice));
+  const elapsed = Date.now() - started;
+  t.true(
+    elapsed < 500,
+    `teardown should settle on 'close', not on the bound; took ${elapsed}ms`,
+  );
+  t.is(
+    children[0].listenerCount('close'),
+    0,
+    'a closed child must not retain a close listener',
+  );
+});
+
+for (const duringAcquisition of [false, true]) {
+  test(`teardown fences ${duringAcquisition ? 'running' : 'queued'} acquisition`, async t => {
+    t.timeout(3000);
+    const { childProcess, children } = makeStubChildProcess({
+      closeOnKill: false,
+    });
+    t.teardown(() => children.forEach(child => child.emit('close', 0, null)));
+    const { driver, slice } = await prepareStubbedSlice(childProcess, false);
+    const starting = driver.spawn(slice, ['/bin/true'], {});
+    const rejected = t.throwsAsync(starting, { message: /shutting down/ });
+    // inOrder starts the acquisition, which then yields in getCp().
+    if (duringAcquisition) await Promise.resolve();
+    await driver.teardown(slice);
+    await rejected;
+    t.is(children.length, 0);
+  });
+}
+
+test('bwrap refuses cancelled admission before creating a child', async t => {
+  const { childProcess, children } = makeStubChildProcess({
+    closeOnKill: false,
+  });
+  const { driver, slice } = await prepareStubbedSlice(childProcess, false);
+  t.teardown(() => driver.teardown(slice));
+  await t.throwsAsync(
+    driver.spawn(
+      slice,
+      ['/bin/true'],
+      {},
+      {
+        isCancelled: () => true,
+      },
+    ),
+    { message: /admission aborted/ },
+  );
+  t.is(children.length, 0);
+});
+
+test('process error does not release ownership before close', async t => {
+  t.timeout(3000);
+  const { childProcess, children } = makeStubChildProcess({
+    closeOnKill: false,
+  });
+  const { driver, slice } = await prepareStubbedSlice(childProcess, false);
+  t.teardown(() => children.forEach(child => child.emit('close', 0, null)));
+  const proc = await driver.spawn(slice, ['/bin/true'], {});
+  const failed = t.throwsAsync(proc.wait(), { message: /spawn failed/ });
+  children[0].emit('error', Error('spawn failed'));
+  await failed;
+  await t.throwsAsync(driver.teardown(slice), { message: /shutdown pending/ });
+  children[0].emit('close', 0, null);
+  await driver.teardown(slice);
+  await t.throwsAsync(proc.wait(), { message: /spawn failed/ });
+});
+
+test('teardown cleans siblings independently and waits for retained child close', async t => {
+  t.timeout(3000);
+  const { childProcess, children } = makeStubChildProcess({
+    closeOnKill: false,
+  });
+  const { driver, slice } = await prepareStubbedSlice(childProcess);
+  t.teardown(() => children.forEach(child => child.emit('close', 0, null)));
+  await driver.spawn(slice, ['/bin/true'], {});
+  const stopping = driver.teardown(slice);
+  children[0].emit('close', 0, null);
+  const error = await t.throwsAsync(stopping, { instanceOf: AggregateError });
+  t.is(error.errors.length, 1);
+  t.is(children[0].listenerCount('close'), 0);
+  let stopped = false;
+  const retry = driver.teardown(slice).then(() => {
+    stopped = true;
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  t.false(stopped);
+  children[1].emit('close', 0, null);
+  await retry;
+  t.true(stopped);
+  t.is(children[1].listenerCount('close'), 0);
 });

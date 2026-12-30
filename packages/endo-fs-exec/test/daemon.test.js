@@ -1,5 +1,4 @@
 // @ts-nocheck
-/* global process */
 
 // End-to-end: spin a real Endo daemon, mount a project directory as
 // an endo-fs Filesystem cap, wrap it in this package's tree-view,
@@ -18,7 +17,7 @@ import fs from 'fs';
 import url from 'url';
 import crypto from 'crypto';
 import { createRequire } from 'module';
-import { E } from '@endo/far';
+import { E } from '@endo/eventual-send';
 import { makePromiseKit } from '@endo/promise-kit';
 import { makeArchive as makeCompartmentArchive } from '@endo/compartment-mapper';
 import { makeReadPowers } from '@endo/compartment-mapper/node-powers.js';

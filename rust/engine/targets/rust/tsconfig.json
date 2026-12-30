@@ -1,0 +1,7 @@
+{
+  "extends": "../../workflow/tsconfig.json",
+  "compilerOptions": {
+    "typeRoots": ["../../workflow/node_modules/@types"]
+  },
+  "include": ["*.ts", "../../spec/cli.ts"]
+}

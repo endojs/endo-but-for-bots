@@ -13,24 +13,8 @@ import { E } from '@endo/eventual-send';
  * @typedef {object} DiscoveredTools
  * @property {ToolSchema[]} schemas - OpenAI function-calling schemas for the LLM
  * @property {Map<string, FaeTool | object>} toolMap - name → tool object
+ * @property {Array<{ petName: string, functionName: string }>} storedTools
  */
-
-// OpenAI function-calling names are restricted to this character class
-// (letters, digits, underscore, hyphen) with length 1..64. Petnames that
-// satisfy this are translated to the model-facing dispatch name; petnames
-// that don't fall back to the schema's intrinsic name with a warning.
-const OPENAI_FUNCTION_NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
-
-/**
- * Translate the kebab-case petnames humans use in chat into the
- * camelCase function names models see in tool schemas.
- *
- * Existing mixed-case and underscore names pass through unchanged.
- *
- * @param {string} name
- */
-const kebabToCamel = name =>
-  name.replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase());
 
 /**
  * Discover all available tools by merging local built-in tools with any
@@ -39,27 +23,6 @@ const kebabToCamel = name =>
  * Called at the start of each agent turn so that tools adopted between
  * turns (e.g., received via mail) are immediately available.
  *
- * ## Dispatch contract
- *
- * Local tools (passed in via `localTools`) keep their intrinsic schema
- * function names as their dispatch keys — these are fixed agent
- * built-ins (`reply`, `exec`, `adoptTool`, etc.) and are not renamed.
- *
- * Daemon-side tools stored under `tools/<petName>` are dispatched by a
- * camelCase function name derived from the petname. The discovered
- * schema's `function.name` is rewritten to that function name so that:
- *
- *   - humans can keep using kebab-case petnames in chats and lookup paths;
- *   - the LLM sees JavaScript-style callable names such as `readFile`;
- *   - the same underlying tool adopted under multiple petnames produces
- *     multiple callable entries when those translated names remain distinct.
- *
- * If a petname is not a legal OpenAI function name (regex
- * `^[a-zA-Z0-9_-]{1,64}$`), the schema's intrinsic `function.name` is
- * used instead and a warning is emitted. If two petnames translate to
- * the same dispatch name, only the first registration wins (with a
- * warning), since the LLM cannot disambiguate them.
- *
  * @param {import('@endo/eventual-send').ERef<object>} host
  * @param {Map<string, FaeTool>} localTools
  * @returns {Promise<DiscoveredTools>}
@@ -67,76 +30,115 @@ const kebabToCamel = name =>
 export const discoverTools = async (host, localTools) => {
   /** @type {ToolSchema[]} */
   const schemas = [];
-  for (const tool of localTools.values()) {
-    schemas.push(tool.schema());
-  }
-
   /** @type {Map<string, FaeTool | object>} */
-  const toolMap = new Map(localTools);
+  const toolMap = new Map();
+  const storedTools = [];
+  for (const [petName, tool] of localTools.entries()) {
+    const schema = tool.schema();
+    const functionName = schema?.function?.name;
+    if (typeof functionName !== 'string' || functionName === '') {
+      throw Error(`Local tool ${petName} has no function name`);
+    }
+    if (toolMap.has(functionName)) {
+      throw Error(`Duplicate local tool function name: ${functionName}`);
+    }
+    schemas.push(schema);
+    toolMap.set(functionName, tool);
+  }
 
   /** @type {unknown} */
   let maybeToolNames;
+  // Ask before listing. Most agents have no tools/ directory, and listing a
+  // name that is not there is an error the daemon logs with a stack on every
+  // call — once per model round, for every session. A host that cannot say
+  // is simply asked to list, as before.
+  let mayHaveTools = true;
   try {
-    maybeToolNames = await E(host).list('tools');
+    mayHaveTools = (await E(host).has('tools')) !== false;
+  } catch {
+    mayHaveTools = true;
+  }
+  try {
+    maybeToolNames = mayHaveTools ? await E(host).list('tools') : [];
   } catch {
     // No tools/ directory in this agent's namespace — that's fine
     maybeToolNames = [];
   }
   const names = (Array.isArray(maybeToolNames) ? maybeToolNames : []).filter(
     /**
-     * @param x
+     * @param {unknown} x
      * @returns {x is string}
      */ x => typeof x === 'string',
   );
-  await Promise.allSettled(
-    names.map(async petName => {
-      try {
-        const tool = await E(host).lookup(['tools', petName]);
-        const toolSchema = /** @type {ToolSchema} */ (await E(tool).schema());
-        const intrinsicName = toolSchema.function?.name;
-        if (!intrinsicName) {
-          throw new Error('schema.function.name is required');
-        }
-
-        let dispatchName;
-        if (OPENAI_FUNCTION_NAME_RE.test(petName)) {
-          // Petnames stay kebab-case in storage and chat, while the
-          // model-facing callable name follows JavaScript camelCase.
-          dispatchName = kebabToCamel(petName);
-        } else {
-          console.warn(
-            `[fae] tools/${petName}: petname is not a legal OpenAI function name; falling back to intrinsic schema name "${intrinsicName}"`,
-          );
-          dispatchName = intrinsicName;
-        }
-
-        if (toolMap.has(dispatchName)) {
-          console.warn(
-            `[fae] tools/${petName}: skipping duplicate dispatch name "${dispatchName}"`,
-          );
-          return;
-        }
-
-        // Rewrite the schema so the function name the LLM sees matches
-        // the dispatch key. Petnames are the public name; the schema's
-        // intrinsic name is only used as a fallback.
-        /** @type {ToolSchema} */
-        const rewrittenSchema = harden({
-          ...toolSchema,
-          function: { ...toolSchema.function, name: dispatchName },
-        });
-
-        toolMap.set(dispatchName, /** @type {object} */ (tool));
-        schemas.push(rewrittenSchema);
-      } catch (/** @type {any} */ err) {
-        console.warn(
-          `[fae] tools/${petName}: not a valid FaeTool: ${err.message || err}`,
-        );
+  // Read every stored tool's schema first, then decide what each name binds
+  // to. A tool declares its own function name, and a tool can arrive by mail:
+  // installing them one at a time in pet-name order would let an adopted tool
+  // claim the name of a tool already installed later in that order, and the
+  // displaced one would be reported only as "not a valid FaeTool".
+  /** @type {Array<{ petName: string, functionName: string, tool: object, schema: ToolSchema }>} */
+  const candidates = [];
+  for (const name of names.sort()) {
+    try {
+      const tool = await E(host).lookup(['tools', name]);
+      const toolSchema = /** @type {ToolSchema} */ (await E(tool).schema());
+      const functionName = toolSchema?.function?.name;
+      if (typeof functionName !== 'string' || functionName === '') {
+        throw Error('schema has no function name');
       }
-    }),
-  );
+      candidates.push(
+        harden({
+          petName: name,
+          functionName,
+          tool: /** @type {object} */ (tool),
+          schema: toolSchema,
+        }),
+      );
+    } catch (/** @type {any} */ err) {
+      console.warn(
+        `[fae] tools/${name}: not a valid FaeTool: ${err.message || err}`,
+      );
+    }
+  }
 
-  return harden({ schemas, toolMap });
+  /** @type {Map<string, string[]>} */
+  const claimants = new Map();
+  for (const { petName, functionName } of candidates) {
+    claimants.set(functionName, [
+      ...(claimants.get(functionName) || []),
+      petName,
+    ]);
+  }
+
+  for (const { petName, functionName, tool, schema } of candidates) {
+    if (toolMap.has(functionName)) {
+      // A built-in owns the name. The stored tool is refused rather than
+      // shadowing it; endowed authority is not up for grabs.
+      console.warn(
+        `[fae] tools/${petName}: not installed; function name "${functionName}" is a built-in`,
+      );
+      // eslint-disable-next-line no-continue
+      continue;
+    }
+    const competing = /** @type {string[]} */ (claimants.get(functionName));
+    if (competing.length > 1) {
+      // Neither wins. Whichever went first would be a name capture, since the
+      // order is the agent's choice of pet names and a tool it adopted from a
+      // message can influence it. Refusing both is a visible gap the model can
+      // report, not a silent substitution.
+      console.warn(
+        `[fae] function name "${functionName}" is claimed by ${competing
+          .map(claimant => `tools/${claimant}`)
+          .join(' and ')}; none installed`,
+      );
+      // eslint-disable-next-line no-continue
+      continue;
+    }
+    toolMap.set(functionName, tool);
+    schemas.push(schema);
+    storedTools.push(harden({ petName, functionName }));
+  }
+
+  return harden({ schemas, toolMap, storedTools });
 };
 harden(discoverTools);
 

@@ -268,7 +268,7 @@ export const runTrial = async ({ example, systemPrompt }) => {
               .filter(name => typeof name === 'string')
           : [];
       const strings = Array.from(
-        { length: Math.max(1, attachmentNames.length) },
+        { length: attachmentNames.length + 1 },
         (_unused, segmentIndex) => (segmentIndex === 0 ? prompt : ''),
       );
       await E(host).send(

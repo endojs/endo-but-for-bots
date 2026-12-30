@@ -1,12 +1,12 @@
 // @ts-nocheck
-/* global process */
 // Integration test for the iroh transport's byte path: two real iroh
 // endpoints exchange a CapTP message through the same stream adapter and
 // netstring/CapTP layering the transport uses. Guarded so CI stays green
 // when the optional native `@number0/iroh` binding is unavailable.
 import test from '@endo/ses-ava/prepare-endo.js';
 
-import { E, Far } from '@endo/far';
+import { E } from '@endo/eventual-send';
+import { Far } from '@endo/pass-style';
 import { makePromiseKit } from '@endo/promise-kit';
 
 import { adaptIrohStream } from '../src/networks/iroh-stream-adapter.js';

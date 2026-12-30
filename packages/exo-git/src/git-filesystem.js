@@ -22,6 +22,11 @@
  * are not cached here; callers that want CAS-backed caching compose
  * `withCachedReads(fs, cas)` in endo-fs.
  *
+ * The backend also implements the optional `qidFor` content-address hook (see
+ * designs/endo-fs-from-git.md Goal 2), so QID `pathId` values come from git
+ * object OIDs and same-object identity survives across paths and refs. Blob
+ * snapshots independently expose the SHA-256 of their raw bytes.
+ *
  * See `designs/endo-fs-from-git.md` for the contract.
  */
 
@@ -115,6 +120,29 @@ export const makeGitFsBackend = ({ backend, treeOid }) => {
   /** @type {Map<string, Promise<ResolvedEntry>>} */
   const pathCache = new Map();
 
+  // Synchronous mirror of `pathCache`, holding only the *resolved,
+  // non-null* entries. `qidFor` (below) needs the git
+  // OID for a path *synchronously* — `Node.getQid()` is a sync getter
+  // in the `@endo/platform` wrap-backend contract — but `resolvePath`
+  // is async.  Every path whose exo wrap-backend hands out has already
+  // been walked (`lookup`/`list` await `backend.kind` first), so its
+  // OID is available here by the time `getQid` runs. The
+  // root (`[]`) is seeded eagerly because `Filesystem.root()` mints the
+  // root Directory exo without a resolve.  A miss (a path minted by
+  // some future non-resolving route) returns `undefined`, and
+  // wrap-backend falls back to its path-hash `synthQid` — content
+  // identity degrades to path identity rather than throwing.
+  /** @type {Map<string, NonNullable<ResolvedEntry>>} */
+  const resolvedSync = new Map();
+  resolvedSync.set(
+    '',
+    /** @type {NonNullable<ResolvedEntry>} */ ({
+      kind: 'directory',
+      oid: treeOid,
+      size: 0,
+    }),
+  );
+
   /**
    * Walk the tree from the root to `path`, returning the
    * content-addressed entry record (kind + OID + size) or `null`
@@ -158,9 +186,18 @@ export const makeGitFsBackend = ({ backend, treeOid }) => {
       });
     })();
     pathCache.set(key, promise);
+    // Populate the synchronous mirror as soon as the walk resolves
+    // (registered here, before any `await resolvePath(...)` caller
+    // attaches its own continuation, so the mirror is warm by the time
+    // the awaiting `kind`/`read` continuation mints or reads the exo).
     // Same rejection-eviction rule as `lsTreeCached`: a transient
     // failure mid-walk must not pin a poisoned promise.
-    promise.catch(() => pathCache.delete(key));
+    promise.then(
+      entry => {
+        if (entry !== null) resolvedSync.set(key, entry);
+      },
+      () => pathCache.delete(key),
+    );
     return promise;
   };
 
@@ -192,10 +229,26 @@ export const makeGitFsBackend = ({ backend, treeOid }) => {
           // eslint-disable-next-line no-continue
           continue;
         }
+        const childKind = e.type === 'tree' ? 'directory' : 'file';
+        // Warm the synchronous OID mirror for each listed child before
+        // yielding it, so wrap-backend's `Cursor` can stamp the same
+        // content-addressed `qid` on the listing entry (via `qidFor`)
+        // that a later `lookup(name).getQid()` would return — otherwise
+        // the listing would carry a path-hash qid while the walked cap
+        // carried the OID qid, and a 9p `Treaddir`→`Twalk` would see two
+        // different identities for one node.
+        resolvedSync.set(
+          [...dirPath, e.name].join('\0'),
+          /** @type {NonNullable<ResolvedEntry>} */ ({
+            kind: childKind,
+            oid: e.oid,
+            size: e.size ?? 0,
+          }),
+        );
         yield /** @type {DirEntry} */ (
           harden({
             name: e.name,
-            kind: e.type === 'tree' ? 'directory' : 'file',
+            kind: childKind,
           })
         );
       }
@@ -309,6 +362,57 @@ export const makeGitFsBackend = ({ backend, treeOid }) => {
       return harden({
         totalBytes: 0n,
         freeBytes: 0n,
+      });
+    },
+
+    // Content-address hooks (see designs/endo-fs-from-git.md Goal 2).
+    //
+    // Optional `FsBackend` methods that wrap-backend probes for by
+    // existence.  They restore git's content-addressed identity to the
+    // `Filesystem` view: the QID `pathId` becomes the git object OID,
+    // and the `BlobRef` hash becomes the `git-sha1` blob OID.  Two paths
+    // (or two refs) that resolve to the same blob therefore report the
+    // same QID and the same `BlobRef` hash — the deduplication and
+    // cross-ref identity the shared `synthQid` (path hash) / SHA-256
+    // fallbacks cannot give.  Both read the synchronous `resolvedSync`
+    // mirror; a miss returns `undefined` and wrap-backend falls back to
+    // its default synthesis.
+
+    /**
+     * Synthesize a content-addressed `Qid` for `path`: `pathId` is the
+     * git object OID (tree OID for a directory, blob OID for a file) as
+     * a BigInt.  `version` is `0n` — git objects are immutable, so a
+     * given OID never changes meaning.
+     *
+     * The full OID is a 160-bit (`git-sha1`) / 256-bit (`git-sha256`)
+     * value, wider than 9p's uint64 `qid.path`.  The exo/CapTP layer
+     * observes the full-width identity; the 9p seam
+     * (`@endo/9p-server`) folds it to the low 64 bits.  Equal OID →
+     * equal folded value, so listing/walk dedup survives, but at the
+     * wire cross-blob distinctness is 64-bit, on par with `synthQid`.
+     *
+     * A missing mirror entry returns `undefined` (→ `synthQid`
+     * fallback); a present-but-malformed OID likewise degrades rather
+     * than throwing `BigInt` synchronously into the sync `getQid`
+     * getter, honoring the never-throw contract the fallback documents.
+     *
+     * @template {NodeKind} K
+     * @param {string[]} path
+     * @param {K} kind
+     */
+    qidFor(path, kind) {
+      const entry = resolvedSync.get(path.join('\0'));
+      if (entry === undefined) return undefined;
+      let pathId;
+      try {
+        pathId = BigInt(`0x${entry.oid}`);
+      } catch {
+        return undefined;
+      }
+      return harden({
+        type: kind,
+        pathId,
+        version: 0n,
       });
     },
   });

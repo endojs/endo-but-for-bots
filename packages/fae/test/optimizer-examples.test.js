@@ -6,7 +6,7 @@ import test from 'ava';
 
 import examples from '../optimizer/examples.js';
 
-const capabilityTools = new Set(['timestampTool', 'mathTool', 'readFile']);
+const capabilityTools = new Set(['timestamp', 'math', 'readFile']);
 
 test('capability examples accept both direct tool calls and exec composition', async t => {
   for (const example of examples) {

@@ -1,10 +1,12 @@
 // @ts-check
 
-/* global Buffer, process, setTimeout, clearTimeout */
+/* global clearTimeout, process, setTimeout */
 
 import { makeError, q, X } from '@endo/errors';
+import { makePromiseKit } from '@endo/promise-kit';
 
 import { makeLandlockProbe } from '../landlock.js';
+import { makeResourceRegistry } from '../resource-registry.js';
 import {
   PRIVATE_BLOCKED_RANGES,
   HOST_LOOPBACK_ALLOWED_RANGES,
@@ -15,6 +17,11 @@ import {
   makeCgroup2Probe,
   resolveLimits,
 } from '../limits.js';
+import {
+  killProcessGroup,
+  readableToAsyncIterable,
+  spawnAndCollect,
+} from './child-process.js';
 import {
   CANONICAL_BIN_PATHS,
   DEFAULT_PATH,
@@ -31,14 +38,68 @@ import {
  * `SandboxDriver` for `bubblewrap` (`bwrap`) on Linux.
  *
  * Translates a fully-resolved `SliceSpec` (host paths only, no Endo
- * capabilities) into a `bwrap` argv invocation.  The driver itself is
- * stateless except for the per-slice context returned by
- * `prepareSlice`, which carries the assembled argv prefix, the
- * teardown bookkeeping (pasta subprocess, temporary files), and the
- * resolved mount table.
+ * capabilities) into a `bwrap` argv invocation. The per-slice context
+ * returned by `prepareSlice` carries the assembled argv prefix,
+ * process cleanup ownership, and resolved mount table.
  */
 
-const DEFAULT_KILL_GRACE_MS = 5000;
+/**
+ * Deadline applied to lifecycle-critical bwrap control commands. A
+ * stalled probe must not be able to wedge backend selection, and
+ * therefore `make()`, indefinitely.
+ */
+const CONTROL_COMMAND_TIMEOUT_MS = 30_000;
+
+/**
+ * Grace allowed, after the SIGKILL sweep in `teardown`, for each
+ * straggler's stdio to reach `'close'`.
+ *
+ * A slice releases child ownership on `'close'`, not on `'exit'`.  That
+ * asymmetry is deliberate — a descendant that escaped the process group
+ * still holding an inherited pipe keeps the parent's stdio open, and the
+ * driver wants to know about it — but it also means such a straggler
+ * retains its owner, so an unbounded wait here would hang `teardown`,
+ * and with it the factory's `dispose()`.
+ *
+ * The value mirrors `KILL_GRACE_MS` in `../factory.js`: that is the
+ * grace the supervisor allows a signalled process, and it is also the
+ * budget it races `driver.teardown()` against on its own cleanup path.
+ * A longer bound would be invisible there — the supervisor gives up
+ * first — while making `dispose()`, which does not race, hang longer.  A
+ * shorter one would report an escape for a process group that is merely
+ * slow to finish dying.
+ */
+const TEARDOWN_CLOSE_GRACE_MS = 1000;
+
+/**
+ * Wait for `child` to emit `'close'`, giving up after `ms`.
+ *
+ * Resolves `true` when the stdio closed within the bound and `false`
+ * when it did not.  Both outcomes release the timer and the `'close'`
+ * listener, so a child that outlives the bound leaves nothing of ours
+ * attached to it.
+ *
+ * @param {import('child_process').ChildProcess} child
+ * @param {number} ms
+ * @returns {Promise<boolean>}
+ */
+const raceChildClose = (child, ms) =>
+  new Promise(resolve => {
+    /** @type {ReturnType<typeof setTimeout>} */
+    let timer;
+    const onClose = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    timer = setTimeout(() => {
+      child.removeListener('close', onClose);
+      resolve(false);
+    }, ms);
+    // Nothing should stay alive merely to keep watching a straggler.
+    if (typeof timer.unref === 'function') timer.unref();
+    child.once('close', onClose);
+  });
+harden(raceChildClose);
 
 /**
  * Inner mount points the driver always installs for a usable rootfs.
@@ -96,69 +157,6 @@ const parseBwrapVersion = stdout => {
 harden(parseBwrapVersion);
 
 /**
- * Spawn a child process and collect its stdout / stderr.  Used for
- * `--version` probes and short-lived control commands like `pasta`
- * and `nft -f`.
- *
- * @param {typeof import('child_process')} cpModule
- * @param {string} command
- * @param {string[]} args
- * @returns {Promise<{ code: number | null; signal: string | null; stdout: string; stderr: string }>}
- */
-const spawnAndCollect = (cpModule, command, args) => {
-  return new Promise((resolve, reject) => {
-    let child;
-    try {
-      child = cpModule.spawn(command, args, { stdio: 'pipe' });
-    } catch (e) {
-      reject(/** @type {Error} */ (e));
-      return;
-    }
-    /** @type {Buffer[]} */
-    const stdoutChunks = [];
-    /** @type {Buffer[]} */
-    const stderrChunks = [];
-    child.stdout?.on('data', chunk => stdoutChunks.push(chunk));
-    child.stderr?.on('data', chunk => stderrChunks.push(chunk));
-    child.once('error', reject);
-    child.once('close', (code, signal) => {
-      resolve({
-        code,
-        signal,
-        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-        stderr: Buffer.concat(stderrChunks).toString('utf8'),
-      });
-    });
-  });
-};
-harden(spawnAndCollect);
-
-/**
- * Wrap a Node `Readable` stream as a single-use async iterable of
- * `Uint8Array` chunks.  Each `[Symbol.asyncIterator]()` call returns
- * the SAME underlying stream iterator — Node streams are not
- * re-iterable.  The factory's reader-ref adapter consumes the
- * iterator exactly once.
- *
- * @param {NodeJS.ReadableStream | null} stream
- * @returns {AsyncIterable<Uint8Array> | null}
- */
-const readableToAsyncIterable = stream => {
-  if (stream === null || stream === undefined) return null;
-  /** @type {AsyncIterableIterator<Uint8Array> | null} */
-  let cached = null;
-  return {
-    [Symbol.asyncIterator]() {
-      if (cached === null) {
-        cached = /** @type {any} */ (stream)[Symbol.asyncIterator]();
-      }
-      return /** @type {AsyncIterableIterator<Uint8Array>} */ (cached);
-    },
-  };
-};
-harden(readableToAsyncIterable);
-
-/**
  * Internal slice context the driver hands back from `prepareSlice` and
  * receives in `spawn` / `teardown`.
  *
@@ -171,14 +169,7 @@ harden(readableToAsyncIterable);
  *                                     the slice command.  Empty when
  *                                     no caps are configured.
  * @property {SliceSpec} spec          Original slice spec.
- * @property {Set<import('child_process').ChildProcess>} live  Live
- *                                     child processes for teardown.
- * @property {{ proc: import('child_process').ChildProcess, netnsPath: string } | null} pasta
- *                                     `pasta` subprocess and netns
- *                                     path when network is `private`.
- * @property {string | null} seccompTempPath  Temp file holding the
- *                                     compiled seccomp BPF blob,
- *                                     unlinked at teardown.
+ * @property {ReturnType<typeof makeResourceRegistry>} operations Acquisitions and retained children.
  * @property {{ landlock: { available: boolean, reason?: string }, cgroup2: { available: boolean, controllers: string[], reason?: string }, prlimit: { applied: string[] } }} runtimeDetails
  *                                     Hardening-layer report the
  *                                     factory weaves into per-slice
@@ -189,8 +180,7 @@ harden(readableToAsyncIterable);
  * Assemble the bwrap argv prefix from a `SliceSpec`.  Returns the
  * arguments that go BEFORE the `--` separator and the user's argv.
  *
- * The assembly order mirrors the TODO checklist in
- * `TODO/13_endo_posix_sandbox_phase1_bwrap.md`:
+ * The assembly order is:
  *   1. Namespace flags (`--unshare-all`, optional `--share-net`).
  *   2. Lifecycle (`--die-with-parent`).
  *   3. Capability drop (`--cap-drop ALL`).
@@ -390,8 +380,7 @@ export const assembleSliceArgv = async (spec, extras) => {
     argv.push(flag, mount.hostPath, mount.innerPath);
     // Caller-mount bin-dirs land **after** rootfs-derived defaults so
     // a hostile mount cannot shadow `/usr/bin` with `bin/foo` of its
-    // own.  See `TADA/22_sandbox_bwrap_path_refinements.md` for the
-    // threat model.
+    // own.
     for (const innerPath of detectMountBinPaths(mount, {
       exists: extras.exists,
     })) {
@@ -400,8 +389,8 @@ export const assembleSliceArgv = async (spec, extras) => {
   }
 
   // 7. Writable scratch upper layer.  Mounted as `/scratch` so it is
-  //    visible without conflicting with any rootfs bind.  The genie
-  //    workspace integration points `GENIE_WORKSPACE` here.
+  //    visible without conflicting with any rootfs bind.  A caller's
+  //    workspace integration can point its own env var here.
   if (spec.scratchHostPath !== '') {
     argv.push('--bind', spec.scratchHostPath, '/scratch');
   }
@@ -520,6 +509,7 @@ export const makeBwrapDriver = ({
   // inject a stub without paying the import cost up front.
   /** @type {typeof import('child_process') | undefined} */
   let cpModule = childProcessModule;
+  let nextOperation = 0n;
   const getCp = async () => {
     await null;
     if (cpModule === undefined) {
@@ -552,7 +542,9 @@ export const makeBwrapDriver = ({
 
     let result;
     try {
-      result = await spawnAndCollect(cp, 'bwrap', ['--version']);
+      result = await spawnAndCollect(cp, 'bwrap', ['--version'], {
+        timeoutMs: CONTROL_COMMAND_TIMEOUT_MS,
+      });
     } catch (e) {
       const cause = /** @type {Error & { code?: string }} */ (e);
       const reason =
@@ -577,6 +569,41 @@ export const makeBwrapDriver = ({
       });
     }
 
+    let helpResult;
+    try {
+      helpResult = await spawnAndCollect(cp, 'bwrap', ['--help'], {
+        timeoutMs: CONTROL_COMMAND_TIMEOUT_MS,
+      });
+    } catch (e) {
+      return harden({
+        available: false,
+        version,
+        reason: `failed to probe bwrap lifecycle flags: ${/** @type {Error} */ (e).message}`,
+      });
+    }
+    // bwrap writes its usage to either stream depending on version, so
+    // test both rather than materialising a concatenated copy.
+    const advertises = (/** @type {string} */ flag) =>
+      helpResult.stdout.includes(flag) || helpResult.stderr.includes(flag);
+    if (
+      helpResult.code !== 0 ||
+      !advertises('--die-with-parent') ||
+      !advertises('--new-session')
+    ) {
+      return harden({
+        available: false,
+        version,
+        reason:
+          'bwrap does not advertise required --die-with-parent and --new-session lifecycle support',
+        details: harden({
+          lifecycle: harden({
+            available: false,
+            reason: 'required bwrap lifecycle flags unavailable',
+          }),
+        }),
+      });
+    }
+
     // Run Phase 1.5 kernel-feature probes in parallel.  These never
     // throw — `LandlockProbe.probe()` / `Cgroup2Probe.probe()` always
     // resolve, with `available: false` on any error path.
@@ -586,6 +613,9 @@ export const makeBwrapDriver = ({
     ]);
     /** @type {BackendProbeDetails} */
     const details = harden({
+      lifecycle: harden({
+        available: true,
+      }),
       landlock: harden({
         available: landlock.available,
         ...(landlock.reason !== undefined ? { reason: landlock.reason } : {}),
@@ -604,12 +634,25 @@ export const makeBwrapDriver = ({
    * @returns {Promise<BwrapSliceContext>}
    */
   const prepareSlice = async spec => {
+    if (spec.generatedFiles?.length) {
+      throw makeError(X`bwrap driver does not yet support generated files`);
+    }
     // Validate network profile up front.  Phase 1.5 lifts the
     // `notImplemented` stubs for the `host-*` family.  Each is mapped
     // to bwrap's `--share-net` in `assembleSliceArgv()`; in-slice
     // filtering for `host-loopback` / `host-lan` is the operator's
     // responsibility (see README § "Host network profiles") because
     // the rootless slice does not hold CAP_NET_ADMIN.
+    if (spec.policy !== undefined || spec.network === 'broker-only') {
+      // The bwrap driver has no container-runtime inspect surface to
+      // read effective state back from, so it can apply a policy's
+      // flags but never prove them. Attesting from the flags it passed
+      // is the failure mode the whole attestation exists to exclude, so
+      // it declines instead.
+      throw makeError(
+        X`bwrap driver cannot enforce or attest a slice policy; use the podman backend`,
+      );
+    }
     if (
       spec.network !== 'none' &&
       spec.network !== 'private' &&
@@ -638,8 +681,6 @@ export const makeBwrapDriver = ({
     // `seccompFd !== null`.
     /** @type {number | null} */
     const seccompFd = null;
-    /** @type {string | null} */
-    const seccompTempPath = null;
 
     // Lazy-resolve `fs` for the existsSync probe and the
     // promise-returning `realpath` resolver used by the PATH
@@ -724,30 +765,9 @@ export const makeBwrapDriver = ({
       sliceArgv,
       prlimitArgv,
       spec,
-      live: new Set(),
-      pasta: null,
-      seccompTempPath,
+      operations: makeResourceRegistry(),
       runtimeDetails,
     };
-
-    // `private` network: spawn pasta to drive the netns and load the
-    // egress nftables ruleset.  Phase 1 ships this best-effort: if
-    // pasta is missing we throw a structured error, but the driver
-    // does not gate slice creation on the nft binary being present
-    // (we still reject misconfigured callers).
-    //
-    // The actual netns wiring for bwrap+pasta is non-trivial: bwrap
-    // must be told to use pasta's netns via `--unshare-net` plus a
-    // userns-block-fd handshake.  Phase 1 leaves the pasta subprocess
-    // as a teardown placeholder; full integration lands alongside the
-    // genie workspace work that needs `private` networking.  See
-    // PLAN/endo_posix_sandbox.md § "Network policy" for the design.
-    if (spec.network === 'private') {
-      // Documented but not yet wired end-to-end.  We still record
-      // what would happen so teardown is correct if a future code
-      // path attaches a pasta proc here.
-      ctx.pasta = null;
-    }
 
     return ctx;
   };
@@ -756,9 +776,26 @@ export const makeBwrapDriver = ({
    * @param {BwrapSliceContext} slice
    * @param {string[]} argv
    * @param {SpawnOpts} opts
+   * @param {import('../types.js').DriverSpawnControls} [controls]
    * @returns {Promise<DriverProcess>}
    */
-  const spawn = async (slice, argv, opts) => {
+  const spawn = (slice, argv, opts, controls) => {
+    const operationId = String(nextOperation);
+    nextOperation += 1n;
+    return slice.operations.inOrder(operationId, () =>
+      acquireOperation(slice, operationId, argv, opts, controls),
+    );
+  };
+
+  /**
+   * @param {BwrapSliceContext} slice
+   * @param {string} operationId
+   * @param {string[]} argv
+   * @param {SpawnOpts} opts
+   * @param {import('../types.js').DriverSpawnControls} [controls]
+   * @returns {Promise<DriverProcess>}
+   */
+  const acquireOperation = async (slice, operationId, argv, opts, controls) => {
     if (argv.length === 0) {
       throw makeError(X`spawn argv must be non-empty`);
     }
@@ -800,9 +837,21 @@ export const makeBwrapDriver = ({
 
     /** @type {import('child_process').ChildProcess} */
     let child;
+    slice.operations.assertOpen();
+    if (controls?.isCancelled?.()) {
+      throw makeError(X`bwrap operation admission aborted`);
+    }
     try {
       child = cp.spawn(execProgram, execArgv, {
-        stdio: ['pipe', 'pipe', 'pipe'],
+        stdio: [
+          'pipe',
+          opts.captureStdout === false ? 'ignore' : 'pipe',
+          opts.captureStderr === false ? 'ignore' : 'pipe',
+        ],
+        // A distinct host process group lets every termination path signal
+        // bwrap, its launcher, and all descendants with one negative pid.
+        // `--die-with-parent` independently covers an ungraceful daemon exit.
+        detached: true,
         // Inherit minimal env: bwrap itself needs PATH to find
         // libraries; the slice's clearenv inside takes effect after
         // the bwrap binary execs.
@@ -814,19 +863,43 @@ export const makeBwrapDriver = ({
       );
     }
 
-    slice.live.add(child);
-
-    /** @type {Promise<{ code: number | null; signal: string | null }>} */
-    const exited = new Promise((resolve, reject) => {
-      child.once('error', err => {
-        slice.live.delete(child);
-        reject(err);
-      });
-      child.once('close', (code, signal) => {
-        slice.live.delete(child);
-        resolve({ code, signal });
-      });
+    let closed = false;
+    const stop = async () => {
+      await null;
+      if (closed) return;
+      // Arm before signaling. A retry signals the group again, which
+      // reaches members the leader left behind; a group that is already
+      // gone answers ESRCH, which killProcessGroup swallows.
+      const closing = raceChildClose(child, TEARDOWN_CLOSE_GRACE_MS);
+      try {
+        killProcessGroup(child, 'SIGKILL');
+      } catch {
+        // A signal refusal is not a close proof; still wait for close.
+      }
+      if (!(await closing)) {
+        throw makeError(
+          X`bwrap teardown could not prove containment: child still held stdio open ${q(TEARDOWN_CLOSE_GRACE_MS)}ms after SIGKILL`,
+        );
+      }
+    };
+    slice.operations.retain(operationId, stop);
+    child.once('close', () => {
+      closed = true;
+      slice.operations.release(operationId, stop);
     });
+
+    const {
+      promise: exited,
+      resolve: resolveExit,
+      reject: rejectExit,
+    } = /** @type {import('@endo/promise-kit').PromiseKit<{ code: number | null, signal: string | null }>} */ (
+      makePromiseKit()
+    );
+    child.once('error', err => {
+      rejectExit(err);
+    });
+    child.once('exit', (code, signal) => resolveExit({ code, signal }));
+    exited.catch(() => undefined);
 
     // The DriverProcess surface exposes async-iterables for stdout
     // and stderr, plus closures that the factory wires into a
@@ -842,13 +915,7 @@ export const makeBwrapDriver = ({
       stderr: readableToAsyncIterable(child.stderr),
       wait: () => exited,
       kill: async signal => {
-        try {
-          child.kill(/** @type {NodeJS.Signals} */ (signal ?? 'SIGTERM'));
-        } catch (e) {
-          // ESRCH (process already gone) is fine; rethrow others.
-          const err = /** @type {Error & { code?: string }} */ (e);
-          if (err.code !== 'ESRCH') throw err;
-        }
+        killProcessGroup(child, signal ?? 'SIGTERM');
       },
       /** @param {Uint8Array} chunk */
       writeStdin: async chunk => {
@@ -868,64 +935,13 @@ export const makeBwrapDriver = ({
   };
 
   /**
+   * Fence admission, drain acquisitions, and attempt every retained child.
+   * A bounded close failure retains its owner for the next teardown attempt.
+   *
    * @param {BwrapSliceContext} slice
    * @returns {Promise<void>}
    */
-  const teardown = async slice => {
-    // Kill any stragglers.  SIGTERM first, then SIGKILL after the
-    // grace window.  The factory layer already issues kills before
-    // teardown(); this is the safety net for code paths that skip it.
-    /** @type {Promise<void>[]} */
-    const reaped = [];
-    for (const child of slice.live) {
-      reaped.push(
-        new Promise(resolve => {
-          /** @type {NodeJS.Timeout | undefined} */
-          let killTimer;
-          const finish = () => {
-            if (killTimer !== undefined) clearTimeout(killTimer);
-            resolve();
-          };
-          child.once('close', finish);
-          try {
-            child.kill('SIGTERM');
-          } catch {
-            // ignore
-          }
-          killTimer = setTimeout(() => {
-            try {
-              child.kill('SIGKILL');
-            } catch {
-              // ignore
-            }
-          }, DEFAULT_KILL_GRACE_MS);
-        }),
-      );
-    }
-    await Promise.all(reaped);
-    slice.live.clear();
-
-    // Stop pasta if we ever spawned one.
-    if (slice.pasta !== null) {
-      try {
-        slice.pasta.proc.kill('SIGTERM');
-      } catch {
-        // ignore
-      }
-      slice.pasta = null;
-    }
-
-    // Unlink seccomp temp file.
-    if (slice.seccompTempPath !== null) {
-      try {
-        const fs = await import('fs');
-        await fs.promises.unlink(slice.seccompTempPath);
-      } catch {
-        // already gone
-      }
-      slice.seccompTempPath = null;
-    }
-  };
+  const teardown = slice => slice.operations.shutdown();
 
   return harden({
     name: /** @type {const} */ ('bwrap'),

@@ -1,5 +1,4 @@
 // @ts-nocheck - App composition test with happy-dom + the confined renderer.
-/* global globalThis */
 
 // Mounts the whole `FileExplorerApp` shell through `@endo/preact-container`'s
 // confined renderer and asserts the composition wires up: the toolbar, the body
@@ -11,7 +10,7 @@
 import '@endo/init/debug.js';
 
 import test from 'ava';
-import { Far } from '@endo/far';
+import { Far } from '@endo/pass-style';
 import { readerFromIterator } from '@endo/exo-stream/reader-from-iterator.js';
 
 import { renderConfined, unmount, h } from '@endo/preact-container/renderer';

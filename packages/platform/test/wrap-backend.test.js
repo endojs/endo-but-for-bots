@@ -18,7 +18,7 @@
 import '@endo/init/debug.js';
 
 import test from 'ava';
-import { E } from '@endo/far';
+import { E } from '@endo/eventual-send';
 import { iterateBytesReader } from '@endo/exo-stream/iterate-bytes-reader.js';
 import { iterateBytesWriter } from '@endo/exo-stream/iterate-bytes-writer.js';
 import { iterateReader } from '@endo/exo-stream/iterate-reader.js';
@@ -584,4 +584,132 @@ test('copy onto an existing directory merges (does not replace)', async t => {
   );
   const merged = await E(root).lookup(['b', 'from-src.txt']);
   t.is((await E(merged).getQid()).type, 'file');
+});
+
+// Content-address hook: qidFor.
+
+// A minimal read-only backend whose two paths point at one "blob" (a
+// stand-in for a git object OID). It advertises the optional content-
+// address hook so wrapBackend sources QID pathIds from the OID instead of the
+// path hash default.
+const OID_BLOB = 'ab'.repeat(20); // 40 hex chars, like a git sha1
+const OID_TREE = 'cd'.repeat(20);
+const makeHookedBackend = () => {
+  const files = new Map([
+    ['x.txt', utf8('same content\n')],
+    ['y.txt', utf8('same content\n')],
+  ]);
+  const entryFor = path => {
+    if (path.length === 0) return { kind: 'directory', oid: OID_TREE };
+    const bytes = files.get(path.join('/'));
+    return bytes === undefined
+      ? undefined
+      : { kind: 'file', oid: OID_BLOB, bytes };
+  };
+  return harden({
+    async kind(path) {
+      const e = entryFor(path);
+      return e === undefined ? undefined : e.kind;
+    },
+    async *list(dirPath) {
+      if (dirPath.length !== 0) return;
+      for (const name of files.keys()) yield harden({ name, kind: 'file' });
+    },
+    async read(path) {
+      const e = entryFor(path);
+      return e !== undefined && e.kind === 'file' ? e.bytes : new Uint8Array(0);
+    },
+    async write() {
+      throw Error('EROFS');
+    },
+    async makeDirectory() {
+      throw Error('EROFS');
+    },
+    async remove() {
+      throw Error('EROFS');
+    },
+    qidFor(path, kind) {
+      const e = entryFor(path);
+      if (e === undefined) return undefined;
+      return harden({ type: kind, pathId: BigInt(`0x${e.oid}`), version: 0n });
+    },
+  });
+};
+
+test('wrapBackend: qidFor hook sources QID pathId from the backend OID', async t => {
+  const fs = wrapBackend(makeHookedBackend());
+  const root = await E(fs).root();
+
+  const rootQid = await E(root).getQid();
+  t.is(rootQid.type, 'directory');
+  t.is(rootQid.pathId, BigInt(`0x${OID_TREE}`));
+  t.is(rootQid.version, 0n);
+
+  // Two distinct paths onto one blob → one QID pathId.
+  const x = await E(root).lookup('x.txt');
+  const y = await E(root).lookup('y.txt');
+  const xQid = await E(x).getQid();
+  const yQid = await E(y).getQid();
+  t.is(xQid.pathId, BigInt(`0x${OID_BLOB}`));
+  t.is(xQid.pathId, yQid.pathId);
+});
+
+test('wrapBackend: BlobRef identity uses the selected bytes', async t => {
+  const fs = wrapBackend(makeHookedBackend());
+  const root = await E(fs).root();
+  const x = await E(root).lookup('x.txt');
+  const y = await E(root).lookup('y.txt');
+
+  const xBlob = await E(x).snapshot();
+  const yBlob = await E(y).snapshot();
+  const xHash = await E(xBlob).sha256();
+  const yHash = await E(yBlob).sha256();
+  t.is(await E(xBlob).size(), BigInt('same content\n'.length));
+  // Same blob → same BlobRef hash across paths.
+  t.is(xHash, yHash);
+});
+
+test('wrapBackend: without qidFor, QID falls back to path hash', async t => {
+  // The plain in-memory backend has no qidFor hook, so two paths with
+  // identical content get different QIDs while both snapshots expose SHA-256.
+  const fs = makeFs();
+  const root = await E(fs).root();
+  await E(root).write('x.txt', 'same content\n');
+  await E(root).write('y.txt', 'same content\n');
+  const x = await E(root).lookup('x.txt');
+  const y = await E(root).lookup('y.txt');
+  const xQid = await E(x).getQid();
+  const yQid = await E(y).getQid();
+  t.not(xQid.pathId, yQid.pathId, 'path-hash QID distinguishes the two paths');
+
+  t.is(typeof (await E(await E(x).snapshot()).sha256()), 'string');
+});
+
+test('wrapBackend: qidFor returning undefined falls back per-path', async t => {
+  // The documented contract is "absent OR returns `undefined` for a
+  // given path → fall back". The absent half is covered above; this
+  // pins the present-but-undefined half: a backend whose hook returns
+  // `undefined` for an extant file must still degrade to path-hash identity,
+  // not stamp an OID identity. A regression that dropped the
+  // `!== undefined` guard would leave every other test green but break
+  // this fallback.
+  const inner = makeHookedBackend();
+  const backend = harden({
+    ...inner,
+    // Present hook, but it declines for every path.
+    qidFor: () => undefined,
+  });
+  const fs = wrapBackend(backend);
+  const root = await E(fs).root();
+  const x = await E(root).lookup('x.txt');
+  const y = await E(root).lookup('y.txt');
+
+  const xQid = await E(x).getQid();
+  const yQid = await E(y).getQid();
+  // Fell back to path-hash synthQid: same content, DIFFERENT qids, and
+  // not the backend OID.
+  t.not(xQid.pathId, yQid.pathId, 'undefined qidFor falls back to path-hash');
+  t.not(xQid.pathId, BigInt(`0x${OID_BLOB}`));
+
+  t.is(typeof (await E(await E(x).snapshot()).sha256()), 'string');
 });

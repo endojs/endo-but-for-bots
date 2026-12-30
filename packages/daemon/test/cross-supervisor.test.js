@@ -1,5 +1,4 @@
 // @ts-check
-/* global process */
 
 // Establish a perimeter:
 // eslint-disable-next-line import/order
@@ -8,7 +7,7 @@ import '@endo/init/debug.js';
 import test from 'ava';
 import url from 'url';
 import path from 'path';
-import { E } from '@endo/far';
+import { E } from '@endo/eventual-send';
 import { makePromiseKit } from '@endo/promise-kit';
 import { start, stop, purge, makeEndoClient } from '../index.js';
 

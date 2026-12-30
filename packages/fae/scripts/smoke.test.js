@@ -1,5 +1,4 @@
 // @ts-check
-/* global process, setTimeout, Buffer */
 /* eslint-disable no-await-in-loop, no-console */
 
 /**
@@ -47,9 +46,10 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import url from 'node:url';
 
-import { E } from '@endo/far';
+import { E } from '@endo/eventual-send';
 import { makePromiseKit } from '@endo/promise-kit';
 import { start, stop, purge, makeEndoClient } from '@endo/daemon';
+import { provideAuthSecret } from '../src/credentials.js';
 
 /**
  * Per-test mutable context populated by `test.beforeEach` and consumed
@@ -361,7 +361,12 @@ const extractFormulaId = fromUrl => {
   if (typeof fromUrl !== 'string') return undefined;
   try {
     const parsed = new URL(fromUrl);
-    const number = parsed.searchParams.get('id');
+    // The formula address is the first `@`-delimited, URL-encoded path
+    // component; any connection hints follow it.
+    const [number] = parsed.pathname
+      .replace(/^\//, '')
+      .split('@')
+      .map(decodeURIComponent);
     const node = parsed.host;
     if (!number || !node) return undefined;
     return `${number}:${node}`;
@@ -521,11 +526,17 @@ const setupDaemon = async () => {
     const factoryGuestName = `${factoryName}-handle`;
     const factoryAgentName = `profile-for-${factoryGuestName}`;
 
+    const { secretName: authSecretName } = await provideAuthSecret({
+      hostAgent: host,
+      name: `${providerName}-auth`,
+      description: 'Manual Fae smoke provider credential',
+      token: process.env.LAL_AUTH_TOKEN,
+    });
     await E(host).storeValue(
       harden({
         host: process.env.LAL_HOST,
         model: modelName,
-        authToken: process.env.LAL_AUTH_TOKEN,
+        authSecretName,
       }),
       providerName,
     );

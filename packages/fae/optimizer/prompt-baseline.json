@@ -4,8 +4,8 @@
   "models": [
     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
   ],
-  "mode": "evaluate",
-  "comment": "trainingScore is the corpus average produced by `yarn optimize:prompt --evaluate` over all `examples.js` cases on the named model. It is NOT the GEPA optimizer's mid-pass score (which can rise as the optimizer explores). `check-prompt-baseline.js` enforces non-regression of trainingScore and modelScores; a score below this floor on the same model means the system prompt, repair messages, or examples corpus regressed against the recorded run.",
+  "mode": "port",
+  "comment": "Scores and run metadata are historical floors from the 2026-05-20 evaluation before the port. Hashes identify the ported prompt and schema-based corpus. Re-evaluate before reporting a score for this version.",
   "evaluateExamples": 20,
   "withinLimits": 6,
   "minimumScore": -16,
@@ -13,9 +13,9 @@
   "modelScores": {
     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": 1.5875
   },
-  "systemPromptSha256": "280a1710a8a015aca62ecf3d4959872083b51e2b9f3f08ae8b1a861e4de90d3d",
+  "systemPromptSha256": "94a88ec49801a3ec6ca170b80b8e1a8b315616cd0a52770c398bb56f458bde49",
   "repairMessagesSha256": "bd24a5d33f860ccc48bd238c13de3b0a12f215dd4e6c760b2ff0f59b14d6c27f",
-  "examplesSha256": "45ec3a6b9e27d7d54a455a8b303761c49ae646f7f348001afd3630c91ef1995a",
+  "examplesSha256": "6d8d29c56a3c8c345048e7d3fa9249a2f87df96352b5e599a952f33e0b8143d6",
   "exampleIds": [
     "basic-chat",
     "reply-tool",

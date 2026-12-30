@@ -1,0 +1,57 @@
+# engine=ironhorse features=default corpus=staging/sm/Symbol tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Symbol/as-base-value.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«\"object\"», «\"symbol\"») to be true"
+staging/sm/Symbol/comparisons.js sloppy pass
+staging/sm/Symbol/comparisons.js strict pass
+staging/sm/Symbol/constructor.js sloppy pass
+staging/sm/Symbol/constructor.js strict pass
+staging/sm/Symbol/conversions.js sloppy pass
+staging/sm/Symbol/enumeration-order.js sloppy pass
+staging/sm/Symbol/enumeration-order.js strict pass
+staging/sm/Symbol/enumeration.js sloppy pass
+staging/sm/Symbol/enumeration.js strict pass
+staging/sm/Symbol/equality.js sloppy pass
+staging/sm/Symbol/equality.js strict pass
+staging/sm/Symbol/errors.js sloppy pass
+staging/sm/Symbol/errors.js strict pass
+staging/sm/Symbol/for-in-order.js sloppy pass
+staging/sm/Symbol/for-in-order.js strict pass
+staging/sm/Symbol/for.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: SyntaxError: no key"
+staging/sm/Symbol/for.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: SyntaxError: no key"
+staging/sm/Symbol/json-stringify-keys.js sloppy pass
+staging/sm/Symbol/json-stringify-keys.js strict pass
+staging/sm/Symbol/json-stringify-values.js sloppy pass
+staging/sm/Symbol/json-stringify-values.js strict pass
+staging/sm/Symbol/keyFor.js sloppy pass
+staging/sm/Symbol/keyFor.js strict pass
+staging/sm/Symbol/property-accessor.js sloppy pass
+staging/sm/Symbol/property-accessor.js strict pass
+staging/sm/Symbol/property-basics.js sloppy pass
+staging/sm/Symbol/property-basics.js strict pass
+staging/sm/Symbol/property-inheritance.js sloppy pass
+staging/sm/Symbol/property-inheritance.js strict pass
+staging/sm/Symbol/property-nonwritable.js sloppy pass
+staging/sm/Symbol/property-reflection.js sloppy pass
+staging/sm/Symbol/realms.js sloppy skip:shared-positive-test-failure
+staging/sm/Symbol/realms.js strict skip:shared-positive-test-failure
+staging/sm/Symbol/species.js sloppy pass
+staging/sm/Symbol/species.js strict pass
+staging/sm/Symbol/surfaces.js sloppy pass
+staging/sm/Symbol/surfaces.js strict pass
+staging/sm/Symbol/symbol-object-not-unboxed-for-value-to-id.js sloppy pass
+staging/sm/Symbol/symbol-object-not-unboxed-for-value-to-id.js strict pass
+staging/sm/Symbol/toPrimitive-undefined-or-null.js sloppy pass
+staging/sm/Symbol/toPrimitive-undefined-or-null.js strict pass
+staging/sm/Symbol/toPrimitive.js sloppy skip:shared-positive-test-failure
+staging/sm/Symbol/toPrimitive.js strict skip:shared-positive-test-failure
+staging/sm/Symbol/toString.js sloppy pass
+staging/sm/Symbol/toString.js strict pass
+staging/sm/Symbol/toStringTag.js sloppy fail:"abort-value-differs: oracle=\"Test262Error: Expected SameValue(«3», «4») to be true\" ironhorse=\"TypeError: cannot coerce undefined to object\""
+staging/sm/Symbol/toStringTag.js strict fail:"abort-value-differs: oracle=\"Test262Error: Expected SameValue(«3», «4») to be true\" ironhorse=\"TypeError: cannot coerce undefined to object\""
+staging/sm/Symbol/typed-arrays.js sloppy pass
+staging/sm/Symbol/typed-arrays.js strict pass
+staging/sm/Symbol/typeof.js sloppy pass
+staging/sm/Symbol/typeof.js strict pass
+staging/sm/Symbol/valueOf.js sloppy pass
+staging/sm/Symbol/valueOf.js strict pass
+staging/sm/Symbol/well-known.js sloppy skip:shared-positive-test-failure
+staging/sm/Symbol/well-known.js strict skip:shared-positive-test-failure

@@ -42,18 +42,18 @@
     "@endo/errors": "workspace:^",
     "@endo/exo": "workspace:^",
     "@endo/harden": "workspace:^",
+    "@endo/pass-style": "workspace:^",
     "@endo/patterns": "workspace:^"
   },
   "devDependencies": {
     "@endo/eventual-send": "workspace:^",
     "@endo/far": "workspace:^",
     "@endo/init": "workspace:^",
-    "@endo/pass-style": "workspace:^",
     "@endo/ses-ava": "workspace:^",
     "ava": "catalog:dev",
     "c8": "catalog:dev",
     "eslint": "catalog:dev",
-    "prettier": "^3.5.3",
+    "prettier": "^3.9.10",
     "ses": "workspace:^",
     "typescript": "catalog:dev"
   },
@@ -69,11 +69,6 @@
   ],
   "publishConfig": {
     "access": "public"
-  },
-  "eslintConfig": {
-    "extends": [
-      "plugin:@endo/internal"
-    ]
   },
   "sesAvaConfigs": {
     "lockdown": "../../ava-endo-lockdown.config.mjs",

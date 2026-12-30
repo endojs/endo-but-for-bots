@@ -1,9 +1,10 @@
 // @ts-check
 /// <reference types="ses"/>
 
-/** @import { ReadText } from './types.js' */
+/** @import { OutcomeCheck, ReadText } from './types.js' */
 
-import { E } from '@endo/far';
+import { E } from '@endo/eventual-send';
+import { Fail } from '@endo/errors';
 
 /**
  * One outcome check: a named pass/fail with a human-readable detail string.
@@ -12,18 +13,10 @@ import { E } from '@endo/far';
  * @param {string} name
  * @param {boolean} ok
  * @param {string} detail
- * @returns {{ name: string, ok: boolean, detail: string }}
+ * @returns {OutcomeCheck}
  */
 export const check = (name, ok, detail) => harden({ name, ok, detail });
 harden(check);
-
-/**
- * @typedef {object} OutcomeReport The structured result of an outcome
- *   assertion: a pass/fail per named check, plus an overall pass that holds only
- *   when every check holds.
- * @property {boolean} pass True only when every check holds.
- * @property {Array<{ name: string, ok: boolean, detail: string }>} checks
- */
 
 /**
  * Read the UTF-8 content of a tracked file at a git ref, or `undefined` when the
@@ -49,10 +42,16 @@ harden(check);
  */
 export const readTrackedFileAt = async ({ git, readText, ref, path }) => {
   const gitRef = /** @type {any} */ (git);
+  const parts = Reflect.apply(String.prototype.split, path, ['/']);
+  parts.every(part => part !== '' && part !== '..') ||
+    Fail`path must be a non-empty relative path without "..": ${path}`;
   try {
     const committedFs = await E(gitRef).filesystemAt(ref);
     const committedRoot = await E(committedFs).root();
-    const file = await E(committedRoot).lookup(path);
+    const file = await parts.reduce(
+      (nodeP, part) => E(nodeP).lookup(part),
+      committedRoot,
+    );
     return await readText(file);
   } catch (err) {
     const message = /** @type {Error} */ (err)?.message ?? '';

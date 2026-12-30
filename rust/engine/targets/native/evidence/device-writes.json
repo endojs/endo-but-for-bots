@@ -1,0 +1,1535 @@
+{
+  "suite": "writes",
+  "machine": "virt / virtio-blk-pci / cache=writeback / guest flushes enabled",
+  "host": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "qemu": "QEMU emulator version 11.1.2",
+  "accel": "hvf",
+  "sha256": {
+    "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
+    "system": "b02ba512ac0cc14ba2ec297bbfde55db79a99dc675a16a91353c1e2768451e57",
+    "worker": "fbb7faf46099e1088e2cf4bd06ba37203725e1e6d8e58ab41a147750ece067f7",
+    "controller": "c2339117706307b706c5678acb62585bf54d20f87758c1ea0351b396dd535f61",
+    "init": "4b3d78b5d2499846ecc4bff70d0de9e610e2d8f814b5b2a692746fbcc49a40d0",
+    "driver": "1b548fb7dde0ed327e9886892cc9a4221ba7e18a720f774b40c13909ef9679ef",
+    "sampler": "34085b05a13bc3c6e5102975a98b4f1eb1d04d940d00558be1fd908f373b5e74",
+    "oracle": "a3a3e924a7324b19c8dfc47a689dcbfe9bf6f8154beb64efb23f78a031701f1e"
+  },
+  "boots": [
+    {
+      "action": "writes-legacy-16",
+      "termination": "unmounted"
+    },
+    {
+      "action": "writes-incremental-16",
+      "termination": "unmounted"
+    },
+    {
+      "action": "writes-legacy-100",
+      "termination": "unmounted"
+    },
+    {
+      "action": "writes-incremental-100",
+      "termination": "unmounted"
+    }
+  ],
+  "checks": [
+    {
+      "payloadMiB": 16,
+      "mode": "legacy",
+      "workload": "control",
+      "bytesWritten": 0,
+      "writesCompleted": 1,
+      "flushesCompleted": 1,
+      "elapsedMs": 0.01366700000005494
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "legacy",
+      "workload": "idle",
+      "bytesWritten": 0,
+      "writesCompleted": 1,
+      "flushesCompleted": 1,
+      "elapsedMs": 25028.294345000002
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "legacy",
+      "workload": "resident",
+      "bytesWritten": 0,
+      "writesCompleted": 1,
+      "flushesCompleted": 1,
+      "elapsedMs": 25035.289095
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "legacy",
+      "workload": "clean",
+      "bytesWritten": 172195840,
+      "writesCompleted": 215,
+      "flushesCompleted": 100,
+      "elapsedMs": 318.1867080000011
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "legacy",
+      "workload": "scalar",
+      "bytesWritten": 172871680,
+      "writesCompleted": 265,
+      "flushesCompleted": 130,
+      "elapsedMs": 429.824460000018
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "legacy",
+      "workload": "sparse",
+      "bytesWritten": 172797952,
+      "writesCompleted": 266,
+      "flushesCompleted": 130,
+      "elapsedMs": 348.85966599999665
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "incremental",
+      "workload": "control",
+      "bytesWritten": 0,
+      "writesCompleted": 1,
+      "flushesCompleted": 1,
+      "elapsedMs": 0.008207999999996218
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "incremental",
+      "workload": "idle",
+      "bytesWritten": 0,
+      "writesCompleted": 1,
+      "flushesCompleted": 1,
+      "elapsedMs": 25029.094178
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "incremental",
+      "workload": "resident",
+      "bytesWritten": 0,
+      "writesCompleted": 1,
+      "flushesCompleted": 1,
+      "elapsedMs": 25035.574844999996
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "incremental",
+      "workload": "clean",
+      "bytesWritten": 245760,
+      "writesCompleted": 35,
+      "flushesCompleted": 10,
+      "elapsedMs": 27.647291999994195
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "incremental",
+      "workload": "scalar",
+      "bytesWritten": 2068480,
+      "writesCompleted": 214,
+      "flushesCompleted": 115,
+      "elapsedMs": 143.27287599999545
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "incremental",
+      "workload": "sparse",
+      "bytesWritten": 1998848,
+      "writesCompleted": 211,
+      "flushesCompleted": 115,
+      "elapsedMs": 137.03929200000857
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "legacy",
+      "workload": "control",
+      "bytesWritten": 0,
+      "writesCompleted": 1,
+      "flushesCompleted": 1,
+      "elapsedMs": 0.009958000000096945
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "legacy",
+      "workload": "idle",
+      "bytesWritten": 0,
+      "writesCompleted": 1,
+      "flushesCompleted": 1,
+      "elapsedMs": 25021.75972
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "legacy",
+      "workload": "resident",
+      "bytesWritten": 0,
+      "writesCompleted": 1,
+      "flushesCompleted": 1,
+      "elapsedMs": 25027.459429000002
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "legacy",
+      "workload": "clean",
+      "bytesWritten": 1060126720,
+      "writesCompleted": 435,
+      "flushesCompleted": 104,
+      "elapsedMs": 3862.540709999994
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "legacy",
+      "workload": "scalar",
+      "bytesWritten": 1060732928,
+      "writesCompleted": 479,
+      "flushesCompleted": 130,
+      "elapsedMs": 1709.9320850000004
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "legacy",
+      "workload": "sparse",
+      "bytesWritten": 1060687872,
+      "writesCompleted": 487,
+      "flushesCompleted": 130,
+      "elapsedMs": 1678.9831659999982
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "incremental",
+      "workload": "control",
+      "bytesWritten": 0,
+      "writesCompleted": 1,
+      "flushesCompleted": 1,
+      "elapsedMs": 0.013584000000037122
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "incremental",
+      "workload": "idle",
+      "bytesWritten": 0,
+      "writesCompleted": 1,
+      "flushesCompleted": 1,
+      "elapsedMs": 25024.888511999998
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "incremental",
+      "workload": "resident",
+      "bytesWritten": 0,
+      "writesCompleted": 1,
+      "flushesCompleted": 1,
+      "elapsedMs": 25035.172762
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "incremental",
+      "workload": "clean",
+      "bytesWritten": 245760,
+      "writesCompleted": 35,
+      "flushesCompleted": 10,
+      "elapsedMs": 23.474999000012758
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "incremental",
+      "workload": "scalar",
+      "bytesWritten": 2068480,
+      "writesCompleted": 214,
+      "flushesCompleted": 115,
+      "elapsedMs": 131.080541000003
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "incremental",
+      "workload": "sparse",
+      "bytesWritten": 1998848,
+      "writesCompleted": 209,
+      "flushesCompleted": 115,
+      "elapsedMs": 125.26125199998933
+    }
+  ],
+  "stack": "7.0.14-linuxkit v22.23.4 /dev/vda /state ext4 rw,noatime,data=ordered 0 0 write back",
+  "samples": [
+    {
+      "payloadMiB": 16,
+      "mode": "legacy",
+      "workload": "control",
+      "imageBytes": 17043456,
+      "samples": [
+        {
+          "sectorsBefore": 128112,
+          "sectorsAfter": 128112,
+          "writesBefore": 162,
+          "writesAfter": 163,
+          "flushesBefore": 90,
+          "flushesAfter": 91,
+          "elapsedMs": 0.01366700000005494
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 0,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "legacy",
+      "workload": "idle",
+      "imageBytes": 17043456,
+      "samples": [
+        {
+          "sectorsBefore": 289792,
+          "sectorsAfter": 289792,
+          "writesBefore": 357,
+          "writesAfter": 358,
+          "flushesBefore": 189,
+          "flushesAfter": 190,
+          "elapsedMs": 25028.294345000002
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 0,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "legacy",
+      "workload": "resident",
+      "imageBytes": 17043456,
+      "samples": [
+        {
+          "sectorsBefore": 484824,
+          "sectorsAfter": 484824,
+          "writesBefore": 539,
+          "writesAfter": 540,
+          "flushesBefore": 288,
+          "flushesAfter": 289,
+          "elapsedMs": 25035.289095
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 0,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "legacy",
+      "workload": "clean",
+      "imageBytes": 17043456,
+      "samples": [
+        {
+          "sectorsBefore": 680328,
+          "sectorsAfter": 747592,
+          "writesBefore": 743,
+          "writesAfter": 786,
+          "flushesBefore": 405,
+          "flushesAfter": 425,
+          "elapsedMs": 52.85216699999728
+        },
+        {
+          "sectorsBefore": 747592,
+          "sectorsAfter": 814856,
+          "writesBefore": 787,
+          "writesAfter": 830,
+          "flushesBefore": 426,
+          "flushesAfter": 446,
+          "elapsedMs": 63.682708000000275
+        },
+        {
+          "sectorsBefore": 814856,
+          "sectorsAfter": 882120,
+          "writesBefore": 831,
+          "writesAfter": 874,
+          "flushesBefore": 447,
+          "flushesAfter": 467,
+          "elapsedMs": 77.06808399999863
+        },
+        {
+          "sectorsBefore": 882120,
+          "sectorsAfter": 949384,
+          "writesBefore": 875,
+          "writesAfter": 918,
+          "flushesBefore": 468,
+          "flushesAfter": 488,
+          "elapsedMs": 63.01191600000311
+        },
+        {
+          "sectorsBefore": 949384,
+          "sectorsAfter": 1016648,
+          "writesBefore": 919,
+          "writesAfter": 962,
+          "flushesBefore": 489,
+          "flushesAfter": 509,
+          "elapsedMs": 61.57183300000179
+        }
+      ],
+      "heapCopies": 10,
+      "heapHashes": 10,
+      "heapCopySamples": [
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        }
+      ],
+      "workerStarts": 10,
+      "snapshotRequests": 5,
+      "metadataAndJournalWrites": 5,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "legacy",
+      "workload": "scalar",
+      "imageBytes": 17043456,
+      "samples": [
+        {
+          "sectorsBefore": 1178312,
+          "sectorsAfter": 1245840,
+          "writesBefore": 1176,
+          "writesAfter": 1229,
+          "flushesBefore": 606,
+          "flushesAfter": 632,
+          "elapsedMs": 99.5227090000044
+        },
+        {
+          "sectorsBefore": 1245840,
+          "sectorsAfter": 1313368,
+          "writesBefore": 1230,
+          "writesAfter": 1283,
+          "flushesBefore": 633,
+          "flushesAfter": 659,
+          "elapsedMs": 88.611917000002
+        },
+        {
+          "sectorsBefore": 1313368,
+          "sectorsAfter": 1380896,
+          "writesBefore": 1284,
+          "writesAfter": 1337,
+          "flushesBefore": 660,
+          "flushesAfter": 686,
+          "elapsedMs": 75.36233400000492
+        },
+        {
+          "sectorsBefore": 1380896,
+          "sectorsAfter": 1448424,
+          "writesBefore": 1338,
+          "writesAfter": 1391,
+          "flushesBefore": 687,
+          "flushesAfter": 713,
+          "elapsedMs": 81.06975000000239
+        },
+        {
+          "sectorsBefore": 1448424,
+          "sectorsAfter": 1515952,
+          "writesBefore": 1392,
+          "writesAfter": 1445,
+          "flushesBefore": 714,
+          "flushesAfter": 740,
+          "elapsedMs": 85.25775000000431
+        }
+      ],
+      "heapCopies": 10,
+      "heapHashes": 10,
+      "heapCopySamples": [
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        }
+      ],
+      "workerStarts": 10,
+      "snapshotRequests": 5,
+      "metadataAndJournalWrites": 15,
+      "finalCut": 6,
+      "verifiedCounter": 6
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "legacy",
+      "workload": "sparse",
+      "imageBytes": 17043456,
+      "samples": [
+        {
+          "sectorsBefore": 1677592,
+          "sectorsAfter": 1745104,
+          "writesBefore": 1638,
+          "writesAfter": 1692,
+          "flushesBefore": 836,
+          "flushesAfter": 862,
+          "elapsedMs": 86.40704099999857
+        },
+        {
+          "sectorsBefore": 1745104,
+          "sectorsAfter": 1812600,
+          "writesBefore": 1693,
+          "writesAfter": 1746,
+          "flushesBefore": 863,
+          "flushesAfter": 889,
+          "elapsedMs": 68.12649999999849
+        },
+        {
+          "sectorsBefore": 1812600,
+          "sectorsAfter": 1880096,
+          "writesBefore": 1747,
+          "writesAfter": 1800,
+          "flushesBefore": 890,
+          "flushesAfter": 916,
+          "elapsedMs": 79.30520799999795
+        },
+        {
+          "sectorsBefore": 1880096,
+          "sectorsAfter": 1947592,
+          "writesBefore": 1801,
+          "writesAfter": 1854,
+          "flushesBefore": 917,
+          "flushesAfter": 943,
+          "elapsedMs": 59.51612500000192
+        },
+        {
+          "sectorsBefore": 1947592,
+          "sectorsAfter": 2015088,
+          "writesBefore": 1855,
+          "writesAfter": 1908,
+          "flushesBefore": 944,
+          "flushesAfter": 970,
+          "elapsedMs": 55.504791999999725
+        }
+      ],
+      "heapCopies": 10,
+      "heapHashes": 10,
+      "heapCopySamples": [
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "wake",
+          "bytes": "17043456"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "17043456"
+        }
+      ],
+      "workerStarts": 10,
+      "snapshotRequests": 5,
+      "metadataAndJournalWrites": 15,
+      "finalCut": 6,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "incremental",
+      "workload": "control",
+      "imageBytes": 17031168,
+      "samples": [
+        {
+          "sectorsBefore": 94336,
+          "sectorsAfter": 94336,
+          "writesBefore": 138,
+          "writesAfter": 139,
+          "flushesBefore": 83,
+          "flushesAfter": 84,
+          "elapsedMs": 0.008207999999996218
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 0,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "incremental",
+      "workload": "idle",
+      "imageBytes": 17031168,
+      "samples": [
+        {
+          "sectorsBefore": 188760,
+          "sectorsAfter": 188760,
+          "writesBefore": 278,
+          "writesAfter": 279,
+          "flushesBefore": 168,
+          "flushesAfter": 169,
+          "elapsedMs": 25029.094178
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 0,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "incremental",
+      "workload": "resident",
+      "imageBytes": 17031168,
+      "samples": [
+        {
+          "sectorsBefore": 283320,
+          "sectorsAfter": 283320,
+          "writesBefore": 422,
+          "writesAfter": 423,
+          "flushesBefore": 257,
+          "flushesAfter": 258,
+          "elapsedMs": 25035.574844999996
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 0,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "incremental",
+      "workload": "clean",
+      "imageBytes": 17031168,
+      "samples": [
+        {
+          "sectorsBefore": 377800,
+          "sectorsAfter": 377896,
+          "writesBefore": 564,
+          "writesAfter": 571,
+          "flushesBefore": 344,
+          "flushesAfter": 346,
+          "elapsedMs": 6.205375000005006
+        },
+        {
+          "sectorsBefore": 377896,
+          "sectorsAfter": 377992,
+          "writesBefore": 572,
+          "writesAfter": 579,
+          "flushesBefore": 347,
+          "flushesAfter": 349,
+          "elapsedMs": 5.483916999997746
+        },
+        {
+          "sectorsBefore": 377992,
+          "sectorsAfter": 378088,
+          "writesBefore": 580,
+          "writesAfter": 587,
+          "flushesBefore": 350,
+          "flushesAfter": 352,
+          "elapsedMs": 5.284541999993962
+        },
+        {
+          "sectorsBefore": 378088,
+          "sectorsAfter": 378184,
+          "writesBefore": 588,
+          "writesAfter": 595,
+          "flushesBefore": 353,
+          "flushesAfter": 355,
+          "elapsedMs": 5.301625000000058
+        },
+        {
+          "sectorsBefore": 378184,
+          "sectorsAfter": 378280,
+          "writesBefore": 596,
+          "writesAfter": 603,
+          "flushesBefore": 356,
+          "flushesAfter": 358,
+          "elapsedMs": 5.371832999997423
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 5,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "incremental",
+      "workload": "scalar",
+      "imageBytes": 17031168,
+      "samples": [
+        {
+          "sectorsBefore": 472776,
+          "sectorsAfter": 473576,
+          "writesBefore": 744,
+          "writesAfter": 787,
+          "flushesBefore": 445,
+          "flushesAfter": 468,
+          "elapsedMs": 16.64679199999955
+        },
+        {
+          "sectorsBefore": 473576,
+          "sectorsAfter": 474400,
+          "writesBefore": 788,
+          "writesAfter": 831,
+          "flushesBefore": 469,
+          "flushesAfter": 492,
+          "elapsedMs": 32.64966699999786
+        },
+        {
+          "sectorsBefore": 474400,
+          "sectorsAfter": 475200,
+          "writesBefore": 832,
+          "writesAfter": 875,
+          "flushesBefore": 493,
+          "flushesAfter": 516,
+          "elapsedMs": 21.05275000000256
+        },
+        {
+          "sectorsBefore": 475200,
+          "sectorsAfter": 476016,
+          "writesBefore": 876,
+          "writesAfter": 918,
+          "flushesBefore": 517,
+          "flushesAfter": 540,
+          "elapsedMs": 37.33533399999578
+        },
+        {
+          "sectorsBefore": 476016,
+          "sectorsAfter": 476816,
+          "writesBefore": 919,
+          "writesAfter": 962,
+          "flushesBefore": 541,
+          "flushesAfter": 564,
+          "elapsedMs": 35.58833299999969
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 5,
+      "snapshotRequests": 5,
+      "metadataAndJournalWrites": 20,
+      "finalCut": 6,
+      "verifiedCounter": 6
+    },
+    {
+      "payloadMiB": 16,
+      "mode": "incremental",
+      "workload": "sparse",
+      "imageBytes": 17031168,
+      "samples": [
+        {
+          "sectorsBefore": 571296,
+          "sectorsAfter": 572080,
+          "writesBefore": 1147,
+          "writesAfter": 1190,
+          "flushesBefore": 651,
+          "flushesAfter": 674,
+          "elapsedMs": 15.739708000000974
+        },
+        {
+          "sectorsBefore": 572080,
+          "sectorsAfter": 572872,
+          "writesBefore": 1191,
+          "writesAfter": 1233,
+          "flushesBefore": 675,
+          "flushesAfter": 698,
+          "elapsedMs": 26.96991700000217
+        },
+        {
+          "sectorsBefore": 572872,
+          "sectorsAfter": 573640,
+          "writesBefore": 1234,
+          "writesAfter": 1276,
+          "flushesBefore": 699,
+          "flushesAfter": 722,
+          "elapsedMs": 11.300250000000233
+        },
+        {
+          "sectorsBefore": 573640,
+          "sectorsAfter": 574432,
+          "writesBefore": 1277,
+          "writesAfter": 1319,
+          "flushesBefore": 723,
+          "flushesAfter": 746,
+          "elapsedMs": 43.63679200000479
+        },
+        {
+          "sectorsBefore": 574432,
+          "sectorsAfter": 575200,
+          "writesBefore": 1320,
+          "writesAfter": 1362,
+          "flushesBefore": 747,
+          "flushesAfter": 770,
+          "elapsedMs": 39.39262500000041
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 5,
+      "snapshotRequests": 5,
+      "metadataAndJournalWrites": 20,
+      "finalCut": 6,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "legacy",
+      "workload": "control",
+      "imageBytes": 105811968,
+      "samples": [
+        {
+          "sectorsBefore": 649360,
+          "sectorsAfter": 649360,
+          "writesBefore": 229,
+          "writesAfter": 230,
+          "flushesBefore": 93,
+          "flushesAfter": 94,
+          "elapsedMs": 0.009958000000096945
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 0,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "legacy",
+      "workload": "idle",
+      "imageBytes": 105811968,
+      "samples": [
+        {
+          "sectorsBefore": 1505656,
+          "sectorsAfter": 1505656,
+          "writesBefore": 490,
+          "writesAfter": 491,
+          "flushesBefore": 192,
+          "flushesAfter": 193,
+          "elapsedMs": 25021.75972
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 0,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "legacy",
+      "workload": "resident",
+      "imageBytes": 105811968,
+      "samples": [
+        {
+          "sectorsBefore": 2568656,
+          "sectorsAfter": 2568656,
+          "writesBefore": 778,
+          "writesAfter": 779,
+          "flushesBefore": 289,
+          "flushesAfter": 290,
+          "elapsedMs": 25027.459429000002
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 0,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "legacy",
+      "workload": "clean",
+      "imageBytes": 105811968,
+      "samples": [
+        {
+          "sectorsBefore": 3632240,
+          "sectorsAfter": 4046328,
+          "writesBefore": 1088,
+          "writesAfter": 1174,
+          "flushesBefore": 407,
+          "flushesAfter": 427,
+          "elapsedMs": 790.3904999999941
+        },
+        {
+          "sectorsBefore": 4046328,
+          "sectorsAfter": 4460472,
+          "writesBefore": 1175,
+          "writesAfter": 1263,
+          "flushesBefore": 428,
+          "flushesAfter": 450,
+          "elapsedMs": 1035.1762929999968
+        },
+        {
+          "sectorsBefore": 4460472,
+          "sectorsAfter": 4874560,
+          "writesBefore": 1264,
+          "writesAfter": 1351,
+          "flushesBefore": 451,
+          "flushesAfter": 471,
+          "elapsedMs": 879.4754590000011
+        },
+        {
+          "sectorsBefore": 4874560,
+          "sectorsAfter": 5288696,
+          "writesBefore": 1352,
+          "writesAfter": 1440,
+          "flushesBefore": 472,
+          "flushesAfter": 494,
+          "elapsedMs": 652.9699580000015
+        },
+        {
+          "sectorsBefore": 5288696,
+          "sectorsAfter": 5702800,
+          "writesBefore": 1441,
+          "writesAfter": 1527,
+          "flushesBefore": 495,
+          "flushesAfter": 515,
+          "elapsedMs": 504.52850000000035
+        }
+      ],
+      "heapCopies": 10,
+      "heapHashes": 10,
+      "heapCopySamples": [
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        }
+      ],
+      "workerStarts": 10,
+      "snapshotRequests": 5,
+      "metadataAndJournalWrites": 5,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "legacy",
+      "workload": "scalar",
+      "imageBytes": 105811968,
+      "samples": [
+        {
+          "sectorsBefore": 6559104,
+          "sectorsAfter": 6973464,
+          "writesBefore": 1787,
+          "writesAfter": 1882,
+          "flushesBefore": 613,
+          "flushesAfter": 639,
+          "elapsedMs": 425.5937090000007
+        },
+        {
+          "sectorsBefore": 6973464,
+          "sectorsAfter": 7387824,
+          "writesBefore": 1883,
+          "writesAfter": 1978,
+          "flushesBefore": 640,
+          "flushesAfter": 666,
+          "elapsedMs": 393.5271250000005
+        },
+        {
+          "sectorsBefore": 7387824,
+          "sectorsAfter": 7802144,
+          "writesBefore": 1979,
+          "writesAfter": 2075,
+          "flushesBefore": 667,
+          "flushesAfter": 693,
+          "elapsedMs": 304.2251249999972
+        },
+        {
+          "sectorsBefore": 7802144,
+          "sectorsAfter": 8216504,
+          "writesBefore": 2076,
+          "writesAfter": 2172,
+          "flushesBefore": 694,
+          "flushesAfter": 720,
+          "elapsedMs": 265.9849170000016
+        },
+        {
+          "sectorsBefore": 8216504,
+          "sectorsAfter": 8630848,
+          "writesBefore": 2173,
+          "writesAfter": 2270,
+          "flushesBefore": 721,
+          "flushesAfter": 747,
+          "elapsedMs": 320.6012090000004
+        }
+      ],
+      "heapCopies": 10,
+      "heapHashes": 10,
+      "heapCopySamples": [
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        }
+      ],
+      "workerStarts": 10,
+      "snapshotRequests": 5,
+      "metadataAndJournalWrites": 15,
+      "finalCut": 6,
+      "verifiedCounter": 6
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "legacy",
+      "workload": "sparse",
+      "imageBytes": 105811968,
+      "samples": [
+        {
+          "sectorsBefore": 9487176,
+          "sectorsAfter": 9901520,
+          "writesBefore": 2531,
+          "writesAfter": 2629,
+          "flushesBefore": 845,
+          "flushesAfter": 871,
+          "elapsedMs": 337.42416599999706
+        },
+        {
+          "sectorsBefore": 9901520,
+          "sectorsAfter": 10315840,
+          "writesBefore": 2630,
+          "writesAfter": 2727,
+          "flushesBefore": 872,
+          "flushesAfter": 898,
+          "elapsedMs": 339.59474999999657
+        },
+        {
+          "sectorsBefore": 10315840,
+          "sectorsAfter": 10730168,
+          "writesBefore": 2728,
+          "writesAfter": 2826,
+          "flushesBefore": 899,
+          "flushesAfter": 925,
+          "elapsedMs": 354.7204589999965
+        },
+        {
+          "sectorsBefore": 10730168,
+          "sectorsAfter": 11144520,
+          "writesBefore": 2827,
+          "writesAfter": 2924,
+          "flushesBefore": 926,
+          "flushesAfter": 952,
+          "elapsedMs": 329.9285000000018
+        },
+        {
+          "sectorsBefore": 11144520,
+          "sectorsAfter": 11558832,
+          "writesBefore": 2925,
+          "writesAfter": 3022,
+          "flushesBefore": 953,
+          "flushesAfter": 979,
+          "elapsedMs": 317.31529100000625
+        }
+      ],
+      "heapCopies": 10,
+      "heapHashes": 10,
+      "heapCopySamples": [
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "wake",
+          "bytes": "105811968"
+        },
+        {
+          "phase": "snapshot",
+          "bytes": "105811968"
+        }
+      ],
+      "workerStarts": 10,
+      "snapshotRequests": 5,
+      "metadataAndJournalWrites": 15,
+      "finalCut": 6,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "incremental",
+      "workload": "control",
+      "imageBytes": 105799680,
+      "samples": [
+        {
+          "sectorsBefore": 442144,
+          "sectorsAfter": 442144,
+          "writesBefore": 180,
+          "writesAfter": 181,
+          "flushesBefore": 82,
+          "flushesAfter": 83,
+          "elapsedMs": 0.013584000000037122
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 0,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "incremental",
+      "workload": "idle",
+      "imageBytes": 105799680,
+      "samples": [
+        {
+          "sectorsBefore": 884424,
+          "sectorsAfter": 884424,
+          "writesBefore": 367,
+          "writesAfter": 368,
+          "flushesBefore": 170,
+          "flushesAfter": 171,
+          "elapsedMs": 25024.888511999998
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 0,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "incremental",
+      "workload": "resident",
+      "imageBytes": 105799680,
+      "samples": [
+        {
+          "sectorsBefore": 1326776,
+          "sectorsAfter": 1326776,
+          "writesBefore": 555,
+          "writesAfter": 556,
+          "flushesBefore": 259,
+          "flushesAfter": 260,
+          "elapsedMs": 25035.172762
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 0,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "incremental",
+      "workload": "clean",
+      "imageBytes": 105799680,
+      "samples": [
+        {
+          "sectorsBefore": 1769112,
+          "sectorsAfter": 1769208,
+          "writesBefore": 743,
+          "writesAfter": 750,
+          "flushesBefore": 348,
+          "flushesAfter": 350,
+          "elapsedMs": 4.961666000002879
+        },
+        {
+          "sectorsBefore": 1769208,
+          "sectorsAfter": 1769304,
+          "writesBefore": 751,
+          "writesAfter": 758,
+          "flushesBefore": 351,
+          "flushesAfter": 353,
+          "elapsedMs": 4.8026250000039
+        },
+        {
+          "sectorsBefore": 1769304,
+          "sectorsAfter": 1769400,
+          "writesBefore": 759,
+          "writesAfter": 766,
+          "flushesBefore": 354,
+          "flushesAfter": 356,
+          "elapsedMs": 4.6617500000065775
+        },
+        {
+          "sectorsBefore": 1769400,
+          "sectorsAfter": 1769496,
+          "writesBefore": 767,
+          "writesAfter": 774,
+          "flushesBefore": 357,
+          "flushesAfter": 359,
+          "elapsedMs": 4.599374999997963
+        },
+        {
+          "sectorsBefore": 1769496,
+          "sectorsAfter": 1769592,
+          "writesBefore": 775,
+          "writesAfter": 782,
+          "flushesBefore": 360,
+          "flushesAfter": 362,
+          "elapsedMs": 4.449583000001439
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 5,
+      "snapshotRequests": 0,
+      "metadataAndJournalWrites": 0,
+      "finalCut": 1,
+      "verifiedCounter": 1
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "incremental",
+      "workload": "scalar",
+      "imageBytes": 105799680,
+      "samples": [
+        {
+          "sectorsBefore": 2211864,
+          "sectorsAfter": 2212664,
+          "writesBefore": 966,
+          "writesAfter": 1009,
+          "flushesBefore": 448,
+          "flushesAfter": 471,
+          "elapsedMs": 29.00258400000166
+        },
+        {
+          "sectorsBefore": 2212664,
+          "sectorsAfter": 2213488,
+          "writesBefore": 1010,
+          "writesAfter": 1053,
+          "flushesBefore": 472,
+          "flushesAfter": 495,
+          "elapsedMs": 21.198708000003535
+        },
+        {
+          "sectorsBefore": 2213488,
+          "sectorsAfter": 2214288,
+          "writesBefore": 1054,
+          "writesAfter": 1097,
+          "flushesBefore": 496,
+          "flushesAfter": 519,
+          "elapsedMs": 25.827582999998413
+        },
+        {
+          "sectorsBefore": 2214288,
+          "sectorsAfter": 2215104,
+          "writesBefore": 1098,
+          "writesAfter": 1140,
+          "flushesBefore": 520,
+          "flushesAfter": 543,
+          "elapsedMs": 24.308790999995836
+        },
+        {
+          "sectorsBefore": 2215104,
+          "sectorsAfter": 2215904,
+          "writesBefore": 1141,
+          "writesAfter": 1184,
+          "flushesBefore": 544,
+          "flushesAfter": 567,
+          "elapsedMs": 30.74287500000355
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 5,
+      "snapshotRequests": 5,
+      "metadataAndJournalWrites": 20,
+      "finalCut": 6,
+      "verifiedCounter": 6
+    },
+    {
+      "payloadMiB": 100,
+      "mode": "incremental",
+      "workload": "sparse",
+      "imageBytes": 105799680,
+      "samples": [
+        {
+          "sectorsBefore": 2658192,
+          "sectorsAfter": 2658976,
+          "writesBefore": 1369,
+          "writesAfter": 1412,
+          "flushesBefore": 654,
+          "flushesAfter": 677,
+          "elapsedMs": 13.576874999998836
+        },
+        {
+          "sectorsBefore": 2658976,
+          "sectorsAfter": 2659768,
+          "writesBefore": 1413,
+          "writesAfter": 1455,
+          "flushesBefore": 678,
+          "flushesAfter": 701,
+          "elapsedMs": 24.705708999994386
+        },
+        {
+          "sectorsBefore": 2659768,
+          "sectorsAfter": 2660536,
+          "writesBefore": 1456,
+          "writesAfter": 1497,
+          "flushesBefore": 702,
+          "flushesAfter": 725,
+          "elapsedMs": 32.97233399999823
+        },
+        {
+          "sectorsBefore": 2660536,
+          "sectorsAfter": 2661328,
+          "writesBefore": 1498,
+          "writesAfter": 1539,
+          "flushesBefore": 726,
+          "flushesAfter": 749,
+          "elapsedMs": 28.60766699999658
+        },
+        {
+          "sectorsBefore": 2661328,
+          "sectorsAfter": 2662096,
+          "writesBefore": 1540,
+          "writesAfter": 1582,
+          "flushesBefore": 750,
+          "flushesAfter": 773,
+          "elapsedMs": 25.398667000001296
+        }
+      ],
+      "heapCopies": 0,
+      "heapHashes": 0,
+      "heapCopySamples": [],
+      "workerStarts": 5,
+      "snapshotRequests": 5,
+      "metadataAndJournalWrites": 20,
+      "finalCut": 6,
+      "verifiedCounter": 1
+    }
+  ],
+  "regressions": []
+}

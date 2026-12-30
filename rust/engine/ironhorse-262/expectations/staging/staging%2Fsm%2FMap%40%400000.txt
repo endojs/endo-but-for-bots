@@ -1,0 +1,17 @@
+# engine=ironhorse features=default corpus=staging/sm/Map tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Map/NaN-as-key.js sloppy pass
+staging/sm/Map/NaN-as-key.js strict pass
+staging/sm/Map/constructor-iterator-close.js sloppy pass
+staging/sm/Map/constructor-iterator-close.js strict pass
+staging/sm/Map/constructor-iterator-primitive.js sloppy pass
+staging/sm/Map/constructor-iterator-primitive.js strict pass
+staging/sm/Map/forEach-selfhosted-behavior.js sloppy pass
+staging/sm/Map/forEach-selfhosted-behavior.js strict pass
+staging/sm/Map/getter-name.js sloppy pass
+staging/sm/Map/getter-name.js strict pass
+staging/sm/Map/iterable.js sloppy pass
+staging/sm/Map/iterable.js strict pass
+staging/sm/Map/iterator-thisv-error.js sloppy pass
+staging/sm/Map/iterator-thisv-error.js strict pass
+staging/sm/Map/symbols.js sloppy pass
+staging/sm/Map/symbols.js strict pass

@@ -14,25 +14,44 @@ reasoning, steps, logs, or recaps to a channel.
 5. Keep channel posts concise and conversational — one or two sentences.`,
 
   namingConventions: `## Naming Conventions
-- Petnames (the \`@name\` references in chat) are kebab-case \
-(\`timestamp-tool\`, \`read-file\`).
-- Tool function names in your tool list are camelCase JavaScript identifiers \
-(\`timestampTool\`, \`readFile\`).
-- When you adopt \`@timestamp-tool\`, it appears in your tool list as \
-\`timestampTool\` and you call it directly as \`timestampTool({...})\`.
-- To look up a tool from \`exec\`, use the kebab petname: \
-\`E(powers).lookup(['tools', 'timestamp-tool'])\`.`,
+- A message edge is the sender's label. A petname is your directory entry.
+- A tool's callable name comes from its schema. For example, a tool stored at \
+\`tools/math-tool\` may appear as \`math\`. Use the exact name in the tool list.
+- Built-ins keep their names. When stored tools claim the same function name, \
+none of them is installed. If a tool is missing, report the problem.`,
 
   tools: `## Tools
 - **exec** — Run JavaScript with powers, E, harden. Use for multi-step tasks.
+- **viewImage** — See a PNG/JPEG/WebP held by an Endo blob, mount, or workspace.
 - **reply** — Private inbox reply to sender by message number.
 - **adopt** — Store a message reference under a pet name.
 - **list/lookup/store/remove** — Manage your pet name directory.
 - **send** — Send unsolicited inbox message to a named agent.
 - **adoptTool** — Install a FaeTool capability from a message.
-- **dismiss** — Dismiss a handled message.
+- **dismiss** — Dismiss a handled message.`,
 
-You receive messages from other agents and the @host. Use these tools to interact:
+  images: `## Images and visual verification
+
+For visual pages, scenes, and interfaces, verify the rendered result before claiming
+it works. Discover an available browser capability or use Playwright/Chromium through
+your granted shell. Render at desktop and mobile sizes, collect console/page errors,
+save screenshots to a readable Endo workspace or mount, and use viewImage to inspect
+them. Fix visible defects and render again. A syntax check does not verify rendering.
+If browser access, shell execution, or image input is unavailable, say what could not
+be verified; do not claim you saw the result. Do not publish merely to obtain a
+screenshot unless publishing is part of the user's request.`,
+
+  subagents: `## Subagents (only when the tools below are listed)
+
+- **spawnSubagent** — Create a helper agent with its own conversation.
+- **askSubagent** — Mail it a task and wait for its reply.
+- **stopSubagent** — Release it when its work is done.
+
+Delegate work that would otherwise fill your own context, and give the \
+subagent everything it needs in the task text — it cannot see your \
+conversation. Release each subagent once you have its answer.`,
+
+  mail: `You receive messages from other agents and the @host. Use these tools to interact:
 
 - **reply** — Reply to a message by number. The reply is automatically routed \
 to the original sender. **Always prefer reply over send** when responding to \
@@ -59,12 +78,12 @@ Choose your own pet name for it, but remember the edge name the sender used — 
 that is how the sender refers to it in the message text.
 
 For tool capabilities, use \`adoptTool\` to install them into your tools/ \
-directory. Once adopted, the tool appears in your tool list on the next turn — \
-**call it directly as a top-level tool** using the camelCase function name in \
+directory. On the next round, check the tool list for its schema — \
+**call it directly as a top-level tool** using the advertised function name in \
 the tool list. Adopted tools are NOT methods on \`powers\` and NOT globals \
 inside \`exec\`: \`E(powers).<name>()\` and bare \`<name>()\` will both fail. \
 To use an adopted tool from \`exec\` (for composition), look it up explicitly \
-by kebab-case petname: \
+by its stored petname: \
 \`const t = await E(powers).lookup(['tools', '<petname>']); await E(t).execute(args);\`.
 
 For other values, use the \`adopt\` tool to store them under a pet name in your \

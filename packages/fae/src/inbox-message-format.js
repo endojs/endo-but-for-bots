@@ -1,6 +1,17 @@
 // @ts-check
 
 /**
+ * @param {{ names?: string[], strings?: string[] }} message
+ */
+export const attachmentNames = ({ names = [], strings = [] }) =>
+  Array.isArray(names) && Array.isArray(strings)
+    ? names.filter(
+        (_, index) => !strings[index + 1]?.trimStart().startsWith('(author)'),
+      )
+    : [];
+harden(attachmentNames);
+
+/**
  * Build the user-role content string for an inbound inbox message.
  *
  * For `package` messages, prose strings and `@`-edge-names are interleaved
@@ -39,23 +50,29 @@ export const buildInboxMessageContent = async (message, probeKind) => {
   const textContent = parts.join('').trim();
 
   let attachmentBlock = '';
-  if (namesArray.length > 0) {
+  const required = new Set(attachmentNames(message));
+  if (required.size > 0) {
     const lines = [];
     for (let i = 0; i < namesArray.length; i += 1) {
       const edgeName = namesArray[i];
+      if (!required.has(edgeName)) {
+        // eslint-disable-next-line no-continue
+        continue;
+      }
       // eslint-disable-next-line no-await-in-loop
       const kind = await probeKind(idsArray[i]);
+      const quoted = JSON.stringify(edgeName);
       if (kind === 'tool') {
         lines.push(
-          `- ${edgeName} (kind=tool) — install with adoptTool(messageNumber=${number}, edgeName="${edgeName}", toolName="${edgeName}")`,
+          `- ${edgeName} (kind=tool) — install with adoptTool(messageNumber=${number}, edgeName=${quoted}, toolName=${quoted})`,
         );
       } else if (kind === 'value') {
         lines.push(
-          `- ${edgeName} (kind=value) — store with adopt(messageNumber=${number}, edgeName="${edgeName}", petName="${edgeName}")`,
+          `- ${edgeName} (kind=value) — store with adopt(messageNumber=${number}, edgeName=${quoted}, petName=${quoted})`,
         );
       } else {
         lines.push(
-          `- ${edgeName} (kind=unknown) — try adoptTool for capabilities or adopt for plain values`,
+          `- ${edgeName} (kind=unknown) — try adoptTool for capabilities or adopt for plain values (messageNumber=${number}, edgeName=${quoted})`,
         );
       }
     }

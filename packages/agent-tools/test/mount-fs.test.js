@@ -5,7 +5,7 @@
 import '@endo/init/debug.js';
 
 /** @import { ExecutionContext } from 'ava' */
-/** @import { ERef } from '@endo/far' */
+/** @import { ERef } from '@endo/eventual-send' */
 /** @import { Filesystem } from '@endo/platform/fs/extended' */
 
 import test from 'ava';
@@ -13,7 +13,8 @@ import os from 'os';
 import path from 'path';
 import fs from 'fs';
 import { Buffer } from 'buffer';
-import { E, Far } from '@endo/far';
+import { E } from '@endo/eventual-send';
+import { Far } from '@endo/pass-style';
 
 import {
   makeNodeFilesystem,
@@ -21,8 +22,8 @@ import {
   chroot,
 } from '@endo/platform/fs/extended';
 
-import { makeMountReadTool } from '../src/mount-fs.js';
-import { toPiAgentTool } from '../src/pi.js';
+import { makeMountReadTool } from '../src/json-tools/fs.js';
+import { toPiAgentTool } from '../src/adapters/pi.js';
 
 /**
  * @typedef {object} TestFilesystemLike
@@ -220,12 +221,16 @@ test('parameters and inputSchema advertise the mountReadText required path', t =
 
 test('rejects extra arguments before any filesystem send', async t => {
   let touched = false;
-  const filesystem = Far('UntouchedFilesystem', {
-    root() {
-      touched = true;
-      throw new Error('filesystem should not be touched');
-    },
-  });
+  const filesystem = /** @type {Filesystem} */ (
+    /** @type {unknown} */ (
+      Far('UntouchedFilesystem', {
+        root() {
+          touched = true;
+          throw new Error('filesystem should not be touched');
+        },
+      })
+    )
+  );
   const tool = makeMountReadTool(filesystem);
 
   const err = await t.throwsAsync(() =>

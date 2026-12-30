@@ -1,0 +1,506 @@
+# A bounded, resumable whole-tree sweep runs nightly with a committed
+# per-mode expectation ratchet and the spec grade (Iron Horse alone, normal
+# grading against expectations/known-failures.txt, whose list may only
+# shrink). Manual bounded subtrees remain useful for investigation; ordinary
+# PR CI gates the complete checked-in Ironhorse corpus.
+name: Ironhorse full test262 sweep
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      subtree:
+        description: 'Subtree to sweep (e.g. built-ins/Proxy), or "full" for the whole tree'
+        required: false
+        default: 'built-ins/Proxy'
+        type: string
+      jobs:
+        description: 'Batch parallelism (bounds peak memory: concurrent oracle processes)'
+        required: false
+        default: '4'
+        type: string
+      oracle:
+        description: 'Gate on the XS oracle (on/off)'
+        required: false
+        default: 'on'
+        type: choice
+        options:
+          - 'on'
+          - 'off'
+
+# Minimal permissions: read the checkout, nothing else. The report is uploaded
+# as a build artifact; publishing it to gh-pages is a separate, deliberate step.
+permissions:
+  contents: read
+
+# Defense in depth against npm lifecycle scripts (repo convention, see
+# designs/ci-no-npm-lifecycle.md). This workflow does not run yarn, but the
+# posture is kept uniform across workflows.
+env:
+  YARN_ENABLE_SCRIPTS: 'false'
+  npm_config_ignore_scripts: 'true'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.inputs.subtree }}
+  cancel-in-progress: false
+
+jobs:
+  xs-microbenchmarks:
+    name: XS microbenchmark comparison
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+      RUST_MIN_STACK: '33554432'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Test report validation
+        run: python3 -m unittest discover -s rust/engine/benches -p 'test_*.py'
+      - name: Test XS timing equivalence
+        working-directory: rust/engine
+        run: cargo test --locked -p xs-oracle --test timing
+      - name: Measure XS microbenchmark slice
+        # Report the 2x microbenchmark result independently of command
+        # success. The complete stage-8 envelope still lacks its
+        # four-variant daemon measurement; throughput, code size and heap
+        # footprint are all measured now (F106/F122).
+        run: python3 rust/engine/benches/xs_compare.py --output xs-microbenchmarks.json
+      - name: Build the engine's release libraries
+        # `code_size.py` reads the release rlib of every crate in its
+        # ENGINE_CRATES, and the comparison above builds only what
+        # `ironhorse-262` depends on, which leaves out `ironhorse-snapshot`.
+        if: always()
+        working-directory: rust/engine
+        run: >-
+          cargo build --locked --release
+          -p ironhorse-vm -p ironhorse-compile -p ironhorse-regexp
+          -p ironhorse-snapshot -p ironhorse-text -p ironhorse-unicode
+          -p ironhorse-meter
+      - name: Measure engine code size against XS
+        # Reported, not gated: the engine is far outside the design's 2x bar
+        # and a failing check would say nothing the number does not.
+        if: always()
+        run: python3 rust/engine/benches/code_size.py --output engine-code-size.json
+      - name: Upload comparison report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xs-microbenchmarks
+          path: |
+            xs-microbenchmarks.json
+            engine-code-size.json
+          if-no-files-found: warn
+  unified-resolution:
+    name: engine suites under the root resolution
+    runs-on: ubuntu-latest
+    # A fresh resolve plus a cold build of the engine and the XS oracle.
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: '0'
+      RUST_MIN_STACK: '33554432'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Self-test the unified-resolution builder
+        run: python3 rust/engine/scripts/test-unified-resolution.py
+      - name: Run the engine's suites under the root workspace's resolution
+        # The repository has two workspaces and two lockfiles. The
+        # lockfile-agreement check (in ci.yml, per pull request) proves they
+        # AGREE; this proves the engine's own suites PASS under the
+        # resolution the shipped `endor` binary links, which nothing did
+        # before — `cargo test -p ironhorse-vm` from the repo root refuses,
+        # because the engine crates are not root-workspace members
+        # (architecture finding F070).
+        #
+        # Scheduled rather than per-pull-request: this is a cold build of the
+        # whole engine, and the cheap per-pull-request protection is the
+        # agreement check.
+        run: python3 rust/engine/scripts/check-unified-resolution.py
+
+  sweep:
+    name: sweep
+    runs-on: ubuntu-latest
+    # A whole-tree run is substantial; a bounded subtree finishes quickly. Cap so a
+    # runaway can't burn a full day of runner time.
+    timeout-minutes: 350
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The XS oracle links the moddable C submodule.
+          submodules: true
+          # The known-failures ratchet compares the list with the previous
+          # commit's.
+          fetch-depth: 2
+
+      - name: Known-failures ratchet
+        # The spec grade's list may only shrink: an ID the previous commit's
+        # list lacks fails the night (rust/engine/ironhorse-262/expectations/README.md, "The spec grade").
+        run: |
+          set -euo pipefail
+          base=""
+          if git rev-parse --verify --quiet HEAD^ >/dev/null; then
+            base=HEAD^
+          fi
+          bash rust/engine/ironhorse-262/scripts/known-failures-ratchet.sh ${base:+--base "$base"}
+
+      - name: Cache Cargo downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-ih262-cargo-${{ hashFiles('rust/engine/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-ih262-cargo-
+
+      - name: Run the sweep
+        env:
+          SUBTREE: ${{ github.event.inputs.subtree }}
+          JOBS: ${{ github.event.inputs.jobs }}
+          ORACLE: ${{ github.event.inputs.oracle }}
+        run: |
+          set -euo pipefail
+          arguments=(--output "$GITHUB_WORKSPACE/test262-report" --jobs "${JOBS:-4}" --oracle "${ORACLE:-on}")
+          SUBTREE="${SUBTREE:-full}"
+          if [ "${SUBTREE}" != "full" ]; then
+            arguments+=(--subtree "${SUBTREE}")
+          elif [ "${ORACLE:-on}" = "on" ]; then
+            expectations="$GITHUB_WORKSPACE/rust/engine/ironhorse-262/expectations"
+            # The observation ratchet and the spec grade gate together: a new
+            # spec-grade failure (FAIL) or a fixed known failure still listed
+            # (XPASS) fails the night, as a drifted observation does.
+            arguments+=(--expectations-dir "$expectations/whole-tree"
+              --known-failures "$expectations/known-failures.txt"
+              --exceptions "$expectations/exceptions.tsv"
+              --grade normal)
+          fi
+          bash rust/engine/ironhorse-262/scripts/full-run.sh "${arguments[@]}"
+
+      - name: Sweep staging, scored apart (informational)
+        # test262's staging/ tree is graded as its own tree against its own
+        # shards and known-failures list. Its grade is informational until
+        # parity closes (rust/engine/ironhorse-262/expectations/README.md,
+        # rollout step 3), so this step never fails the night; the summary
+        # reports its grade and its exit status.
+        if: always()
+        continue-on-error: true
+        env:
+          SUBTREE: ${{ github.event.inputs.subtree }}
+          JOBS: ${{ github.event.inputs.jobs }}
+          ORACLE: ${{ github.event.inputs.oracle }}
+        run: |
+          set -euo pipefail
+          if [ "${SUBTREE:-full}" != "full" ] || [ "${ORACLE:-on}" != "on" ]; then
+            echo "staging is swept only with the whole tree, oracle on"
+            exit 0
+          fi
+          expectations="$GITHUB_WORKSPACE/rust/engine/ironhorse-262/expectations"
+          arguments=(--staging --output "$GITHUB_WORKSPACE/test262-report-staging"
+            --jobs "${JOBS:-4}" --oracle on
+            --expectations-dir "$expectations/staging"
+            --known-failures "$expectations/known-failures-staging.txt"
+            --exceptions "$expectations/exceptions.tsv"
+            --grade normal)
+          # Reuse the whole-tree sweep's vendored corpus when it has one.
+          corpus="$GITHUB_WORKSPACE/test262-report/test262-src"
+          if [ -f "$corpus/harness/sta.js" ]; then
+            arguments+=(--test262-dir "$corpus" --no-fetch)
+          fi
+          status=0
+          bash rust/engine/ironhorse-262/scripts/full-run.sh "${arguments[@]}" || status=$?
+          echo "$status" > "$GITHUB_WORKSPACE/test262-report-staging.status"
+          exit "$status"
+
+      - name: Summarize
+        if: always()
+        run: |
+          set -euo pipefail
+          report="$GITHUB_WORKSPACE/test262-report/report.json"
+          if [ -f "$report" ]; then
+            echo '## Ironhorse test262 sweep' >> "$GITHUB_STEP_SUMMARY"
+            echo '```json' >> "$GITHUB_STEP_SUMMARY"
+            sed -n '/"summary"/,/^  },$/p' "$report" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'No report.json produced.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          grade="$GITHUB_WORKSPACE/test262-report/grade-summary.txt"
+          if [ -f "$grade" ]; then
+            echo '## Spec grade (Iron Horse alone)' >> "$GITHUB_STEP_SUMMARY"
+            echo '```yaml' >> "$GITHUB_STEP_SUMMARY"
+            head -n 200 "$grade" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          staging="$GITHUB_WORKSPACE/test262-report-staging/grade-summary.txt"
+          if [ -f "$staging" ]; then
+            echo '## Spec grade: staging, scored apart (informational)' >> "$GITHUB_STEP_SUMMARY"
+            echo "Staging sweep exit status: $(cat "$GITHUB_WORKSPACE/test262-report-staging.status" 2>/dev/null || echo unknown); it never fails the night." >> "$GITHUB_STEP_SUMMARY"
+            echo '```yaml' >> "$GITHUB_STEP_SUMMARY"
+            head -n 200 "$staging" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ironhorse-test262-report
+          path: |
+            test262-report/report.json
+            test262-report/report.html
+            test262-report/provenance.json
+            test262-report/grade-summary.txt
+            test262-report-staging/report.json
+            test262-report-staging/report.html
+            test262-report-staging/provenance.json
+            test262-report-staging/grade-summary.txt
+          if-no-files-found: warn
+
+      # Preserve the validated resume state (the completed per-batch results) and
+      # the per-batch diagnostics even when the sweep did NOT finish, so a whole-
+      # tree run interrupted by the job limit is not lost: download this
+      # artifact, restore it under a local `--output`, and re-run `full-run.sh` to
+      # resume from exactly what completed (a batch is bound to its run identity,
+      # so only work matching this corpus/engine/oracle/scope is reused). Cross-
+      # dispatch resume is deliberately a manual restore — GitHub Actions cache is
+      # keyed immutably and cannot accumulate partial state across dispatches — so
+      # the whole-tree sweep's canonical home is a long-lived local/self-hosted run
+      # (see rust/engine/ironhorse-262/scripts/README.md, "CI").
+      - name: Upload resume state + diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ironhorse-test262-resume-state
+          path: |
+            test262-report/results/**
+            test262-report/logs/**
+            test262-report/attempts/**
+            test262-report/quarantines/**
+            test262-report/ratchets/**
+            test262-report/discovery.txt
+            test262-report/pending.txt
+          if-no-files-found: warn
+
+  # In-process engine instruments only. The fourth daemon arm is explicitly
+  # blocked on F054 host-function registration and the stage-4 SES boot bundle.
+  benchmarks:
+    name: Performance baselines and scaling
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Match the documented local before/after measurement environment.
+      CARGO_INCREMENTAL: '0'
+      RUST_MIN_STACK: '33554432'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The baseline revision is remeasured on the same host as the candidate.
+          fetch-depth: 0
+      - name: Test benchmark checker
+        run: python3 -m unittest discover -s rust/engine/benches -p 'test_*.py'
+      - name: Check snapshot performance baselines
+        run: |
+          set -euo pipefail
+          python3 rust/engine/benches/run.py --reference-baseline --check-baseline --output benchmark-report.json 2>&1 | tee benchmark.log
+      - name: Check native stack height
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          python3 rust/engine/benches/stack_height.py --check --output stack-height-report.json 2>&1 | tee stack-height.log
+      - name: Check elapsed time and computron scaling
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          cargo test --manifest-path rust/engine/Cargo.toml --locked --release -p ironhorse-snapshot --test scaling_bench -- --ignored --nocapture --test-threads=1 2>&1 | tee scaling.log
+      - name: Check unchanged checkpoint scaling
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          cargo test --manifest-path rust/engine/Cargo.toml --locked --release -p ironhorse-snapshot --test checkpoint_scaling_bench -- --ignored --nocapture --test-threads=1 2>&1 | tee checkpoint-scaling.log
+      - name: Check existing-property update scaling
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          cargo test --manifest-path rust/engine/Cargo.toml --locked --release -p ironhorse-snapshot --test property_lookup_bench -- --ignored --nocapture --test-threads=1 2>&1 | tee property-lookup.log
+      - name: Check compiler scaling
+        id: compiler_scaling
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          cargo test --manifest-path rust/engine/Cargo.toml --locked --release --no-fail-fast -p ironhorse-compile --test compiler_growth_policy --test performance_bench --test compile_budget_bench -- --include-ignored --nocapture --test-threads=1 2>&1 | tee compiler-scaling.log
+      - name: Diagnose failed compiler scaling
+        if: ${{ !cancelled() && steps.compiler_scaling.outcome == 'failure' }}
+        run: |
+          set -euo pipefail
+          python3 rust/engine/benches/profile_compile.py 2>&1 | tee compiler-phases.log
+      - name: Check shared-bytecode lifecycle scaling
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          cargo test --manifest-path rust/engine/Cargo.toml --locked --release -p ironhorse-snapshot --test lifecycle_bench -- --ignored --nocapture --test-threads=1 2>&1 | tee lifecycle.log
+      - name: Measure property and call classification
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          cargo test --manifest-path rust/engine/Cargo.toml --locked --release -p ironhorse-snapshot --test classification_bench -- --ignored --nocapture --test-threads=1 2>&1 | tee classification.log
+      - name: Upload performance measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ironhorse-performance
+          path: |
+            benchmark-report.json
+            benchmark.log
+            stack-height-report.json
+            stack-height.log
+            scaling.log
+            compiler-scaling.log
+            compiler-phases.log
+            lifecycle.log
+            classification.log
+            property-lookup.log
+            checkpoint-scaling.log
+          if-no-files-found: error
+
+  # STACK-DEPTH-REFACTOR.md §5, Phase 0: the corpus of rust/engine/stack-lanes
+  # under Wasmtime (lane A), Node and workerd with V8's tiers pinned (lane B),
+  # the per-function frame report (lane C) and the grammar sweep. Lanes A and
+  # B compare every case's output with the native probe's byte for byte and
+  # fail on a trap their expected-trap lists do not name; the ceilings and
+  # the sweep's pins must still hold; lane C is trend only. The marks and
+  # frame sizes are uploaded for the ratchet that lowers the lanes' stacks as
+  # the refactor phases land.
+  stack-lanes:
+    name: Stack lanes (Wasmtime, Node, workerd)
+    runs-on: ubuntu-latest
+    # Three engine builds (native, wasm with build-std, native again with
+    # -Z emit-stack-sizes) and the whole corpus on three hosts.
+    timeout-minutes: 180
+    env:
+      CARGO_INCREMENTAL: '0'
+      WASMTIME_VERSION: v49.0.0
+      WASMTIME_SHA256: a956c279ac6e80109369a285db30fc46f68239fa1bbeb03ccfa8e913bbca85fc
+      WORKERD_VERSION: 1.20260930.2
+      WORKERD_SHA256: 108de4d66cbb7d3bb283afdcda5d8f570b653170bf7e559ae554e766bb515afb
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache Cargo downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-stack-lanes-cargo-${{ hashFiles('rust/engine/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-stack-lanes-cargo-
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.x
+      - name: Install the pinned toolchain's wasm target, rust-src and llvm-tools
+        # The wasm probe is built with -Zbuild-std (WASM-BLOCKERS.md B1), which
+        # needs rust-src; lane C reads native frame sizes with llvm-readobj.
+        # rustup picks the channel from rust/engine/rust-toolchain.toml.
+        working-directory: rust/engine
+        run: |
+          set -euo pipefail
+          rustup target add wasm32-wasip1
+          rustup component add rust-src llvm-tools
+      - name: Install Wasmtime
+        run: |
+          set -euo pipefail
+          archive="wasmtime-${WASMTIME_VERSION}-x86_64-linux"
+          curl -fsSL -o wasmtime.tar.xz \
+            "https://github.com/bytecodealliance/wasmtime/releases/download/${WASMTIME_VERSION}/${archive}.tar.xz"
+          echo "${WASMTIME_SHA256}  wasmtime.tar.xz" | sha256sum --check
+          tar -xJf wasmtime.tar.xz
+          echo "WASMTIME=${GITHUB_WORKSPACE}/${archive}/wasmtime" >> "$GITHUB_ENV"
+      - name: Install workerd
+        # The binary is the platform package's one file; the `workerd`
+        # wrapper package only resolves it in a postinstall, which the
+        # repository's npm posture (no lifecycle scripts) would skip. The
+        # package tarball is fetched from the registry like the Wasmtime
+        # release, pinned by version and checked against its SHA-256, rather
+        # than installed ad hoc outside a lockfile.
+        run: |
+          set -euo pipefail
+          curl -fsSL -o workerd-linux-64.tgz \
+            "https://registry.npmjs.org/@cloudflare/workerd-linux-64/-/workerd-linux-64-${WORKERD_VERSION}.tgz"
+          echo "${WORKERD_SHA256}  workerd-linux-64.tgz" | sha256sum --check
+          mkdir -p workerd-linux-64
+          tar -xzf workerd-linux-64.tgz -C workerd-linux-64
+          echo "WORKERD=${GITHUB_WORKSPACE}/workerd-linux-64/package/bin/workerd" >> "$GITHUB_ENV"
+      - name: Test the lane scripts
+        run: python3 -m unittest discover -s rust/engine/stack-lanes -p 'test_*.py'
+      - name: Build the probe, native and wasm
+        working-directory: rust/engine/stack-lanes
+        run: python3 build_probe.py
+      - name: Check the corpus ceilings
+        working-directory: rust/engine/stack-lanes
+        run: |
+          set -euo pipefail
+          python3 ceilings.py --no-build --table 2>&1 | tee ceilings.log
+      - name: Lane A, Wasmtime
+        if: ${{ !cancelled() }}
+        working-directory: rust/engine/stack-lanes
+        run: |
+          set -euo pipefail
+          python3 lane_a.py --no-build --shard all --output lane-a.json 2>&1 | tee lane-a.log
+      - name: Lane B, Node
+        if: ${{ !cancelled() }}
+        working-directory: rust/engine/stack-lanes
+        run: |
+          set -euo pipefail
+          python3 lane_b_node.py --no-build --shard all --paint --output lane-b-node.json 2>&1 | tee lane-b-node.log
+      - name: Lane B, workerd
+        if: ${{ !cancelled() }}
+        working-directory: rust/engine/stack-lanes
+        run: |
+          set -euo pipefail
+          python3 lane_b_workerd.py --no-build --shard all --paint --output lane-b-workerd.json 2>&1 | tee lane-b-workerd.log
+      - name: Lane C, frames, slopes and the tier mix
+        if: ${{ !cancelled() }}
+        working-directory: rust/engine/stack-lanes
+        run: |
+          set -euo pipefail
+          python3 lane_c.py --no-build --output lane-c.json 2>&1 | tee lane-c.log
+      - name: Grammar sweep
+        if: ${{ !cancelled() }}
+        working-directory: rust/engine/stack-lanes
+        run: |
+          set -euo pipefail
+          python3 sweep.py --no-build --check --output sweep.json 2>&1 | tee sweep.log
+      - name: Upload lane reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ironhorse-stack-lanes
+          path: |
+            rust/engine/stack-lanes/ceilings.log
+            rust/engine/stack-lanes/lane-a.json
+            rust/engine/stack-lanes/lane-a.log
+            rust/engine/stack-lanes/lane-b-node.json
+            rust/engine/stack-lanes/lane-b-node.log
+            rust/engine/stack-lanes/lane-b-workerd.json
+            rust/engine/stack-lanes/lane-b-workerd.log
+            rust/engine/stack-lanes/lane-c.json
+            rust/engine/stack-lanes/lane-c.log
+            rust/engine/stack-lanes/sweep.json
+            rust/engine/stack-lanes/sweep.log
+          if-no-files-found: warn

@@ -1,0 +1,21 @@
+# engine=ironhorse features=default corpus=built-ins/SharedArrayBuffer/prototype/maxByteLength tip=be13516fb6441b950ba8a3df97eb34062c186972
+built-ins/SharedArrayBuffer/prototype/maxByteLength/invoked-as-accessor.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/invoked-as-accessor.js strict pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/invoked-as-func.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/invoked-as-func.js strict pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/length.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/length.js strict pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/name.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/name.js strict pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/prop-desc.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/prop-desc.js strict pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/return-maxbytelength-growable.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/return-maxbytelength-growable.js strict pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/return-maxbytelength-non-growable.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/return-maxbytelength-non-growable.js strict pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/this-has-no-arraybufferdata-internal.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/this-has-no-arraybufferdata-internal.js strict pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/this-is-arraybuffer.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/this-is-arraybuffer.js strict pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/this-is-not-object.js sloppy pass
+built-ins/SharedArrayBuffer/prototype/maxByteLength/this-is-not-object.js strict pass

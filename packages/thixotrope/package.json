@@ -1,0 +1,104 @@
+{
+  "name": "@endo/thixotrope",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Prototype distributed ocap machine: a host daemon that bridges orthogonally persistent, sleepy CapTP workers to OCapN sturdy refs",
+  "keywords": [
+    "ocapn",
+    "captp",
+    "orthogonal persistence",
+    "snapshot",
+    "xsnap"
+  ],
+  "author": "Endo contributors",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/endojs/endo/tree/master/packages/thixotrope#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/endojs/endo.git",
+    "directory": "packages/thixotrope"
+  },
+  "bugs": {
+    "url": "https://github.com/endojs/endo/issues"
+  },
+  "type": "module",
+  "main": "./index.js",
+  "module": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./native-adapter.js": "./native-adapter.js",
+    "./node-powers.js": "./node-powers.js",
+    "./guest.js": "./guest.js"
+  },
+  "scripts": {
+    "build": "exit 0",
+    "lint": "yarn lint:types && yarn lint:eslint",
+    "lint-fix": "yarn lint:eslint --fix && yarn lint:types",
+    "lint:eslint": "eslint .",
+    "lint:types": "tsc",
+    "test": "ses-ava",
+    "test:c8": "c8 ${C8_OPTIONS:-} ses-ava",
+    "test:xs": "exit 0",
+    "build:xs-bundles": "node scripts/bundle-xs-worker.mjs",
+    "build:ironhorse-bundles": "node scripts/bundle-ironhorse-worker.mjs",
+    "demo:ironhorse": "node scripts/ironhorse-demo.mjs counter",
+    "test:ironhorse": "ava --config ava.ironhorse.config.mjs",
+    "demo:ironhorse:counter": "node scripts/ironhorse-demo.mjs counter",
+    "demo:ironhorse:promise": "node scripts/ironhorse-demo.mjs promise",
+    "thix": "node bin/thix.js",
+    "mail-ui": "node scripts/mail-ui.mjs"
+  },
+  "dependencies": {
+    "@endo/base64": "workspace:^",
+    "@endo/compartment-mapper": "workspace:^",
+    "@endo/errors": "workspace:^",
+    "@endo/eventual-send": "workspace:^",
+    "@endo/exo": "workspace:^",
+    "@endo/far": "workspace:^",
+    "@endo/harden": "workspace:^",
+    "@endo/hex": "workspace:^",
+    "@endo/immutable-arraybuffer": "workspace:^",
+    "@endo/init": "workspace:^",
+    "@endo/ironhorse-prelude": "workspace:^",
+    "@endo/ocapn": "workspace:^",
+    "@endo/pass-style": "workspace:^",
+    "@endo/patterns": "workspace:^",
+    "@endo/preact-container": "workspace:^",
+    "@endo/promise-kit": "workspace:^",
+    "@endo/stream": "workspace:^",
+    "@noble/hashes": "^2.4.0",
+    "preact": "^11.1.1",
+    "ses": "workspace:^"
+  },
+  "devDependencies": {
+    "@endo/lockdown": "workspace:^",
+    "@endo/ses-ava": "workspace:^",
+    "ava": "catalog:dev",
+    "c8": "catalog:dev",
+    "esbuild": "^0.28.2",
+    "eslint": "catalog:dev",
+    "typescript": "catalog:dev"
+  },
+  "files": [
+    "./*.d.ts",
+    "./*.js",
+    "./*.map",
+    "LICENSE*",
+    "SECURITY*",
+    "src",
+    "resources",
+    "bin"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "sesAvaConfigs": {
+    "lockdown": "../../ava-endo-lockdown.config.mjs",
+    "unsafe": "../../ava-endo-lockdown-unsafe.config.mjs",
+    "endo": "../../ava-endo-shims-only.config.mjs"
+  },
+  "bin": {
+    "thix": "./bin/thix.js"
+  }
+}

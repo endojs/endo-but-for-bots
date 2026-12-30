@@ -1,0 +1,17 @@
+# engine=ironhorse features=default corpus=built-ins/RegExp/prototype/sticky tip=be13516fb6441b950ba8a3df97eb34062c186972
+built-ins/RegExp/prototype/sticky/cross-realm.js sloppy skip:shared-positive-test-failure
+built-ins/RegExp/prototype/sticky/cross-realm.js strict skip:shared-positive-test-failure
+built-ins/RegExp/prototype/sticky/length.js sloppy pass
+built-ins/RegExp/prototype/sticky/length.js strict pass
+built-ins/RegExp/prototype/sticky/name.js sloppy pass
+built-ins/RegExp/prototype/sticky/name.js strict pass
+built-ins/RegExp/prototype/sticky/prop-desc.js sloppy pass
+built-ins/RegExp/prototype/sticky/prop-desc.js strict pass
+built-ins/RegExp/prototype/sticky/this-val-invalid-obj.js sloppy pass
+built-ins/RegExp/prototype/sticky/this-val-invalid-obj.js strict pass
+built-ins/RegExp/prototype/sticky/this-val-non-obj.js sloppy pass
+built-ins/RegExp/prototype/sticky/this-val-non-obj.js strict pass
+built-ins/RegExp/prototype/sticky/this-val-regexp-prototype.js sloppy pass
+built-ins/RegExp/prototype/sticky/this-val-regexp-prototype.js strict pass
+built-ins/RegExp/prototype/sticky/this-val-regexp.js sloppy pass
+built-ins/RegExp/prototype/sticky/this-val-regexp.js strict pass

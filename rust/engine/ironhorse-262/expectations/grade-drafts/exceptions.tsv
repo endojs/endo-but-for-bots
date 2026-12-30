@@ -1,0 +1,367 @@
+# DRAFT from the whole-tree observation lists at test262 be13516fb6441b950ba8a3df97eb34062c186972
+# (1930 slices, 99569 rows in); not yet gating
+# case	kind	observation	reason; every row needs a maintainer's review
+annexB/built-ins/Array/from/iterator-method-emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/built-ins/Object/is/emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/built-ins/String/prototype/match/custom-matcher-emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/built-ins/String/prototype/matchAll/custom-matcher-emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/built-ins/String/prototype/replace/custom-replacer-emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/built-ins/String/prototype/replaceAll/custom-replacer-emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/built-ins/String/prototype/search/custom-searcher-emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/built-ins/String/prototype/split/custom-splitter-emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/built-ins/TypedArrayConstructors/from/iterator-method-emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/assignment/dstr/array-pattern-emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/assignment/dstr/object-pattern-emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/coalesce/emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/conditional/emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/does-not-equals/emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/equals/emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/logical-and/emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/logical-assignment/emulates-undefined-and.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/logical-assignment/emulates-undefined-coalesce.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/logical-assignment/emulates-undefined-or.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/logical-not/emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/logical-or/emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/strict-does-not-equals/emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/strict-equals/emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/typeof/emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/yield/star-iterable-return-emulates-undefined-throws-when-called.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/expressions/yield/star-iterable-throw-emulates-undefined-throws-when-called.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/statements/class/subclass/superclass-emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/statements/class/subclass/superclass-prototype-emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/statements/const/dstr/array-pattern-emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/statements/const/dstr/object-pattern-emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/statements/for-await-of/iterator-close-return-emulates-undefined-throws-when-called.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/statements/for-of/iterator-close-return-emulates-undefined-throws-when-called.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/statements/function/default-parameters-emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/statements/if/emulated-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+annexB/language/statements/switch/emulates-undefined.js	EXCEPTION	skip:feature:IsHTMLDDA	draft for review: the IsHTMLDDA host hook (Annex B document.all) is not provided
+built-ins/Atomics/notify/bad-range.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/bigint/bad-range.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/bigint/non-bigint64-typedarray-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/bigint/non-shared-bufferdata-count-evaluation-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/bigint/non-shared-bufferdata-index-evaluation-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/bigint/non-shared-bufferdata-non-shared-int-views-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/bigint/non-shared-bufferdata-returns-0.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/bigint/notify-all-on-loc.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/bigint/null-bufferdata-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/count-boundary-cases.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/count-defaults-to-infinity-missing.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/count-defaults-to-infinity-undefined.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/count-from-nans.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/count-symbol-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/count-tointeger-throws-then-wake-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/descriptor.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/immutable-buffer-returns-0.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/length.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/name.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/negative-count.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/negative-index-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/non-int32-typedarray-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/non-shared-bufferdata-count-evaluation-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/non-shared-bufferdata-index-evaluation-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/non-shared-bufferdata-non-shared-int-views-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/non-shared-bufferdata-returns-0.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/non-shared-int-views.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/non-views.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/not-a-constructor.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/not-a-typedarray-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/not-an-object-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/notify-all-on-loc.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/notify-all.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/notify-in-order-one-time.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/notify-in-order.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/notify-nan.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/notify-one.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/notify-renotify-noop.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/notify-two.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/notify-with-no-agents-waiting.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/notify-with-no-matching-agents-waiting.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/notify-zero.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/null-bufferdata-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/out-of-range-index-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/retrieve-length-before-index-coercion-non-shared-detached.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/retrieve-length-before-index-coercion-non-shared-resize-to-zero.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/retrieve-length-before-index-coercion-non-shared.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/retrieve-length-before-index-coercion.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/symbol-for-index-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/undefined-index-defaults-to-zero.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/validate-arraytype-before-count-coercion.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/notify/validate-arraytype-before-index-coercion.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bad-range.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/bad-range.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/cannot-suspend-throws.js	EXCEPTION	skip:structural:can-block	draft for review: the host's [[CanBlock]] structure is not provided
+built-ins/Atomics/wait/bigint/false-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/false-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/nan-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/negative-index-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/negative-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/negative-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/no-spurious-wakeup-no-operation.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/no-spurious-wakeup-on-add.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/no-spurious-wakeup-on-and.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/no-spurious-wakeup-on-compareExchange.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/no-spurious-wakeup-on-exchange.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/no-spurious-wakeup-on-or.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/no-spurious-wakeup-on-store.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/no-spurious-wakeup-on-sub.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/no-spurious-wakeup-on-xor.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/non-bigint64-typedarray-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/non-shared-bufferdata-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/null-bufferdata-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/out-of-range-index-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/value-not-equal.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/waiterlist-block-indexedposition-wake.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/waiterlist-order-of-operations-is-fifo.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/bigint/was-woken-before-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/cannot-suspend-throws.js	EXCEPTION	skip:structural:can-block	draft for review: the host's [[CanBlock]] structure is not provided
+built-ins/Atomics/wait/descriptor.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/false-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/false-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/good-views.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/length.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/name.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/nan-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/negative-index-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/negative-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/negative-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/no-spurious-wakeup-no-operation.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/no-spurious-wakeup-on-add.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/no-spurious-wakeup-on-and.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/no-spurious-wakeup-on-compareExchange.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/no-spurious-wakeup-on-exchange.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/no-spurious-wakeup-on-or.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/no-spurious-wakeup-on-store.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/no-spurious-wakeup-on-sub.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/no-spurious-wakeup-on-xor.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/non-int32-typedarray-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/non-shared-bufferdata-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/not-a-typedarray-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/not-an-object-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/null-bufferdata-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/null-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/null-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/object-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/object-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/out-of-range-index-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/poisoned-object-for-timeout-throws-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/poisoned-object-for-timeout-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/retrieve-length-before-index-coercion.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/symbol-for-index-throws-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/symbol-for-index-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/symbol-for-timeout-throws-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/symbol-for-timeout-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/symbol-for-value-throws-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/symbol-for-value-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/true-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/true-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/undefined-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/undefined-index-defaults-to-zero.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/validate-arraytype-before-index-coercion.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/validate-arraytype-before-timeout-coercion.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/validate-arraytype-before-value-coercion.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/value-not-equal.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/wait-index-value-not-equal.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/waiterlist-block-indexedposition-wake.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/waiterlist-order-of-operations-is-fifo.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/wait/was-woken-before-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bad-range.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/bad-range.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/false-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/false-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/good-views.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/nan-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/negative-index-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/negative-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/negative-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/no-spurious-wakeup-no-operation.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/no-spurious-wakeup-on-add.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/no-spurious-wakeup-on-and.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/no-spurious-wakeup-on-compareExchange.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/no-spurious-wakeup-on-exchange.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/no-spurious-wakeup-on-or.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/no-spurious-wakeup-on-store.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/no-spurious-wakeup-on-sub.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/no-spurious-wakeup-on-xor.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/non-bigint64-typedarray-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/non-shared-bufferdata-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/not-a-typedarray-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/not-an-object-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/null-bufferdata-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/null-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/null-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/object-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/object-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/out-of-range-index-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/poisoned-object-for-timeout-throws-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/poisoned-object-for-timeout-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/symbol-for-index-throws-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/symbol-for-index-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/symbol-for-timeout-throws-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/symbol-for-timeout-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/symbol-for-value-throws-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/symbol-for-value-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/true-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/true-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/undefined-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/undefined-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/undefined-index-defaults-to-zero-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/value-not-equal-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/value-not-equal.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/waiterlist-block-indexedposition-wake.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/bigint/was-woken-before-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/descriptor.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/false-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/false-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/good-views.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/implicit-infinity-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/is-function.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/length.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/name.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/nan-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/negative-index-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/negative-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/negative-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/no-spurious-wakeup-no-operation.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/no-spurious-wakeup-on-add.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/no-spurious-wakeup-on-and.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/no-spurious-wakeup-on-compareExchange.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/no-spurious-wakeup-on-exchange.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/no-spurious-wakeup-on-or.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/no-spurious-wakeup-on-store.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/no-spurious-wakeup-on-sub.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/no-spurious-wakeup-on-xor.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/non-int32-typedarray-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/non-shared-bufferdata-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/not-a-typedarray-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/not-an-object-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/null-bufferdata-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/null-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/null-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/object-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/object-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/out-of-range-index-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/poisoned-object-for-timeout-throws-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/poisoned-object-for-timeout-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/retrieve-length-before-index-coercion.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/returns-result-object-value-is-promise-resolves-to-ok.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/returns-result-object-value-is-promise-resolves-to-timed-out.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/returns-result-object-value-is-string-not-equal.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/returns-result-object-value-is-string-timed-out.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/symbol-for-index-throws-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/symbol-for-index-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/symbol-for-timeout-throws-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/symbol-for-timeout-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/symbol-for-value-throws-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/symbol-for-value-throws.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/true-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/true-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/undefined-for-timeout-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/undefined-for-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/undefined-index-defaults-to-zero-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/validate-arraytype-before-index-coercion.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/validate-arraytype-before-timeout-coercion.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/validate-arraytype-before-value-coercion.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/value-not-equal-agent.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/value-not-equal.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/waiterlist-block-indexedposition-wake.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Atomics/waitAsync/was-woken-before-timeout.js	EXCEPTION	skip:structural:multi-agent	draft for review: multi-agent ($262.agent) is out of scope for a single-agent engine
+built-ins/Proxy/revocable/tco-fn-realm.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+built-ins/ShadowRealm/WrappedFunction/length-throws-typeerror.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/WrappedFunction/length.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/WrappedFunction/name-throws-typeerror.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/WrappedFunction/name.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/WrappedFunction/throws-typeerror-on-revoked-proxy.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/constructor.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/descriptor.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/extensibility.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/instance-extensibility.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/instance.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/length.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/name.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/proto.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/Symbol.toStringTag.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/descriptor.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/errors-from-the-other-realm-is-wrapped-into-a-typeerror.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/globalthis-available-properties.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/globalthis-config-only-properties.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/globalthis-ordinary-object.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/length.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/name.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/nested-realms.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/no-conditional-strict-mode.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/not-constructor.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/proto.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/returns-primitive-values.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/returns-proxy-callable-object.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/returns-symbol-values.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/throws-error-from-ctor-realm.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/throws-syntaxerror-on-bad-syntax.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/throws-typeerror-if-evaluation-resolves-to-non-primitive.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/throws-typeerror-wrap-throwing.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/throws-when-argument-is-not-a-string.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/validates-realm-object.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-function-arguments-are-wrapped-into-the-inner-realm-extended.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-function-arguments-are-wrapped-into-the-inner-realm.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-function-from-return-values-share-no-identity.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-function-multiple-different-realms-nested.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-function-multiple-different-realms.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-function-observing-their-scopes.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-function-proto-from-caller-realm.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-function-proxied-observes-boundary.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-function-throws-typeerror-from-caller-realm.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-function-throws-typeerror-on-exceptional-exit.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-function-throws-typeerror-on-non-primitive-arguments.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-function-throws-typeerror-on-non-primitive-returns.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-functions-accepts-callable-objects.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-functions-can-resolve-callable-returns.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-functions-new-wrapping-on-each-evaluation.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-functions-share-no-properties-extended.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/evaluate/wrapped-functions-share-no-properties.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/importValue/descriptor.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/importValue/import-value.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/importValue/length.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/importValue/name.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/importValue/not-constructor.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/importValue/proto.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/importValue/specifier-tostring.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/importValue/throws-if-exportname-not-string.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/importValue/throws-if-import-value-does-not-exist.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/importValue/throws-typeerror-import-syntax-error.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/importValue/throws-typeerror-import-throws.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/importValue/validates-realm-object.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+built-ins/ShadowRealm/prototype/proto.js	EXCEPTION	skip:feature:ShadowRealm	draft for review: ShadowRealm is not implemented
+language/expressions/call/tco-call-args.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/expressions/call/tco-member-args.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/expressions/call/tco-non-eval-function-dynamic.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/expressions/call/tco-non-eval-function.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/expressions/call/tco-non-eval-global.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/expressions/call/tco-non-eval-with.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/expressions/coalesce/tco-pos-null.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/expressions/coalesce/tco-pos-undefined.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/expressions/comma/tco-final.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/expressions/conditional/tco-cond.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/expressions/conditional/tco-pos.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/expressions/logical-and/tco-right.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/expressions/logical-or/tco-right.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/expressions/tagged-template/tco-call.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/expressions/tagged-template/tco-member.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/expressions/tco-pos.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/block/tco-stmt-list.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/block/tco-stmt.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/do-while/tco-body.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/for/tco-const-body.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/for/tco-let-body.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/for/tco-lhs-body.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/for/tco-var-body.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/if/tco-else-body.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/if/tco-if-body.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/labeled/tco.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/return/tco.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/switch/tco-case-body-dflt.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/switch/tco-case-body.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/switch/tco-dftl-body.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/try/tco-catch-finally.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/try/tco-catch.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/try/tco-finally.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented
+language/statements/while/tco-body.js	EXCEPTION	skip:feature:tail-call-optimization	draft for review: proper tail calls are not implemented

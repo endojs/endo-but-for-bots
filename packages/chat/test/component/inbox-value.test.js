@@ -1,11 +1,9 @@
 // @ts-nocheck - Component test with happy-dom
 
-/* global globalThis */
-
 import '@endo/init/debug.js';
 
 import test from 'ava';
-import { Far } from '@endo/far';
+import { Far } from '@endo/pass-style';
 import { readerFromIterator } from '@endo/exo-stream/reader-from-iterator.js';
 import { makePromiseKit } from '@endo/promise-kit';
 import { createDOM, tick } from '../helpers/dom-setup.js';
@@ -52,7 +50,7 @@ const makeValuePowers = ({ selfId, message, lookedUpValue }) => {
     locate(...path) {
       calls.push({ method: 'locate', args: path });
       if (path.length === 1 && path[0] === '@self') {
-        return `endo://localhost/?id=${selfId}&type=handle`;
+        return `endo://localhost/${selfId}?type=handle`;
       }
       return undefined;
     },
@@ -109,8 +107,8 @@ const createInboxDOM = () => {
   return { $parent, $end };
 };
 
-const HOST = 'endo://localhost/?id=host-handle-id&type=handle';
-const GUEST = 'endo://localhost/?id=guest-handle-id&type=handle';
+const HOST = 'endo://localhost/host-handle-id?type=handle';
+const GUEST = 'endo://localhost/guest-handle-id?type=handle';
 
 const makeValueMessage = (number = 1n) => ({
   type: 'value',

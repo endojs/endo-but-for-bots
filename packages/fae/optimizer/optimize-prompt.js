@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // @ts-check
 /* global process */
-/* eslint-disable import/no-extraneous-dependencies */
 
 import './init.js';
 
@@ -9,13 +8,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import url from 'node:url';
 
-import { ai } from '@ax-llm/ax';
-
-import {
-  FaePromptProgram,
-  makePromptOptimizer,
-  traceMetric,
-} from './ax-harness.js';
 import { parseWorkerLogTrace, scoreObservedTrace } from './trace-metric.js';
 import {
   guestSystemPromptSections,
@@ -51,6 +43,8 @@ const printUsage = () => {
   yarn optimize:prompt --evaluate [--eval-models=<a,b>] [--runner=<module.js>]
   yarn optimize:prompt [--runner=<module.js>] [--optimizer=gepa|ace|bootstrap] [--rounds=4] [--eval-models=<a,b>]
 
+For optimization only, first run npm install --prefix optimizer/ax --ignore-scripts.
+Log scoring, trials and evaluation do not require Ax.
 Without --runner, the built-in daemon runner starts a fresh Endo daemon for each
 trial. A custom runner module must export async runTrial({ example,
 adoptionSection, systemPrompt, model }) and return { trace } or { workerLog }.`);
@@ -90,7 +84,7 @@ const loadRunner = async runnerPath => {
 /**
  * @param {string} workerLog
  * @param {string} id
- * @param {Array<{ id: string }>} examples
+ * @param {import('./trace-metric.js').TraceExample[]} examples
  */
 const scoreLog = (workerLog, id, examples) => {
   const example = examples.find(item => item.id === id);
@@ -208,10 +202,11 @@ const provenanceHeader = (env, models) => {
 };
 
 /**
+ * @param {Function} ai
  * @param {NodeJS.ProcessEnv} env
  * @param {string} model
  */
-const makeAxAI = (env, model) => {
+const makeAxAI = (ai, env, model) => {
   const host = env.LAL_HOST || '';
   const apiKey = env.LAL_AUTH_TOKEN || '';
   if (host.includes('openrouter.ai')) {
@@ -357,8 +352,10 @@ const main = async () => {
     throw new Error('LAL_MODEL or FAE_OPTIMIZER_STUDENT_MODEL is required');
   }
   const teacherModel = process.env.FAE_OPTIMIZER_TEACHER_MODEL || studentModel;
-  const studentAI = makeAxAI(process.env, studentModel);
-  const teacherAI = makeAxAI(process.env, teacherModel);
+  const { ai, FaePromptProgram, makePromptOptimizer, traceMetric } =
+    await import('./ax/harness.js');
+  const studentAI = makeAxAI(ai, process.env, studentModel);
+  const teacherAI = makeAxAI(ai, process.env, teacherModel);
   let trialCount = 0;
   const program = new FaePromptProgram(async input => {
     trialCount += 1;

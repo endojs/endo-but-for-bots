@@ -9,7 +9,7 @@ import { formulaIdFromMessageId } from '../src/message-id.js';
 test('message locator IDs normalize to formula IDs for lookupById', t => {
   const node = 'a'.repeat(64);
   const number = 'b'.repeat(64);
-  const locator = `endo://${node}/?id=${number}&type=make-unconfined`;
+  const locator = `endo://${node}/${number}?type=make-unconfined`;
   t.is(formulaIdFromMessageId(locator), `${number}:${node}`);
 });
 

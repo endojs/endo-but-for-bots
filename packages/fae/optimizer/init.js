@@ -1,5 +1,4 @@
 // @ts-check
-/* global globalThis */
 
 // The optimizer runs out of process from the daemon, so it must not install SES
 // lockdown before loading Ax. A shallow `harden` shim is enough for the prompt

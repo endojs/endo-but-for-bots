@@ -1,0 +1,17 @@
+# engine=ironhorse features=default corpus=staging/sm/Iterator tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Iterator/constructor-subclassable.js sloppy pass
+staging/sm/Iterator/constructor-subclassable.js strict pass
+staging/sm/Iterator/constructor-throw-when-called-directly.js sloppy pass
+staging/sm/Iterator/constructor-throw-when-called-directly.js strict pass
+staging/sm/Iterator/constructor-throw-without-new.js sloppy pass
+staging/sm/Iterator/constructor-throw-without-new.js strict pass
+staging/sm/Iterator/constructor.js sloppy pass
+staging/sm/Iterator/constructor.js strict pass
+staging/sm/Iterator/iterator.js sloppy pass
+staging/sm/Iterator/iterator.js strict pass
+staging/sm/Iterator/length.js sloppy pass
+staging/sm/Iterator/length.js strict pass
+staging/sm/Iterator/name.js sloppy pass
+staging/sm/Iterator/name.js strict pass
+staging/sm/Iterator/proto.js sloppy pass
+staging/sm/Iterator/proto.js strict pass
