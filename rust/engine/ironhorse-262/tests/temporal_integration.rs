@@ -1,7 +1,8 @@
 //! XS-differential regressions for the js-25 "Temporal integration" surface:
 //! `Temporal.Duration.compare`/`total`/`round` with a `relativeTo` reference,
 //! and `Temporal.ZonedDateTime.prototype.until`/`since` with a calendar
-//! `largestUnit`, and time differences for Instant and PlainTime.
+//! `largestUnit`, time differences for Instant and PlainTime, and calendar
+//! differences for PlainDate and PlainYearMonth.
 //!
 //! The pinned Moddable XS oracle has no `Temporal` global, so — exactly as in
 //! `temporal_zoned.rs` — every case runs to an `Agreement::IronhorseOnlyComplete`
@@ -202,4 +203,48 @@ fn zoned_until_since_calendar_largest_unit() {
     temporal_range_error("new Temporal.ZonedDateTime(0n,'UTC').until(new Temporal.ZonedDateTime(1n,'UTC'), { largestUnit: 'hour', smallestUnit: 'year' })");
     // Weeks and months never coexist in the output (largestUnit month -> no weeks).
     temporal_result("Temporal.ZonedDateTime.from('2020-01-01T00:00[UTC]').until('2020-02-20T00:00[UTC]', { largestUnit: 'month' }).toString()", "P1M19D");
+}
+
+#[test]
+fn plain_date_until_since_calendar_units() {
+    // built-ins/Temporal/PlainDate/prototype/until/basic.js
+    temporal_result("new Temporal.PlainDate(1997, 12, 1).until(new Temporal.PlainDate(2001, 6, 18), { largestUnit: 'years' }).toString()", "P3Y6M17D");
+    temporal_result("new Temporal.PlainDate(2000, 1, 1).until(new Temporal.PlainDate(2000, 10, 7), { largestUnit: 'weeks' }).toString()", "P40W");
+    temporal_result(
+        "new Temporal.PlainDate(2000, 1, 1).until(new Temporal.PlainDate(2000, 10, 7)).toString()",
+        "P280D",
+    );
+    // rounding-relative.js: months count against the unconstrained day.
+    temporal_result("Temporal.PlainDate.from('2019-01-31').until('2019-03-30', { largestUnit: 'months' }).toString()", "P1M30D");
+    temporal_result("Temporal.PlainDate.from('2019-03-30').until('2019-01-31', { largestUnit: 'months' }).toString()", "-P1M28D");
+    // since measures from the receiver too, then negates.
+    temporal_result("Temporal.PlainDate.from('2019-01-31').since('2019-03-30', { largestUnit: 'months' }).toString()", "-P1M30D");
+    temporal_result("Temporal.PlainDate.from('2019-01-01').until('2019-02-15', { smallestUnit: 'months', roundingMode: 'halfExpand' }).toString()", "P2M");
+    temporal_result("Temporal.PlainDate.from('2019-02-15').until('2019-01-01', { smallestUnit: 'months', roundingMode: 'halfExpand' }).toString()", "-P1M");
+    // A month that would end past a shorter month's last day is not whole.
+    temporal_result("Temporal.PlainDate.from('2020-01-31').until('2020-02-29', { largestUnit: 'months' }).toString()", "P29D");
+    temporal_result("Temporal.PlainDate.from('2020-03-31').until('2020-02-29', { largestUnit: 'months' }).toString()", "-P1M");
+    // since negates the rounding mode: floor of the positive span.
+    temporal_result("Temporal.PlainDate.from('2019-02-15').since('2019-01-01', { smallestUnit: 'months', roundingMode: 'floor' }).toString()", "P1M");
+    temporal_result("Temporal.PlainDate.from('2019-01-01').since('2019-02-15', { smallestUnit: 'months', roundingMode: 'floor' }).toString()", "-P2M");
+    // Time units are outside the date unit group.
+    temporal_range_error("new Temporal.PlainDate(2000, 1, 1).until(new Temporal.PlainDate(2000, 1, 2), { smallestUnit: 'hour' })");
+    temporal_range_error("new Temporal.PlainDate(2000, 1, 1).until(new Temporal.PlainDate(2000, 1, 2), { largestUnit: 'day', smallestUnit: 'month' })");
+}
+
+#[test]
+fn plain_date_difference_reads_options_in_order() {
+    temporal_result("const log = []; const options = { get largestUnit() { log.push('largestUnit'); }, get roundingIncrement() { log.push('roundingIncrement'); }, get roundingMode() { log.push('roundingMode'); }, get smallestUnit() { log.push('smallestUnit'); } }; new Temporal.PlainDate(2000, 1, 1).since(new Temporal.PlainDate(2000, 1, 1), options); log.join()", "largestUnit,roundingIncrement,roundingMode,smallestUnit");
+}
+
+#[test]
+fn plain_year_month_until_since() {
+    // built-ins/Temporal/PlainYearMonth/prototype/since/roundingmode-halfExpand.js
+    temporal_result("new Temporal.PlainYearMonth(2021, 9).since(new Temporal.PlainYearMonth(2019, 1), { smallestUnit: 'years', roundingMode: 'halfExpand' }).toString()", "P3Y");
+    temporal_result("new Temporal.PlainYearMonth(2019, 1).since(new Temporal.PlainYearMonth(2021, 9), { smallestUnit: 'years', roundingMode: 'halfExpand' }).toString()", "-P3Y");
+    temporal_result("new Temporal.PlainYearMonth(2021, 9).since(new Temporal.PlainYearMonth(2019, 1), { smallestUnit: 'months', roundingMode: 'halfExpand' }).toString()", "P2Y8M");
+    temporal_result("new Temporal.PlainYearMonth(2019, 1).until(new Temporal.PlainYearMonth(2021, 9), { largestUnit: 'months' }).toString()", "P32M");
+    // Weeks and days are disallowed for a year and month.
+    temporal_range_error("new Temporal.PlainYearMonth(2019, 1).until(new Temporal.PlainYearMonth(2021, 9), { largestUnit: 'weeks' })");
+    temporal_range_error("new Temporal.PlainYearMonth(2019, 1).until(new Temporal.PlainYearMonth(2021, 9), { smallestUnit: 'days' })");
 }

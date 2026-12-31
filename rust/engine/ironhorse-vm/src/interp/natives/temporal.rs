@@ -1,5 +1,8 @@
 //! VM-facing temporal builtin algorithms.
-use super::super::temporal::temporal_plain_time_ns;
+use super::super::temporal::{
+    iso_calendar_date_until, iso_round_relative_duration, temporal_duration_from_internal,
+    temporal_plain_time_ns, TemporalInternalDuration,
+};
 use super::super::*;
 
 impl Interp {
@@ -437,6 +440,16 @@ impl Interp {
                     let delta = temporal_plain_time_ns(b) - temporal_plain_time_ns(a);
                     return self.temporal_time_difference(delta, "hour", arg1, code);
                 }
+                if matches!(kind, 0 | 3) {
+                    return self.temporal_plain_calendar_difference(
+                        op == 6,
+                        kind,
+                        old,
+                        other,
+                        arg1,
+                        code,
+                    );
+                }
                 let d = temporal_plain_difference(a, b).ok_or(Step::Host(Halt::NotImplemented(
                     "Temporal.Plain:difference-calendar",
                 )))?;
@@ -482,6 +495,179 @@ impl Interp {
             }
             _ => Err(Step::Host(Halt::NotImplemented("Temporal.Plain:method"))),
         }
+    }
+
+    /// `GetDifferenceSettings`: read largestUnit, roundingIncrement,
+    /// roundingMode and smallestUnit in that order, each validated as it is
+    /// read, then check them against the unit group (`group` holds the
+    /// allowed ranks), the disallowed ranks and each other. Returns
+    /// `(largest, increment, mode, smallest)`, the mode negated for since.
+    #[allow(clippy::too_many_arguments)]
+    fn temporal_difference_settings(
+        &mut self,
+        since: bool,
+        options: Slot,
+        code: &[u8],
+        group: std::ops::RangeInclusive<u8>,
+        disallowed: &[u8],
+        fallback_smallest: u8,
+        default_largest: u8,
+    ) -> Result<(u8, i64, String, u8), Step> {
+        // `Some(None)` is "auto"; `None` is unset.
+        let mut largest: Option<Option<u8>> = None;
+        let mut increment = 1i64;
+        let mut mode = "trunc".to_string();
+        let mut smallest: Option<Option<u8>> = None;
+        if let Some(r) = self.intl_get_options_object(options)? {
+            let read_unit = |this: &mut Self,
+                             name: &'static str|
+             -> Result<Option<Option<u8>>, Step> {
+                match this.intl_option_string(code, r, name)? {
+                    None => Ok(None),
+                    Some(text) if text == "auto" => Ok(Some(None)),
+                    Some(text) => match temporal_unit_rank(&text) {
+                        Some(rank) => Ok(Some(Some(rank))),
+                        None => {
+                            Err(this.catchable_range_error_msg(format!("Temporal: invalid {name}")))
+                        }
+                    },
+                }
+            };
+            largest = read_unit(self, "largestUnit")?;
+            let value = self.mop_get_option_field(code, r, "roundingIncrement", options)?;
+            if value.kind != Kind::Undefined {
+                let n = self.to_number_f64(code, value)?.trunc();
+                if !(1.0..=1e9).contains(&n) {
+                    return Err(self.catchable_range_error_msg(
+                        "Temporal: roundingIncrement out of range".into(),
+                    ));
+                }
+                increment = n as i64;
+            }
+            mode = self.intl_get_option_enum(
+                code,
+                r,
+                "roundingMode",
+                &[
+                    "ceil",
+                    "floor",
+                    "expand",
+                    "trunc",
+                    "halfCeil",
+                    "halfFloor",
+                    "halfExpand",
+                    "halfTrunc",
+                    "halfEven",
+                ],
+                "trunc",
+            )?;
+            smallest = read_unit(self, "smallestUnit")?;
+        }
+        let invalid = |this: &mut Self, name: &str| -> Step {
+            this.catchable_range_error_msg(format!("Temporal: invalid {name}"))
+        };
+        if let Some(Some(rank)) = largest {
+            if !group.contains(&rank) || disallowed.contains(&rank) {
+                return Err(invalid(self, "largestUnit"));
+            }
+        }
+        if since {
+            mode = match mode.as_str() {
+                "ceil" => "floor",
+                "floor" => "ceil",
+                "halfCeil" => "halfFloor",
+                "halfFloor" => "halfCeil",
+                other => other,
+            }
+            .to_string();
+        }
+        let smallest = match smallest {
+            None => fallback_smallest,
+            Some(Some(rank)) if group.contains(&rank) && !disallowed.contains(&rank) => rank,
+            Some(_) => return Err(invalid(self, "smallestUnit")),
+        };
+        let largest = match largest {
+            None | Some(None) => default_largest.min(smallest),
+            Some(Some(rank)) => rank,
+        };
+        if largest > smallest {
+            return Err(self.catchable_range_error_msg(
+                "Temporal: largestUnit must not be smaller than smallestUnit".into(),
+            ));
+        }
+        validate_duration_increment(smallest, increment).ok_or_else(|| {
+            self.catchable_range_error_msg(
+                "Temporal: invalid roundingIncrement for smallestUnit".into(),
+            )
+        })?;
+        Ok((largest, increment, mode, smallest))
+    }
+
+    /// DifferenceTemporalPlainDate and DifferenceTemporalPlainYearMonth on
+    /// the ISO calendar. Both directions
+    /// measure from the receiver; since negates the result and its rounding
+    /// mode.
+    fn temporal_plain_calendar_difference(
+        &mut self,
+        since: bool,
+        kind: u8,
+        this: TemporalPlainRecord,
+        other: TemporalPlainRecord,
+        options: Slot,
+        code: &[u8],
+    ) -> Result<Slot, Step> {
+        let (group, disallowed, fallback, default_largest): (_, &[u8], u8, u8) = match kind {
+            0 => (0..=3, &[], 3, 3),
+            _ => (0..=3, &[2, 3], 1, 0),
+        };
+        let (largest, increment, mode, smallest) = self.temporal_difference_settings(
+            since,
+            options,
+            code,
+            group,
+            disallowed,
+            fallback,
+            default_largest,
+        )?;
+        let (start, end) = if kind == 3 {
+            (
+                TemporalPlainRecord { day: 1, ..this },
+                TemporalPlainRecord { day: 1, ..other },
+            )
+        } else {
+            (this, other)
+        };
+        if start == end {
+            return self.temporal_new_duration(TemporalDurationRecord::default());
+        }
+        let out_of_range = |this: &mut Self| -> Step {
+            this.catchable_range_error_msg("Temporal: date/time difference out of range".into())
+        };
+        let mut duration = iso_calendar_date_until(start, end, largest)
+            .map(|mut date| {
+                if kind == 3 {
+                    date.weeks = 0;
+                    date.days = 0;
+                }
+                TemporalInternalDuration { date, time: 0 }
+            })
+            .ok_or_else(|| out_of_range(self))?;
+        let exact_unit = if kind == 0 { 3 } else { 1 };
+        if smallest != exact_unit || increment != 1 {
+            let dest = days_from_civil(end.year, end.month, end.day)
+                .and_then(|days| days.checked_mul(86_400_000_000_000))
+                .ok_or_else(|| out_of_range(self))?;
+            duration = iso_round_relative_duration(
+                duration, dest, start, largest, increment, smallest, &mode,
+            )
+            .ok_or_else(|| out_of_range(self))?;
+        }
+        let mut record =
+            temporal_duration_from_internal(duration, 3).ok_or_else(|| out_of_range(self))?;
+        if since {
+            record = record.negated().ok_or_else(|| out_of_range(self))?;
+        }
+        self.temporal_new_duration(record)
     }
 
     /// DifferenceTemporalInstant and DifferenceTemporalPlainTime share
