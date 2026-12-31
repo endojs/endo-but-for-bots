@@ -1413,7 +1413,8 @@ impl Interp {
         //
         // A `Halt::NotImplemented`, NOT a catchable error. This engine's
         // named skip is an uncatchable, self-naming halt — the same one
-        // `Intl.NumberFormat.prototype.formatRange` takes — and a
+        // `Intl.NumberFormat.prototype.formatRange` takes for a locale
+        // without range data — and a
         // `RangeError` here would be a fabricated spec-shaped error that a
         // guest cannot tell from "you passed an invalid option".
         //
@@ -1631,6 +1632,19 @@ impl Interp {
         }
         self.arrays.get_mut(&arr).unwrap().length = parts.len() as u32;
         Slot::of(Kind::Reference, Payload::Reference(arr))
+    }
+
+    /// The `formatRangeToParts` array: one `{type, value, source}` object
+    /// per range part, in order.
+    pub(in crate::interp) fn number_format_range_parts_array(
+        &mut self,
+        parts: Vec<(crate::intl_number::Part, crate::intl_number::RangeSource)>,
+    ) -> Slot {
+        let parts: Vec<(&'static str, String, &'static str)> = parts
+            .into_iter()
+            .map(|(part, source)| (part.kind.as_str(), part.value, source.as_str()))
+            .collect();
+        self.date_time_range_parts_array(&parts)
     }
 }
 

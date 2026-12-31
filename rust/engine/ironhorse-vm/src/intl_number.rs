@@ -173,6 +173,7 @@ pub enum PartType {
     ExponentMinusSign,
     ExponentInteger,
     Compact,
+    ApproximatelySign,
 }
 
 impl PartType {
@@ -194,6 +195,7 @@ impl PartType {
             PartType::ExponentMinusSign => "exponentMinusSign",
             PartType::ExponentInteger => "exponentInteger",
             PartType::Compact => "compact",
+            PartType::ApproximatelySign => "approximatelySign",
         }
     }
 }
@@ -1831,6 +1833,249 @@ pub fn format_bigint_to_string(opts: &NfResolved, negative: bool, digits: &str) 
         .collect()
 }
 
+/// The `[[Source]]` of a `formatRangeToParts` part.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RangeSource {
+    StartRange,
+    EndRange,
+    Shared,
+}
+
+impl RangeSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RangeSource::StartRange => "startRange",
+            RangeSource::EndRange => "endRange",
+            RangeSource::Shared => "shared",
+        }
+    }
+}
+
+/// The range separator of the frozen locale profile (CLDR
+/// `miscPatterns/range` with its `{0}` and `{1}` removed), or `None` for a
+/// locale whose range data is not modeled.
+fn range_separator(locale: &str) -> Option<&'static str> {
+    match (
+        locale_language(locale).as_str(),
+        locale_region(locale).as_deref(),
+    ) {
+        ("en", _) => Some("\u{2013}"),
+        ("pt", Some("PT")) => Some(" - "),
+        _ => None,
+    }
+}
+
+/// Whether `formatRange` has range data for this locale.
+pub fn range_locale_is_modeled(locale: &str) -> bool {
+    range_separator(locale).is_some()
+}
+
+/// One side of a range, split as ICU's number range formatter sees it: the
+/// outer modifier (a unit or a currency name, with the literal joining it),
+/// the middle modifier (signs, currency symbols and codes, percent and
+/// compact affixes), and the number itself, whose exponent parts are the
+/// inner modifier.
+struct RangeSide {
+    outer_prefix: Vec<Part>,
+    middle_prefix: Vec<Part>,
+    number: Vec<Part>,
+    middle_suffix: Vec<Part>,
+    outer_suffix: Vec<Part>,
+}
+
+fn is_number_part(kind: PartType) -> bool {
+    matches!(
+        kind,
+        PartType::Integer
+            | PartType::Group
+            | PartType::Decimal
+            | PartType::Fraction
+            | PartType::Nan
+            | PartType::Infinity
+            | PartType::ExponentSeparator
+            | PartType::ExponentMinusSign
+            | PartType::ExponentInteger
+    )
+}
+
+fn is_outer_part(opts: &NfResolved, part: &Part) -> bool {
+    part.kind == PartType::Unit
+        || (part.kind == PartType::Currency && opts.currency_display == CurrencyDisplay::Name)
+}
+
+fn code_point_count(parts: &[Part]) -> usize {
+    parts.iter().map(|part| part.value.chars().count()).sum()
+}
+
+fn split_range_side(opts: &NfResolved, mut parts: Vec<Part>) -> RangeSide {
+    let first = parts
+        .iter()
+        .position(|part| is_number_part(part.kind))
+        .unwrap_or(parts.len());
+    let last = parts
+        .iter()
+        .rposition(|part| is_number_part(part.kind))
+        .map_or(first, |at| at + 1);
+    let mut suffix = parts.split_off(last);
+    let number = parts.split_off(first);
+    let mut prefix = parts;
+    // The outer prefix runs through the last outer part and a literal after
+    // it; the outer suffix from the first outer part and a literal before it.
+    let mut outer_prefix_end = prefix
+        .iter()
+        .rposition(|part| is_outer_part(opts, part))
+        .map_or(0, |at| at + 1);
+    if outer_prefix_end > 0
+        && prefix
+            .get(outer_prefix_end)
+            .is_some_and(|part| part.kind == PartType::Literal)
+    {
+        outer_prefix_end += 1;
+    }
+    let middle_prefix = prefix.split_off(outer_prefix_end);
+    let mut outer_suffix_start = suffix
+        .iter()
+        .position(|part| is_outer_part(opts, part))
+        .unwrap_or(suffix.len());
+    if outer_suffix_start > 0
+        && outer_suffix_start < suffix.len()
+        && suffix[outer_suffix_start - 1].kind == PartType::Literal
+    {
+        outer_suffix_start -= 1;
+    }
+    let outer_suffix = suffix.split_off(outer_suffix_start);
+    RangeSide {
+        outer_prefix: prefix,
+        middle_prefix,
+        number,
+        middle_suffix: suffix,
+        outer_suffix,
+    }
+}
+
+/// ECMA-402 PartitionNumberRangePattern steps 2 to 10 for two numbers that
+/// are not NaN, or `None` when the locale's range data is not modeled.
+///
+/// When both ends format alike, FormatApproximately puts the approximately
+/// sign where the sign goes, at the front, and every part is shared.
+/// Otherwise CollapseNumberRange follows ICU's `auto` collapse, as engines
+/// built on ICU do: the outer modifier is shared when both ends have the same
+/// one; the middle modifier is shared when, in addition, both ends have the
+/// same one and it is more than one code point (`+$2.90–3.10`, but
+/// `$3 – $5`); the exponent is never shared. When a nonempty modifier of the
+/// start stays repeated, the separator gains a space on each side that lacks
+/// one.
+pub(crate) fn partition_math_value_range(
+    opts: &NfResolved,
+    x: &MathValue,
+    y: &MathValue,
+) -> Option<Vec<(Part, RangeSource)>> {
+    let separator = range_separator(&opts.locale)?;
+    let x_parts = partition_math_value(opts, x);
+    let y_parts = partition_math_value(opts, y);
+    let text = |parts: &[Part]| {
+        parts
+            .iter()
+            .map(|part| part.value.as_str())
+            .collect::<String>()
+    };
+    if text(&x_parts) == text(&y_parts) {
+        let mut parts = vec![(
+            Part::new(PartType::ApproximatelySign, "~"),
+            RangeSource::Shared,
+        )];
+        parts.extend(x_parts.into_iter().map(|part| (part, RangeSource::Shared)));
+        return Some(parts);
+    }
+    let start = split_range_side(opts, x_parts);
+    let end = split_range_side(opts, y_parts);
+    let collapse_outer =
+        start.outer_prefix == end.outer_prefix && start.outer_suffix == end.outer_suffix;
+    let start_middle =
+        code_point_count(&start.middle_prefix) + code_point_count(&start.middle_suffix);
+    let collapse_middle = collapse_outer
+        && start.middle_prefix == end.middle_prefix
+        && start.middle_suffix == end.middle_suffix
+        && start_middle > 1;
+    let start_outer = code_point_count(&start.outer_prefix) + code_point_count(&start.outer_suffix);
+    let start_inner = code_point_count(
+        &start
+            .number
+            .iter()
+            .filter(|part| {
+                matches!(
+                    part.kind,
+                    PartType::ExponentSeparator
+                        | PartType::ExponentMinusSign
+                        | PartType::ExponentInteger
+                )
+            })
+            .cloned()
+            .collect::<Vec<_>>(),
+    );
+    let spaced = (!collapse_outer && start_outer > 0)
+        || (!collapse_middle && start_middle > 0)
+        || start_inner > 0;
+    let mut separator = separator.to_string();
+    if spaced {
+        if !separator.starts_with(char::is_whitespace) {
+            separator.insert(0, ' ');
+        }
+        if !separator.ends_with(char::is_whitespace) {
+            separator.push(' ');
+        }
+    }
+
+    let mut result = Vec::new();
+    let shared = |parts: &[Part], result: &mut Vec<(Part, RangeSource)>| {
+        result.extend(
+            parts
+                .iter()
+                .cloned()
+                .map(|part| (part, RangeSource::Shared)),
+        );
+    };
+    if collapse_outer {
+        shared(&start.outer_prefix, &mut result);
+    }
+    if collapse_middle {
+        shared(&start.middle_prefix, &mut result);
+    }
+    for (side, source) in [
+        (&start, RangeSource::StartRange),
+        (&end, RangeSource::EndRange),
+    ] {
+        if source == RangeSource::EndRange {
+            result.push((
+                Part::new(PartType::Literal, separator.clone()),
+                RangeSource::Shared,
+            ));
+        }
+        let mut own: Vec<&Part> = Vec::new();
+        if !collapse_outer {
+            own.extend(&side.outer_prefix);
+        }
+        if !collapse_middle {
+            own.extend(&side.middle_prefix);
+        }
+        own.extend(&side.number);
+        if !collapse_middle {
+            own.extend(&side.middle_suffix);
+        }
+        if !collapse_outer {
+            own.extend(&side.outer_suffix);
+        }
+        result.extend(own.into_iter().cloned().map(|part| (part, source)));
+    }
+    if collapse_middle {
+        shared(&start.middle_suffix, &mut result);
+    }
+    if collapse_outer {
+        shared(&start.outer_suffix, &mut result);
+    }
+    Some(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2092,5 +2337,118 @@ mod tests {
         // Round to a multiple of 0.05.
         assert_eq!(format_to_string(&f, 1.23), "1.25");
         assert_eq!(format_to_string(&f, 1.22), "1.20");
+    }
+
+    fn range_text(f: &NfResolved, x: &MathValue, y: &MathValue) -> String {
+        partition_math_value_range(f, x, y)
+            .expect("modeled range locale")
+            .into_iter()
+            .map(|(part, _)| part.value)
+            .collect()
+    }
+
+    fn currency(locale: &str, code: &str) -> NfResolved {
+        let mut f = decimal(locale);
+        f.style = Style::Currency;
+        f.currency = Some(code.to_string());
+        f.min_fraction_digits = 2;
+        f.max_fraction_digits = 2;
+        f
+    }
+
+    /// ECMA-402 PartitionNumberRangePattern with ICU's `auto` collapse, on
+    /// test262's `formatRange/en-US.js` and `pt-PT.js` examples: a
+    /// one-code-point middle modifier (`$`) repeats and spaces the separator,
+    /// a longer one (`+$`, NBSP and euro) is shared, and ends that format
+    /// alike are approximate.
+    #[test]
+    fn format_range_collapses_like_icu_auto() {
+        let n = MathValue::Number;
+        let mut usd0 = currency("en-US", "USD");
+        usd0.min_fraction_digits = 0;
+        usd0.max_fraction_digits = 0;
+        assert_eq!(range_text(&usd0, &n(3.0), &n(5.0)), "$3 \u{2013} $5");
+        assert_eq!(range_text(&usd0, &n(2.9), &n(3.1)), "~$3");
+        let mut usd_plus = currency("en-US", "USD");
+        usd_plus.sign_display = SignDisplay::Always;
+        assert_eq!(
+            range_text(&usd_plus, &n(2.9), &n(3.1)),
+            "+$2.90\u{2013}3.10"
+        );
+        let big = |s: &str| MathValue::from_numeric_literal(s).unwrap();
+        assert_eq!(
+            range_text(
+                &decimal("en-US"),
+                &big("987654321987654321"),
+                &big("987654321987654322")
+            ),
+            "987,654,321,987,654,321\u{2013}987,654,321,987,654,322"
+        );
+
+        let mut eur0 = currency("pt-PT", "EUR");
+        eur0.min_fraction_digits = 0;
+        eur0.max_fraction_digits = 0;
+        assert_eq!(range_text(&eur0, &n(3.0), &n(5.0)), "3 - 5\u{a0}\u{20ac}");
+        assert_eq!(range_text(&eur0, &n(2.9), &n(3.1)), "~3\u{a0}\u{20ac}");
+        let mut eur_plus = currency("pt-PT", "EUR");
+        eur_plus.sign_display = SignDisplay::Always;
+        assert_eq!(
+            range_text(&eur_plus, &n(2.9), &n(3.1)),
+            "+2,90 - 3,10\u{a0}\u{20ac}"
+        );
+
+        // A plain decimal has no modifier; a lone minus sign repeats.
+        let plain = decimal("en-US");
+        assert_eq!(range_text(&plain, &n(3.0), &n(5.0)), "3\u{2013}5");
+        assert_eq!(range_text(&plain, &n(-5.0), &n(-3.0)), "-5 \u{2013} -3");
+        assert_eq!(range_text(&plain, &n(5.0), &n(-3.0)), "5\u{2013}-3");
+        // A unit is the outer modifier and is shared.
+        let mut meters = decimal("en-US");
+        meters.style = Style::Unit;
+        meters.unit = Some("meter".to_string());
+        assert_eq!(range_text(&meters, &n(3.0), &n(5.0)), "3\u{2013}5 m");
+        // Unmodeled range data is not borrowed from another locale.
+        assert!(partition_math_value_range(&decimal("de-DE"), &n(3.0), &n(5.0)).is_none());
+    }
+
+    /// formatRangeToParts' sources: the en-US.js example parts.
+    #[test]
+    fn format_range_parts_carry_sources() {
+        let n = MathValue::Number;
+        let mut usd0 = currency("en-US", "USD");
+        usd0.min_fraction_digits = 0;
+        usd0.max_fraction_digits = 0;
+        let parts = |x, y| -> Vec<(String, String, String)> {
+            partition_math_value_range(&usd0, &n(x), &n(y))
+                .unwrap()
+                .into_iter()
+                .map(|(part, source)| {
+                    (
+                        part.kind.as_str().to_string(),
+                        part.value,
+                        source.as_str().to_string(),
+                    )
+                })
+                .collect()
+        };
+        let row = |t: &str, v: &str, s: &str| (t.to_string(), v.to_string(), s.to_string());
+        assert_eq!(
+            parts(3.0, 5.0),
+            vec![
+                row("currency", "$", "startRange"),
+                row("integer", "3", "startRange"),
+                row("literal", " \u{2013} ", "shared"),
+                row("currency", "$", "endRange"),
+                row("integer", "5", "endRange"),
+            ]
+        );
+        assert_eq!(
+            parts(2.999, 3.001),
+            vec![
+                row("approximatelySign", "~", "shared"),
+                row("currency", "$", "shared"),
+                row("integer", "3", "shared"),
+            ]
+        );
     }
 }

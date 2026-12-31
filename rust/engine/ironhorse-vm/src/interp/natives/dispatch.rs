@@ -3240,9 +3240,10 @@ impl Interp {
             }
             NativeMethod::NumberFormatFormatRange
             | NativeMethod::NumberFormatFormatRangeToParts => {
-                // formatRange/formatRangeToParts require CLDR range patterns not
-                // yet modeled; self-name an honest skip rather than mis-execute.
-                let _inst = match this.value {
+                // ECMA-402 Intl.NumberFormat.prototype.formatRange and
+                // formatRangeToParts: an undefined end is a TypeError before
+                // either is converted, a NaN end a RangeError after both are.
+                let inst = match this.value {
                     Payload::Reference(r) if self.number_formats.contains_key(&r) => r,
                     _ => {
                         return Err(self.catchable_type_error_msg(
@@ -3250,9 +3251,42 @@ impl Interp {
                         ))
                     }
                 };
-                return Err(Step::Host(Halt::NotImplemented(
-                    "Intl.NumberFormat:formatRange",
-                )));
+                let arg1 = if argc > 1 {
+                    self.stack
+                        .get(base + 5)
+                        .copied()
+                        .unwrap_or_else(Slot::undefined)
+                } else {
+                    Slot::undefined()
+                };
+                if arg0.kind == Kind::Undefined || arg1.kind == Kind::Undefined {
+                    return Err(self.catchable_type_error_msg(
+                        "Intl.NumberFormat.formatRange: start and end must not be undefined".into(),
+                    ));
+                }
+                let x = self.intl_math_value(code, arg0)?;
+                let y = self.intl_math_value(code, arg1)?;
+                let is_nan = |v: &crate::intl_number::MathValue| matches!(v, crate::intl_number::MathValue::Number(n) if n.is_nan());
+                if is_nan(&x) || is_nan(&y) {
+                    return Err(self.catchable_range_error_msg(
+                        "Intl.NumberFormat.formatRange: start and end must not be NaN".into(),
+                    ));
+                }
+                let resolved = self.nf_resolved(&self.number_formats[&inst].clone());
+                // A locale without modeled range data self-names an honest
+                // skip rather than borrow another locale's separator.
+                let Some(parts) = crate::intl_number::partition_math_value_range(&resolved, &x, &y)
+                else {
+                    return Err(Step::Host(Halt::NotImplemented(
+                        "Intl.NumberFormat:formatRange",
+                    )));
+                };
+                if m == NativeMethod::NumberFormatFormatRange {
+                    let s: String = parts.into_iter().map(|(part, _)| part.value).collect();
+                    self.intl_string(&s)
+                } else {
+                    self.number_format_range_parts_array(parts)
+                }
             }
             NativeMethod::NumberFormatResolvedOptions => {
                 let inst = match this.value {

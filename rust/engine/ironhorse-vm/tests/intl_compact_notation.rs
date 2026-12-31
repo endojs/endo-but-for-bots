@@ -109,8 +109,9 @@ fn explicit_digit_options_override_the_compact_defaults() {
 
 /// The other half of the rule. A locale whose compact-decimal data this
 /// engine does not model takes the engine's NAMED SKIP — an uncatchable,
-/// self-naming `Halt::NotImplemented`, the same mechanism
-/// `formatRange` takes — rather than being formatted with English patterns.
+/// self-naming `Halt::NotImplemented`, the same mechanism `formatRange`
+/// takes for a locale without range data — rather than being formatted with
+/// English patterns.
 ///
 /// Not a `RangeError`: a catchable spec-shaped error is indistinguishable
 /// by a guest from "you passed an invalid option", which is a fabricated
