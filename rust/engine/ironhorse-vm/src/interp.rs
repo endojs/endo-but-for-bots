@@ -3924,7 +3924,7 @@ fn to_boolean(s: &Slot) -> bool {
         Payload::Boolean(b) => b,
         Payload::Integer(i) => i != 0,
         Payload::Number(n) => !(n == 0.0 || n.is_nan()),
-        Payload::String(_) => true, // Interp::truthy handles string contents first
+        Payload::String(_) | Payload::Rope(_) => true, // Interp::truthy handles string contents first
         Payload::Reference(_) => true,
         Payload::At(..) => true, // a transient key is never ToBoolean'd
         // A BigInt's zero-ness needs the digit chunk; [`Interp::truthy`]

@@ -107,6 +107,10 @@ fn encode_payload(p: &Payload) -> (u8, [u8; 10]) {
             d[0..4].copy_from_slice(&o.0.to_be_bytes());
             P_BIGINT
         }
+        // A rope lives only inside one crank and the crank-end walk flattens
+        // every one before a snapshot is taken, so the image format has no
+        // tag for it (designs/ironhorse-string-ropes.md § Flattening).
+        Payload::Rope(_) => unreachable!("snapshot: rope string in the slot arena"),
     };
     (tag, d)
 }

@@ -637,6 +637,65 @@ pub enum Payload {
     /// A BigInt (`Kind::BigInt`): the chunk holding `[sign: u8][LE u32
     /// digits]`. Relocated by the slide-compactor like a `String`.
     BigInt(ChunkOffset),
+    /// A string (`Kind::String`) held as a rope: the chunk is a 16-byte
+    /// [`RopeNode`] naming two children, not code units
+    /// (designs/ironhorse-string-ropes.md § The node). A rope lives only
+    /// inside one crank; every content read goes through
+    /// `Interp::str_flat`, which flattens it to a `String` payload, and the
+    /// crank-end walk flattens the rest before GC, checkpoint or snapshot
+    /// can see one. A separate variant so that a site matching
+    /// `Payload::String(off)` never takes a node offset for code units.
+    Rope(ChunkOffset),
+}
+
+/// The decoded 16-byte payload of a rope node chunk
+/// (designs/ironhorse-string-ropes.md § The node):
+/// `[u32 left][u32 right][u32 units][u8 depth][u8 left_kind][u8 right_kind][u8 0]`,
+/// little-endian words, a kind byte `0` for a string chunk and `1` for
+/// another node. Nodes are never written after allocation.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct RopeNode {
+    pub left: ChunkOffset,
+    pub right: ChunkOffset,
+    /// Total code units under this node, so `length` needs no walk.
+    pub units: u32,
+    /// Height of the tree, saturating at 255; diagnostic only.
+    pub depth: u8,
+    pub left_is_node: bool,
+    pub right_is_node: bool,
+}
+
+/// The payload size of a rope node chunk.
+pub const ROPE_NODE_BYTES: usize = 16;
+
+impl RopeNode {
+    pub fn to_bytes(self) -> [u8; ROPE_NODE_BYTES] {
+        let mut b = [0u8; ROPE_NODE_BYTES];
+        b[0..4].copy_from_slice(&self.left.0.to_le_bytes());
+        b[4..8].copy_from_slice(&self.right.0.to_le_bytes());
+        b[8..12].copy_from_slice(&self.units.to_le_bytes());
+        b[12] = self.depth;
+        b[13] = self.left_is_node as u8;
+        b[14] = self.right_is_node as u8;
+        b
+    }
+
+    pub fn from_bytes(b: &[u8]) -> RopeNode {
+        assert_eq!(
+            b.len(),
+            ROPE_NODE_BYTES,
+            "rope node payload size (corrupt heap)"
+        );
+        let word = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+        RopeNode {
+            left: ChunkOffset(word(0)),
+            right: ChunkOffset(word(4)),
+            units: word(8),
+            depth: b[12],
+            left_is_node: b[13] != 0,
+            right_is_node: b[14] != 0,
+        }
+    }
 }
 
 /// Equality of representation, not of language values: a Number equals
@@ -656,6 +715,7 @@ impl PartialEq for Payload {
             (Payload::Reference(a), Payload::Reference(b)) => a == b,
             (Payload::At(a, x), Payload::At(b, y)) => a == b && x == y,
             (Payload::BigInt(a), Payload::BigInt(b)) => a == b,
+            (Payload::Rope(a), Payload::Rope(b)) => a == b,
             // Each variant named, not `_`, so a new one fails to compile
             // here until it says how it compares.
             (
@@ -666,7 +726,8 @@ impl PartialEq for Payload {
                 | Payload::String(_)
                 | Payload::Reference(_)
                 | Payload::At(..)
-                | Payload::BigInt(_),
+                | Payload::BigInt(_)
+                | Payload::Rope(_),
                 _,
             ) => false,
         }
@@ -816,8 +877,19 @@ impl Slot {
         match self.value {
             Payload::String(o) => Some(o),
             Payload::BigInt(o) => Some(o),
+            // The node chunk only: its children are chunk-to-chunk edges the
+            // roster cannot see, which is why `collect_full` refuses a rope
+            // (designs/ironhorse-string-ropes.md § Invariants the arena
+            // imposes); the crank-end walk flattens every rope first.
+            Payload::Rope(o) => Some(o),
             _ => None,
         }
+    }
+
+    /// Whether this slot holds a string as a rope (`Payload::Rope`).
+    #[inline]
+    pub fn is_rope(&self) -> bool {
+        matches!(self.value, Payload::Rope(_))
     }
 
     /// The property-key **id** this slot STORES, if any — the id whose
@@ -868,6 +940,7 @@ impl Slot {
         match self.value {
             Payload::String(_) => self.value = Payload::String(off),
             Payload::BigInt(_) => self.value = Payload::BigInt(off),
+            Payload::Rope(_) => self.value = Payload::Rope(off),
             _ => {}
         }
     }
@@ -2615,31 +2688,80 @@ impl ChunkArena {
     /// checkpoint sees does not depend on which of the two built it. For two
     /// string payloads (UTF-16BE) the result is the string concatenation.
     pub fn alloc_concat(&mut self, a: ChunkOffset, b: ChunkOffset) -> ChunkOffset {
-        let a_len = self.len_of(a);
-        let b_len = self.len_of(b);
-        // The copies run under `bytes_mut()`, which faults nothing: both
-        // sources must be resident before the borrow.
-        self.ensure_payload_resident(a);
-        self.ensure_payload_resident(b);
-        let total = a_len
-            .checked_add(b_len)
-            .expect("chunk:address-space-exhausted");
+        self.alloc_joined(&[a, b])
+    }
+
+    /// Allocate the concatenation of the payloads at `leaves`, in order, as
+    /// one new block: [`Self::alloc_concat`] for n sources. Every source is
+    /// faulted resident before the copies, which run under `bytes_mut()` and
+    /// fault nothing.
+    pub fn alloc_joined(&mut self, leaves: &[ChunkOffset]) -> ChunkOffset {
+        let mut total = 0usize;
+        let mut spans = Vec::new();
+        for &leaf in leaves {
+            let len = self.len_of(leaf);
+            self.ensure_payload_resident(leaf);
+            total = total
+                .checked_add(len)
+                .expect("chunk:address-space-exhausted");
+            spans.push((leaf.0 as usize, len));
+        }
         let (off, placement) = self.place_block(total, ChunkOffset::NULL.0 as usize);
-        let (a, b, start) = (a.0 as usize, b.0 as usize, off.0 as usize);
+        let start = off.0 as usize;
         let bytes = self.bytes_mut();
         // The sources are live blocks and the destination is a free block or
         // the tail, so the ranges never overlap.
-        match placement {
-            BlockPlacement::Reused => {
-                bytes.copy_within(a..a + a_len, start);
-                bytes.copy_within(b..b + b_len, start + a_len);
+        let mut at = start;
+        for (leaf, len) in spans {
+            match placement {
+                BlockPlacement::Reused => bytes.copy_within(leaf..leaf + len, at),
+                BlockPlacement::Appended => bytes.extend_from_within(leaf..leaf + len),
             }
-            BlockPlacement::Appended => {
-                bytes.extend_from_within(a..a + a_len);
-                bytes.extend_from_within(b..b + b_len);
-            }
+            at += len;
         }
         off
+    }
+
+    /// Allocate a rope node chunk (designs/ironhorse-string-ropes.md § The
+    /// node). Unmetered: the guest pays for the code units at each `+`, as
+    /// XS charges `fxConcatString`, and a node is a representation the meter
+    /// does not see.
+    pub fn alloc_rope_node(&mut self, node: RopeNode) -> ChunkOffset {
+        self.alloc(&node.to_bytes())
+    }
+
+    /// Decode the rope node whose payload begins at `off`.
+    pub fn rope_node(&self, off: ChunkOffset) -> RopeNode {
+        RopeNode::from_bytes(&self.payload(off))
+    }
+
+    /// The ordered leaf (string chunk) offsets under the rope node at `off`:
+    /// an iterative walk with an explicit stack, right child pushed first, so
+    /// a left-deep chain of any depth costs stack bytes, not frames.
+    pub fn rope_leaves(&self, off: ChunkOffset) -> Vec<ChunkOffset> {
+        let mut leaves = Vec::new();
+        let mut stack = Vec::new();
+        stack.push((off, true));
+        while let Some((at, is_node)) = stack.pop() {
+            if !is_node {
+                leaves.push(at);
+                continue;
+            }
+            let node = self.rope_node(at);
+            stack.push((node.right, node.right_is_node));
+            stack.push((node.left, node.left_is_node));
+        }
+        leaves
+    }
+
+    /// Flatten the rope at `off` into one new string chunk holding its
+    /// leaves' code units in order. The block lands exactly where
+    /// [`Self::alloc`] of the joined bytes would (§ Flattening), so a
+    /// checkpoint does not depend on whether a string was built flat or as a
+    /// rope flattened at the same point. The node chunks are left for GC.
+    pub fn flatten_rope(&mut self, off: ChunkOffset) -> ChunkOffset {
+        let leaves = self.rope_leaves(off);
+        self.alloc_joined(&leaves)
     }
 
     /// The bookkeeping shared by every allocation: choose a block for a

@@ -3345,6 +3345,9 @@ impl Interp {
                 CollKey::String(CollKey::content_hash(&*self.chunks.payload(off)))
             }
             Payload::BigInt(off) => CollKey::BigInt(CollKey::content_hash(self.read_bigint(off))),
+            // A key is coerced flat before it reaches a collection
+            // (`Interp::str_flat`); a rope here is a missed flattening site.
+            Payload::Rope(_) => unreachable!("rope string as a collection key"),
             Payload::Reference(reference) => CollKey::Reference(reference),
             Payload::At(..) => unreachable!("internal property key in a collection"),
         }
