@@ -8254,8 +8254,6 @@ intl402/DateTimeFormat/canonicalize-timezone.js:sloppy
 intl402/DateTimeFormat/canonicalize-timezone.js:strict
 intl402/DateTimeFormat/canonicalize-utc-timezone.js:sloppy
 intl402/DateTimeFormat/canonicalize-utc-timezone.js:strict
-intl402/DateTimeFormat/constructor-invalid-offset-timezone.js:sloppy
-intl402/DateTimeFormat/constructor-invalid-offset-timezone.js:strict
 intl402/DateTimeFormat/constructor-no-instanceof.js:sloppy
 intl402/DateTimeFormat/constructor-no-instanceof.js:strict
 intl402/DateTimeFormat/constructor-options-calendar-future-fallback.js:sloppy

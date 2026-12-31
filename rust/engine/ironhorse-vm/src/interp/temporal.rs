@@ -1421,15 +1421,20 @@ pub(super) fn resolve_time_zone(raw: &str) -> Option<(String, i32)> {
     ) {
         return Some(("UTC".to_string(), 0));
     }
-    // Numeric offset: +HH, +HHMM, +HH:MM (and the minus forms).
+    // Numeric offset: +HH, +HHMM, +HH:MM (and the minus forms), per ECMA-402
+    // IsTimeZoneOffsetString: a colon only between the hour and minute pairs.
     if let Some((sign, rest)) = trimmed
         .strip_prefix('+')
         .map(|r| (1, r))
         .or_else(|| trimmed.strip_prefix('-').map(|r| (-1, r)))
     {
         let digits: String = rest.chars().filter(|c| c.is_ascii_digit()).collect();
-        let colon_ok = rest.chars().all(|c| c.is_ascii_digit() || c == ':');
-        if colon_ok && (digits.len() == 2 || digits.len() == 4) {
+        let shape_ok = match rest.len() {
+            2 | 4 => digits.len() == rest.len(),
+            5 => rest.as_bytes()[2] == b':' && digits.len() == 4,
+            _ => false,
+        };
+        if shape_ok {
             let hh: i32 = digits[0..2].parse().ok()?;
             let mm: i32 = if digits.len() == 4 {
                 digits[2..4].parse().ok()?
@@ -1491,4 +1496,57 @@ pub(super) fn resolve_time_zone(raw: &str) -> Option<(String, i32)> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_time_zone;
+
+    #[test]
+    fn offset_time_zones_follow_the_utc_offset_grammar() {
+        for (raw, canonical, minutes) in [
+            ("+03", "+03:00", 180),
+            ("-0130", "-01:30", -90),
+            ("+05:30", "+05:30", 330),
+            ("-23:59", "-23:59", -1439),
+        ] {
+            assert_eq!(
+                resolve_time_zone(raw),
+                Some((canonical.to_string(), minutes)),
+                "{raw}"
+            );
+        }
+        // ECMA-402 IsTimeZoneOffsetString: `±HH`, `±HHMM` or `±HH:MM`, nothing
+        // finer than minutes and no stray separators.
+        for raw in [
+            "+3",
+            "+24",
+            "+23:0",
+            "+130",
+            "+13234",
+            "+135678",
+            "-7",
+            "-10.50",
+            "-10,50",
+            "-24",
+            "-014",
+            "-210",
+            "-2400",
+            "-1:10",
+            "-21:0",
+            "+0:003",
+            "+00:03:",
+            "+:0003",
+            "+0003:",
+            "+15:59:00",
+            "+15:59.50",
+            "+15:59,50",
+            "+222700",
+            "-02:3200",
+            "-170100",
+            "-22230",
+        ] {
+            assert_eq!(resolve_time_zone(raw), None, "{raw}");
+        }
+    }
 }
