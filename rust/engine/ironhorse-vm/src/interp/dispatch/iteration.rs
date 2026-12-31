@@ -4,6 +4,14 @@ use super::super::*;
 use Opcode::*;
 
 impl Interp {
+    /// Inlined into the dispatch loop's `FOR_OF` arm
+    /// ([`Self::exec_for_of`]), which is on the native stack at every
+    /// level of an iteration that re-enters the interpreter: a second,
+    /// out-of-line frame here costs each such level about 224 B
+    /// (`benches/stack_height.py`'s `iterator-*` and `for-of-*` cases).
+    /// It has a second caller, `for_await_of_sync_fallback` (in
+    /// `dispatch.rs`), so the compiler no longer inlines it on its own.
+    #[inline(always)]
     pub(super) fn dispatch_for_of(&mut self, code: &[u8], op: Opcode) -> Result<(), Step> {
         let iterable = self.pop_checked()?;
         // GetIterator reads `@@iterator` (`@@asyncIterator` for
@@ -78,11 +86,7 @@ impl Interp {
         // promise; the compiled loop then drives the wrapper like any
         // async iterator.
         if op == XS_CODE_FOR_AWAIT_OF {
-            self.push(iterable);
-            self.dispatch_for_of(code, XS_CODE_FOR_OF)?;
-            let sync_iterator = self.pop_checked()?;
-            let wrapper = self.make_async_from_sync_iterator(code, sync_iterator)?;
-            self.push(wrapper);
+            self.for_await_of_sync_fallback(code, iterable)?;
             return Ok(());
         }
         match self.flat_slot(iterable).value {

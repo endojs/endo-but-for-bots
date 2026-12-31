@@ -3090,7 +3090,11 @@ impl Interp {
             true,
             parked.pump_jobs,
             parked.guest_thrown_rendering,
-            Some(parked),
+            // Boxed: an `Option<ParkedRun>` is passed through memory, and
+            // every caller of `run_operation`, the plain runs too, then
+            // reserves a frame slot for it on the native stack that the
+            // crank runs on (`benches/stack_height.py`).
+            Some(Box::new(parked)),
         ))
     }
 
@@ -3118,7 +3122,7 @@ impl Interp {
         execute_script: bool,
         pump_jobs: bool,
         guest_thrown_rendering: bool,
-        resume: Option<ParkedRun>,
+        resume: Option<Box<ParkedRun>>,
     ) -> RunOutcome {
         let start_raw = self.meter.raw();
         let start_dispatched = self.n_dispatched;
@@ -3141,7 +3145,7 @@ impl Interp {
         execute_script: bool,
         pump_jobs: bool,
         guest_thrown_rendering: bool,
-        resume: Option<ParkedRun>,
+        resume: Option<Box<ParkedRun>>,
     ) -> RunOutcome {
         if self.gc_failed {
             return RunOutcome {
@@ -3285,7 +3289,7 @@ impl Interp {
         execute_script: bool,
         pump_jobs: bool,
         guest_thrown_rendering: bool,
-        resume: Option<ParkedRun>,
+        resume: Option<Box<ParkedRun>>,
     ) -> RunOutcome {
         let code: &[u8] = &shared;
         if self.slots.capacity() > self.slots.ceiling() || !self.chunks.within_ceiling() {
@@ -3301,7 +3305,7 @@ impl Interp {
             }
             None => self.begin_crank(&shared, execute_script),
         };
-        if step == Step::Host(Halt::MeterPark) {
+        if matches!(step, Step::Host(Halt::MeterPark)) {
             return self.park_outcome(shared, pump_jobs, guest_thrown_rendering);
         }
         self.finish_crank(code, step, pump_jobs, guest_thrown_rendering)
