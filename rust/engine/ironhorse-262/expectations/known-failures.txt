@@ -8892,10 +8892,6 @@ intl402/NumberFormat/proto-from-ctor-realm.js:sloppy
 intl402/NumberFormat/proto-from-ctor-realm.js:strict
 intl402/NumberFormat/prototype/format/engineering-scientific-zh-TW.js:sloppy
 intl402/NumberFormat/prototype/format/engineering-scientific-zh-TW.js:strict
-intl402/NumberFormat/prototype/format/format-rounding-priority-less-precision.js:sloppy
-intl402/NumberFormat/prototype/format/format-rounding-priority-less-precision.js:strict
-intl402/NumberFormat/prototype/format/format-rounding-priority-more-precision.js:sloppy
-intl402/NumberFormat/prototype/format/format-rounding-priority-more-precision.js:strict
 intl402/NumberFormat/prototype/format/notation-compact-de-DE.js:sloppy
 intl402/NumberFormat/prototype/format/notation-compact-de-DE.js:strict
 intl402/NumberFormat/prototype/format/notation-compact-ja-JP.js:sloppy
@@ -8994,8 +8990,6 @@ intl402/NumberFormat/prototype/resolvedOptions/resolved-numbering-system-unicode
 intl402/NumberFormat/prototype/resolvedOptions/resolved-numbering-system-unicode-extensions-and-options.js:strict
 intl402/NumberFormat/test-option-currency.js:sloppy
 intl402/NumberFormat/test-option-currency.js:strict
-intl402/NumberFormat/test-option-roundingPriority-mixed-options.js:sloppy
-intl402/NumberFormat/test-option-roundingPriority-mixed-options.js:strict
 intl402/NumberFormat/test-option-useGrouping-extended.js:sloppy
 intl402/NumberFormat/test-option-useGrouping-extended.js:strict
 intl402/NumberFormat/test-option-useGrouping.js:sloppy

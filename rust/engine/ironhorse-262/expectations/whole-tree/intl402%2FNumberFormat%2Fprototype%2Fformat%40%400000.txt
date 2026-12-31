@@ -83,10 +83,10 @@ intl402/NumberFormat/prototype/format/format-rounding-mode-trunc.js sloppy skip:
 intl402/NumberFormat/prototype/format/format-rounding-mode-trunc.js strict skip:oracle-host-missing-intl
 intl402/NumberFormat/prototype/format/format-rounding-priority-auto.js sloppy skip:oracle-host-missing-intl
 intl402/NumberFormat/prototype/format/format-rounding-priority-auto.js strict skip:oracle-host-missing-intl
-intl402/NumberFormat/prototype/format/format-rounding-priority-less-precision.js sloppy skip:oracle-host-missing-global:Intl
-intl402/NumberFormat/prototype/format/format-rounding-priority-less-precision.js strict skip:oracle-host-missing-global:Intl
-intl402/NumberFormat/prototype/format/format-rounding-priority-more-precision.js sloppy skip:oracle-host-missing-global:Intl
-intl402/NumberFormat/prototype/format/format-rounding-priority-more-precision.js strict skip:oracle-host-missing-global:Intl
+intl402/NumberFormat/prototype/format/format-rounding-priority-less-precision.js sloppy skip:oracle-host-missing-intl
+intl402/NumberFormat/prototype/format/format-rounding-priority-less-precision.js strict skip:oracle-host-missing-intl
+intl402/NumberFormat/prototype/format/format-rounding-priority-more-precision.js sloppy skip:oracle-host-missing-intl
+intl402/NumberFormat/prototype/format/format-rounding-priority-more-precision.js strict skip:oracle-host-missing-intl
 intl402/NumberFormat/prototype/format/format-significant-digits-precision.js sloppy skip:oracle-host-missing-intl
 intl402/NumberFormat/prototype/format/format-significant-digits-precision.js strict skip:oracle-host-missing-intl
 intl402/NumberFormat/prototype/format/format-significant-digits.js sloppy skip:oracle-host-missing-intl

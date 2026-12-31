@@ -853,6 +853,24 @@ fn to_raw_precision(
     r
 }
 
+/// ToRawPrecision's [[RoundingMagnitude]]: `e - p + 1`, where `p` is the
+/// maximum significant digits and `e` the exponent of the value rounded to
+/// `p` significant digits (a carry such as 9.99 to 10.0 raises it), and `e`
+/// is 0 for zero.
+fn precision_rounding_magnitude(
+    dec: &Decimal,
+    max_sig: u32,
+    mode: RoundingMode,
+    negative: bool,
+) -> i64 {
+    let e = if dec.is_zero() {
+        0
+    } else {
+        round_to_significant(dec, max_sig as usize, mode, negative).exponent
+    };
+    i64::from(e) - i64::from(max_sig) + 1
+}
+
 /// Trim a fixed fraction string down to `min_frac` digits (dropping trailing
 /// zeros beyond the floor), applying stripIfInteger.
 fn trim_fraction(
@@ -1189,14 +1207,25 @@ fn render_magnitude(opts: &NfResolved, dec: &Decimal, negative: bool) -> Rendere
                 negative,
                 opts.trailing_zero_display,
             );
-            let frac_places = frac.frac_digits.len();
-            let sig_places = sig.frac_digits.len();
-            let pick_more = frac_places >= sig_places;
-            let more = if pick_more { &frac } else { &sig };
-            let less = if pick_more { &sig } else { &frac };
-            let chosen = match opts.rounding_type {
-                RoundingType::MorePrecision => more,
-                _ => less,
+            // FormatNumericToString step 5: compare the two results'
+            // [[RoundingMagnitude]], the power of ten each one rounded at
+            // (its maximum digits), not the digits each one shows. The
+            // fixed result rounds at -maximumFractionDigits; the precision
+            // result at e - maximumSignificantDigits + 1, e the exponent of
+            // the value rounded to that many significant digits (0 for
+            // zero). Comparing the shown fraction lengths instead dropped
+            // the losing setting's minimum digits: lessPrecision with
+            // minimumSignificantDigits 2 and minimumFractionDigits 2 gave
+            // `1.0` for 1 where the spec gives `1.00`.
+            let max_sig = opts.max_significant_digits.unwrap_or(21);
+            let sig_magnitude =
+                precision_rounding_magnitude(dec, max_sig, opts.rounding_mode, negative);
+            let (_, mxf) = effective_bounds(opts);
+            let fixed_magnitude = -(mxf as i64);
+            let fixed_is_more_precise = fixed_magnitude < sig_magnitude;
+            let chosen = match (opts.rounding_type, fixed_is_more_precise) {
+                (RoundingType::MorePrecision, true) | (RoundingType::LessPrecision, false) => &frac,
+                _ => &sig,
             };
             Rendered {
                 int_digits: chosen.int_digits.clone(),
@@ -1970,6 +1999,50 @@ mod tests {
             format_to_string(&f, 12344501000000000000000000000000000.0),
             "12345000000000000000000000000000000"
         );
+    }
+
+    /// `roundingPriority` picks by [[RoundingMagnitude]] (the maximum
+    /// digits), keeping the chosen setting's own minimum digits: test262's
+    /// `test-option-roundingPriority-mixed-options.js` rows, with the
+    /// defaults `SetNumberFormatDigitOptions` resolves (significant 1 to 21,
+    /// fraction 0 to max(3, minimumFractionDigits)).
+    #[test]
+    fn rounding_priority_compares_rounding_magnitude() {
+        // "mnsd mxsd mnfd mxfd; morePrecision of 1 1.625 1.875; lessPrecision"
+        let rows = [
+            "2 21 2 3; 1.0 1.625 1.875; 1.00 1.625 1.875",
+            "1 2 0 2; 1 1.63 1.88; 1 1.6 1.9",
+            "3 21 1 3; 1.00 1.625 1.875; 1.0 1.625 1.875",
+            "1 21 3 3; 1 1.625 1.875; 1.000 1.625 1.875",
+            "3 21 0 1; 1.00 1.625 1.875; 1 1.6 1.9",
+            "1 2 3 3; 1.000 1.625 1.875; 1 1.6 1.9",
+            "1 3 0 1; 1 1.63 1.88; 1 1.6 1.9",
+            "1 4 1 2; 1 1.625 1.875; 1.0 1.63 1.88",
+        ];
+        for row in rows {
+            let fields: Vec<Vec<&str>> = row.split("; ").map(|f| f.split(' ').collect()).collect();
+            let digits: Vec<u32> = fields[0].iter().map(|d| d.parse().unwrap()).collect();
+            let (mnsd, mxsd, mnfd, mxfd) = (digits[0], digits[1], digits[2], digits[3]);
+            for (ty, want) in [
+                (RoundingType::MorePrecision, &fields[1]),
+                (RoundingType::LessPrecision, &fields[2]),
+            ] {
+                let mut f = decimal("en-US");
+                f.grouping = Grouping::Never;
+                f.rounding_type = ty;
+                f.min_significant_digits = Some(mnsd);
+                f.max_significant_digits = Some(mxsd);
+                f.min_fraction_digits = mnfd;
+                f.max_fraction_digits = mxfd;
+                for (x, w) in [1.0, 1.625, 1.875].into_iter().zip(want.iter()) {
+                    assert_eq!(
+                        format_to_string(&f, x),
+                        *w,
+                        "{ty:?} sd {mnsd}..{mxsd} fd {mnfd}..{mxfd} of {x}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
