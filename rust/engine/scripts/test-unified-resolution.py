@@ -88,6 +88,26 @@ class Builder(unittest.TestCase):
                 f"the staged tree does not reach {relative} at {reached}",
             )
 
+    def test_nested_workspace_roots_are_excluded(self):
+        # A crate with its own `[workspace]` that a root member reaches by
+        # path (`rust/engine/gen/checkpoint-policy`, from
+        # `rust/thixotrope-ironhorse-worker`) makes cargo refuse the unified
+        # root with "multiple workspace roots found in the same workspace"
+        # unless the root excludes it.
+        excluded = set(self.parsed["workspace"].get("exclude", []))
+        staged = Path(self.scratch.name) / "rust"
+        nested = set()
+        for manifest in staged.rglob("Cargo.toml"):
+            with manifest.open("rb") as handle:
+                if "workspace" in tomllib.load(handle):
+                    nested.add(
+                        manifest.parent.relative_to(self.scratch.name).as_posix()
+                    )
+        self.assertIn("rust/engine/gen/checkpoint-policy", nested)
+        self.assertEqual(excluded, nested)
+        members = set(self.parsed["workspace"]["members"])
+        self.assertFalse(excluded & members, "a member is also excluded")
+
     def test_cargo_accepts_the_generated_workspace(self):
         # The strongest cheap check: cargo parses the manifest and resolves
         # the graph. Metadata only — no build.
