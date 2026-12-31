@@ -15,8 +15,8 @@ intl402/NumberFormat/prototype/formatRange/nan-arguments-throws.js sloppy skip:o
 intl402/NumberFormat/prototype/formatRange/nan-arguments-throws.js strict skip:oracle-host-missing-intl
 intl402/NumberFormat/prototype/formatRange/prop-desc.js sloppy skip:oracle-host-missing-intl
 intl402/NumberFormat/prototype/formatRange/prop-desc.js strict skip:oracle-host-missing-intl
-intl402/NumberFormat/prototype/formatRange/pt-PT.js sloppy skip:oracle-host-missing-global:Intl
-intl402/NumberFormat/prototype/formatRange/pt-PT.js strict skip:oracle-host-missing-global:Intl
+intl402/NumberFormat/prototype/formatRange/pt-PT.js sloppy skip:oracle-host-missing-intl
+intl402/NumberFormat/prototype/formatRange/pt-PT.js strict skip:oracle-host-missing-intl
 intl402/NumberFormat/prototype/formatRange/undefined-arguments-throws.js sloppy skip:oracle-host-missing-intl
 intl402/NumberFormat/prototype/formatRange/undefined-arguments-throws.js strict skip:oracle-host-missing-intl
 intl402/NumberFormat/prototype/formatRange/x-greater-than-y-not-throws.js sloppy skip:oracle-host-missing-intl

@@ -1031,7 +1031,9 @@ fn decimal_separator(locale: &str) -> &'static str {
 /// The grouping separator for a locale.
 fn group_separator(locale: &str) -> &'static str {
     let lang = locale_language(locale);
-    if locale_uses_comma_decimal(locale) {
+    if is_european_portuguese(locale) {
+        "\u{a0}"
+    } else if locale_uses_comma_decimal(locale) {
         // de-DE etc. group with '.' (and a few with the narrow no-break space,
         // not exercised by the corpus).
         "."
@@ -1039,6 +1041,22 @@ fn group_separator(locale: &str) -> &'static str {
         ","
     } else {
         ","
+    }
+}
+
+/// European Portuguese, whose grouping (a no-break space, and a minimum of
+/// two grouping digits) differs from Brazilian Portuguese's.
+fn is_european_portuguese(locale: &str) -> bool {
+    locale_language(locale) == "pt" && locale_region(locale).as_deref() == Some("PT")
+}
+
+/// `useGrouping: "auto"` resolved against the locale's CLDR
+/// `minimumGroupingDigits`: 2 for European Portuguese, as `min2` groups.
+fn locale_grouping(grouping: Grouping, locale: &str) -> Grouping {
+    if grouping == Grouping::Auto && is_european_portuguese(locale) {
+        Grouping::Min2
+    } else {
+        grouping
     }
 }
 
@@ -1376,7 +1394,8 @@ fn finite_body_parts(opts: &NfResolved, mut dec: Decimal, negative: bool) -> (Ve
 
     let nu = &opts.numbering_system;
     let (primary, secondary) = grouping_sizes(&opts.locale);
-    if should_group(opts.grouping, rendered.int_digits.len(), opts.notation) {
+    let grouping = locale_grouping(opts.grouping, &opts.locale);
+    if should_group(grouping, rendered.int_digits.len(), opts.notation) {
         let sep = group_separator(&opts.locale);
         parts.extend(group_integer(
             &rendered.int_digits,
@@ -2450,5 +2469,25 @@ mod tests {
                 row("integer", "3", "shared"),
             ]
         );
+    }
+
+    /// European Portuguese groups with a no-break space, and under
+    /// `useGrouping: "auto"` only from five integer digits (CLDR pt-PT
+    /// `minimumGroupingDigits` 2): test262's `formatRange/pt-PT.js`.
+    #[test]
+    fn pt_pt_groups_with_no_break_space_from_five_digits() {
+        let f = decimal("pt-PT");
+        assert_eq!(format_to_string(&f, 1234.5), "1234,5");
+        assert_eq!(format_to_string(&f, 12345.0), "12\u{a0}345");
+        let big = MathValue::from_numeric_literal("987654321987654321").unwrap();
+        assert_eq!(
+            format_math_value_to_string(&f, &big),
+            "987\u{a0}654\u{a0}321\u{a0}987\u{a0}654\u{a0}321"
+        );
+        let mut always = decimal("pt-PT");
+        always.grouping = Grouping::Always;
+        assert_eq!(format_to_string(&always, 1234.0), "1\u{a0}234");
+        // Brazilian Portuguese is unchanged.
+        assert_eq!(format_to_string(&decimal("pt-BR"), 1234.0), "1.234");
     }
 }
