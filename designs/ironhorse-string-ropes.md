@@ -5,28 +5,29 @@
 | **Created** | 2026-12-30 |
 | **Updated** | 2026-12-31 |
 | **Author** | Kris Kowal (prompted) |
-| **Status** | **Prototype enabled at 128 units. Parity checks pending.** |
+| **Status** | **Prototyped** |
 
 ## Status
+
+Prototyped at 128 UTF-16 units. The required parity checks passed.
+The separate informational staging run reproduced the flat control's
+expectation changes (§ Parity and consensus).
 
 Part 1 measured and designed ropes on the head of
 https://github.com/endojs/endo-but-for-bots/pull/1719 (`47907ccae671`).
 Part 2 added the representation. Part 3 enabled it after auditing the
-read sites and measuring three thresholds. Part 4 owns the test262,
-hardened262 and XS oracle checks.
+read sites and measuring three thresholds.
 
 ## Problem
 
-Iron Horse stores a string as one chunk of UTF-16BE code units. `concat_add`
-(`rust/engine/ironhorse-vm/src/interp/strings.rs`) allocates a fresh chunk of
-`a + b` bytes for every `+`. #1719 made that copy a plain arena-to-arena
-`memcpy` with no decode, which is the constant-factor win, but a loop that
-grows one string by appending still copies the whole string every iteration:
-quadratic bytes copied, and, worse, quadratic bytes **allocated**, because the
-collector runs only at a quiescent boundary and every intermediate string
-stays in the arena until the crank ends. With the default 256 MiB chunk
-ceiling that is not slow but fatal: a `+=` loop halts with `HeapExhausted` at
-about 16,000 code units (`sum(2i) = n²` bytes, `16,000² ≈ 256 MiB`).
+Before the prototype, `concat_add` in
+`rust/engine/ironhorse-vm/src/interp/strings.rs` allocated a fresh
+UTF-16BE chunk for every string `+`. #1719 used an arena-to-arena
+copy without decoding. A loop appending one unit still copied every
+prefix, and the arena retained all of them until the crank ended.
+The payloads alone took `n(n + 1)` bytes for `n` units. With the default
+256 MiB chunk ceiling, a `+=` loop halted with `HeapExhausted` just
+above 16,000 units.
 
 ## Measurements
 
@@ -73,18 +74,17 @@ representation with `ROPES_ENABLED = false`: `Payload::Rope`, the 16-byte
 `RopeNode`, `ChunkArena::alloc_joined` (the n-leaf `alloc_concat`),
 `flatten_rope`, `Interp::str_flat`, `str_slot_len`, the threshold-taking
 `concat_add` and the GC `debug_assert!`, tested in `concat_tests` with the
-threshold passed explicitly. The census above counted the exhaustive
-matches inside `ironhorse-vm`; a sixth is `encode_payload` in
-`ironhorse-snapshot/src/slot_codec.rs`, which now refuses a rope
-(`unreachable!`), the image format having no tag for one. Part 3 should
-grep `Payload::String(` across the whole `rust/engine` workspace, not the
-one crate. Two more things the engine lane, not the unit tests, caught:
+threshold passed explicitly. The census in § The node counted five exhaustive
+matches inside `ironhorse-vm`. The sixth, `encode_payload` in
+`ironhorse-snapshot/src/slot_codec.rs`, refuses a rope (`unreachable!`)
+because the image format has no tag for one. The engine lane caught
+two further constraints.
 `tests/allocation_admission_audit.rs` exempts only `fn concat_add`'s body
-from its raw-reservation scan, so the decode path stays in that body and
-the string case is a helper, and the arena helpers use no sized `vec!`. The probe at the branch tip before
-(`d1002360f3`) and after that commit, same host and method as above but at a
-load average near 100, so the times are noisier than the table above and
-only the `meter_raw` column is a gate:
+from its raw-reservation scan. Arena helpers use no sized `vec!`.
+The probe ran at the branch tip before
+(`d1002360f3`) and after that commit, on the same host with the
+same method. A load average near 100 made the times noisier than in
+the table above, so only the `meter_raw` column is a gate.
 
 | Shape | 1 K before / after | 64 K before / after | 1 M before / after |
 |---|---|---|---|
@@ -111,7 +111,7 @@ prove.
 The control was part 2 at `fe78e81e77d25516faba338d0ea0d95bcf75f17d`.
 Both builds used the release `string_probe`, `RUST_MIN_STACK=33554432`
 and the default ceiling. The sizes are 1,000, 65,536 and 1,048,576.
-Each cell gives the median of three runs in milliseconds on a shared
+Each entry gives the median of three runs in milliseconds on a shared
 host, first the control and then ropes at 128 units. A dash means the
 control halted with `HeapExhausted`.
 
@@ -130,8 +130,8 @@ template. Even `tpl3` and `concat_const` finish at 1 M. Each iteration
 overwrites the previous result before anything needs its contents, so
 most of those results cost only nodes.
 
-Exact `meter_raw` with ropes follows. All nine successful control cells
-had the same raw count and result. The six previously exhausted cells
+Exact `meter_raw` with ropes follows. All nine successful controls
+had the same raw count and result. The six previously exhausted cases
 have no control count. All six successful sizes in the original `+=`
 slope table also matched exactly, including 20,578,297,312 at 16,000.
 
@@ -143,7 +143,7 @@ slope table also matched exactly, including 20,578,297,312 at 16,000.
 | `tpl3` | 247663608 | 1330900368 | 17831226768 |
 | `concat_const` | 1299049768 | 83842142632 | 1341173895592 |
 
-For the threshold comparison, each cell is the median of three probe
+For the threshold comparison, each entry is the median of three probe
 medians (three runs each) in milliseconds, varying the run order.
 The result and raw count agreed at every threshold. Differences varied
 by size and shape, so the prototype keeps the proposed 128 units.
@@ -269,16 +269,12 @@ and other live data.
 
 ### Metering
 
-`concat_add` keeps `self.meter.tick_string(a_units + b_units)` at the same
-point as today, whether it copies or makes a node. The flatten charges
-nothing: the bytes it copies were charged at each `+`, as XS's
-`fxConcatString` charges them. A node allocation is not charged either,
-because XS has no node and charging it would move every string-building
-golden. Consequence, stated plainly: **the computron goldens
-(`golden_computrons`, `consensus_ceiling_caps`) do not change**, and the
-probe's `meter_raw` column must be identical before and after the prototype.
-The guest pays what XS pays and the host does less work; a rope is purely a
-representation change beneath an unchanged meter.
+`concat_add` calls `self.meter.tick_string(a_units + b_units)` at the same
+point whether it copies or allocates a node. Each `+` already charges
+for the joined length. The node and the subsequent flatten add no
+further charge. This preserves Iron Horse's raw costs wherever both
+representations complete (§ Measurements). Part 3 passed the unchanged
+`golden_computrons` and `consensus_ceiling_caps` checks.
 
 ### Invariants the arena imposes
 
@@ -309,49 +305,136 @@ representation change beneath an unchanged meter.
 
 ## Parity and consensus
 
-The target is ECMA-262, not XS (`iron-horse-targets-ecma-262.md`), and a rope
-changes no observable: `length`, every content read and every completion
-value are identical after flattening. The XS oracle lane (`endot-ih`,
-`--gate-meter-exact`) stays exact because the meter is unchanged (§ Metering).
-test262 parity needs no new expectations; it is the detector: the
-`String.prototype`, `RegExp`, `JSON` and property-key suites exercise every
-read site, and a site the prototype misses fails them as a wrong result or a
-`TypeError` on a long string (§ The node), which is why the new tests build
-their ropes past `ROPE_MIN_UNITS` before every read they check. The
-`consensus` feature build has no float or host-dependent step here. No
-blocker found.
+Part 4 tested `cadd668db92379da922e931a5140b503b04a128c` with test262
+`be13516fb6441b950ba8a3df97eb34062c186972` and the Moddable submodule
+`23b4d6b0a65f35209d9118c4c13c6c9b3e68784d`. No check exposed a missed
+flattening site. The expectations, known failures, hardened262 baselines
+and cost goldens are unchanged. The four oracle-linked Rust suites
+passed 2,049 tests with 18 ignored. All 21 SES realm and prelude tests
+passed with the CI artifact checks enabled.
 
-## Tests the prototype must add
+### test262
 
-In `concat_tests` style, each failing without the change:
+The CI try/catch slice matched all 190 case/mode rows (99 files covered,
+three expected tail-call skips). All 1,712 checked-in Iron Horse cases
+passed with `--strict-skip-reasons --repeat 3`.
 
-- `+=` to 64 K and 1 M units completes with the right `length` and bytes
-  (today: `HeapExhausted` at 16 K), and the probe's 64 K median is under the
-  16 K median today;
-- `meter_raw` of the `+=`, `template` and `join` probes is unchanged;
-- a rope flattens correctly on `===`, `charCodeAt`, `o[s]`, `JSON.stringify`,
-  `RegExp.prototype.exec` and `Map` keys, and `length` on a rope allocates
-  nothing (decode counter stays 0);
-- a rope of ropes (both operands ropes) flattens in order;
-- `place_block` equivalence: flattening into a reused free block lands where
-  `alloc` of the joined bytes lands (`concat_into_a_reused_free_block…`
-  extended to n leaves);
-- a snapshot taken after a crank that built ropes holds no node and restores
-  byte-identically;
-- `collect` after such a crank sees no rope (the assertion fires if the
-  crank-end walk is skipped).
+The nightly `full-run.sh` command with `--oracle on --grade normal` checked
+all 1,930 batches against `expectations/whole-tree`, `known-failures.txt`
+and `exceptions.tsv`. All 99,569 observations matched, including the
+language and Annex B gates. The oracle comparison still reports 88 known
+failures among 51,976 files. The separate ECMA-262 grade counts modes
+and had zero new failures and zero unexpected passes. Selected rows
+below are subsets of the whole tree.
+
+| Scope | Modes | Pass | Known failure |
+|---|---:|---:|---:|
+| Whole tree | 99,569 | 83,596 | 15,973 |
+| `built-ins/String/prototype` | 2,144 | 2,140 | 4 |
+| `built-ins/RegExp` | 3,756 | 2,608 | 1,148 |
+| `built-ins/JSON` | 330 | 326 | 4 |
+| `built-ins/Object` | 6,802 | 6,786 | 16 |
+| `built-ins/Reflect` | 306 | 306 | 0 |
+| `built-ins/Proxy` | 607 | 533 | 74 |
+| `language/expressions/property-accessors` | 42 | 40 | 2 |
+
+CI scores `staging/` separately for information. Its command exited 1
+on 20 changes from the recorded expectations in `staging/sm/RegExp`
+and `staging/sm/Symbol`. Ten modes now pass, four failures became
+skips and six failure diagnostics changed. The spec grade reported
+2,314 passes, 446 known failures, 14 unexpected passes and no new
+failures. Replaying all 76 batches on the flat control reproduced all
+1,483 case records, grades and differences. Reviewing those staging
+expectations is separate from the rope change.
+
+### hardened262
+
+On Node.js 24, both agents matched `baseline/` on all 1,152 outcomes
+apiece. The harness records 807 unsupported scenarios per agent as
+failures. Of the 345 script scenarios each ran, `ironhorse` passed 172
+and `sesIronhorse` passed none. To check for a new error hidden behind
+an existing failure, both builds also ran with `--compact`. Sorting the
+output by line gave identical results, including failure reasons.
+
+### String-building corpus
+
+Short test262 inputs can miss a branch that reads a rope as a flat
+string. A separate corpus crossed four builders (string append, template
+literal, numeric append and self-concatenation) with 20 checks at each
+of 127, 128, 129, 1,025 and 32,769 UTF-16 units. Each program appended
+a distinct last unit and checked its result independently. The checks
+covered comparisons, indexed and native reads, keys and descriptors,
+wrappers, RegExp, JSON, collections, symbols, iteration, URI conversion,
+surrogates and bound function names.
+
+`endot-ih --oracle --gate-meter-exact --repeat 3` covered all 400 cases
+without a failure or skip. XS agreed on results. Its computron counts
+differed in 312 cases. Those differences are advisory under the
+[engine metering policy](ironhorse-engine.md#metering-requirement-1a). Repetition
+checks Iron Horse's own determinism, including raw cost.
+
+For the first four lengths, each raw case carried a fixed-width
+`ironhorse-meter-U1-raw-N` feature. Running with a zero pin on the
+flat control (`fe78e81e77d2`) reported the actual raw count. Replacing
+the zeros with that count gave 320 pins that passed on both builds.
+Changing one pin by a single raw unit failed the gate. The largest size ran
+without pins because the flat append loop exceeds the control heap.
+
+To replay a property-key check at the threshold, save this block as
+`key.js` and pass its absolute path to the same command from `rust/engine`.
+
+```js
+/*---
+flags: [raw]
+features: [ironhorse-meter-U1-raw-173561616]
+---*/
+var s = '';
+for (var i = 0; i < 127; i++) s += 'x';
+s += 'y';
+var flat = ['x'.repeat(127), 'y'].join('');
+var o = {};
+o[s] = 42;
+if (o[flat] !== 42 || !(s in o) || Object.keys(o)[0] !== flat) throw 'key';
+true;
+```
+
+## Prototype checks
+
+The tests and measurements in parts 2 and 3 cover these requirements.
+
+- Both 64 K and 1 M appends produce the expected length and contents.
+  The 64 K median beats the flat control at 16,000 units.
+- The `+=`, template and join probes preserve `meter_raw` at every size
+  where the control completes.
+- `===`, `charCodeAt`, `o[s]`, `JSON.stringify`, `RegExp.prototype.exec`
+  and Map keys see the expected contents. Reading `length` needs no
+  allocation. Joining two ropes preserves leaf order.
+- A flatten into a reused free block lands where `alloc` would place
+  the same bytes.
+- A snapshot after a rope-building crank restores byte-identically.
+  The collector sees no rope.
 
 ## Out of scope
 
-- Collecting within a crank. Workloads that read or retain every
-  intermediate string can still exhaust the arena.
-- Rebalancing (§ Depth and rebalancing).
-
-- `String.prototype.repeat`, `padStart` and `Array.prototype.join`: linear
-  already.
+- **Collection within a crank.** Measure how much space could be reclaimed
+  when a loop reads and drops each prefix. Retaining every prefix keeps
+  those strings live even with collection. A design must account for
+  active frames, native locals, rope children and cached offsets before
+  relaxing the quiescence requirement.
+- **Rebalancing and memoized flattening.** Part 3 already memoizes each
+  flattened root for the rest of the crank. Measure deep chains and
+  shared subtrees before adding balancing or reusing a cached child
+  while flattening a different root. Compare traversal time and scratch
+  space against the cost of maintaining the extra state.
+- `String.prototype.repeat`, `padStart` and `Array.prototype.join` are
+  already linear.
 
 ## Decision log
 
+- 2026-12-31 — Part 4 kept the 128-unit threshold and closed the
+  prototype after the test262, hardened262 and XS checks. All 320
+  control costs matched. Collection within a crank and further rope
+  optimizations remain separate measurement and design questions.
 - 2026-12-31 — Part 3 enabled ropes at 128 units, with a per-crank
   cache for copied slots and a deterministic walk of external holders
   after the slot walk. The GC pressure fixture now makes 600 appends
