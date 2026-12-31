@@ -2821,6 +2821,11 @@ impl ChunkArena {
     /// and the dirty bitmap, and return the payload offset. The caller then
     /// fills the payload: in place for [`BlockPlacement::Reused`], by
     /// appending exactly `payload` bytes for [`BlockPlacement::Appended`].
+    ///
+    /// Inlined into both callers: as a frame of its own it sat between
+    /// `alloc` and `free_chunk_for` at the bottom of every allocation, and
+    /// the 64 B it added put `flat-256.run` over its native stack ceiling.
+    #[inline(always)]
     fn place_block(&mut self, payload: usize, ceiling: usize) -> (ChunkOffset, BlockPlacement) {
         let ceiling = ceiling.min(ChunkOffset::NULL.0 as usize);
         // Impossible at ANY address: refuse before consulting lazy storage.
