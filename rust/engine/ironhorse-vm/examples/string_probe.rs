@@ -7,8 +7,10 @@
 //! Shapes: `plus_eq` (`s += 'x'` until `s` holds `units` code units),
 //! `template` (`s = \`${s}x\`` likewise), `join` (push `units` one-unit
 //! strings, then `a.join('')`), `tpl3` (one `\`${a}-${b}-${c}\`` of three
-//! `units / 3`-unit operands, 100 times), and `concat_const` (#1719's probe:
-//! `t = s + 'x'` with a 1,024-unit `s`, `units` times).
+//! `units / 3`-unit operands, 100 times), `concat_const` (#1719's probe:
+//! `t = s + 'x'` with a 1,024-unit `s`, `units` times), `short` (`t = 'abc' +
+//! 'def' + i`, below the rope threshold, `units` times) and `reread` (one
+//! 65,536-unit string built by a single `+`, then `charCodeAt` `units` times).
 use ironhorse_vm::{parse_symbols, Interp};
 use std::time::Instant;
 
@@ -28,6 +30,10 @@ fn source(shape: &str, units: usize) -> String {
         }
         "concat_const" => format!(
             "var s='x'.repeat(1024), t=''; for (var i=0;i<{units};i++) t = s + 'x'; t.length"
+        ),
+        "short" => format!("var t; for (var i=0;i<{units};i++) t = 'abc' + 'def' + i; t.length"),
+        "reread" => format!(
+            "var s='x'.repeat(65535) + 'y', n=0; for (var i=0;i<{units};i++) n += s.charCodeAt(i & 65535); n"
         ),
         other => panic!("unknown shape {other}"),
     }
