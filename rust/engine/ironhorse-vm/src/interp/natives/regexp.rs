@@ -744,10 +744,7 @@ impl Interp {
         };
         self.meter.tick_raw(REGEXP_MATCH_FRAME_METERING);
         let subject = self.to_string_slot(code, input)?;
-        let subject_units = match subject.value {
-            Payload::String(off) if subject.kind == Kind::String => self.str_units(off),
-            _ => unreachable!("ToString returns a String"),
-        };
+        let subject_units = self.str_slot_units(subject);
         let flags = self.regexp_flags_units(code, regexp_inst, regexp, false)?;
         let global = flags.contains(&(b'g' as u16));
         if !global {
@@ -780,10 +777,7 @@ impl Interp {
             self.array_generic_create_data_property(code, matches, count, match_string)?;
             count = count.saturating_add(1);
 
-            let empty = match match_string.value {
-                Payload::String(off) if match_string.kind == Kind::String => self.str_len(off) == 0,
-                _ => unreachable!("ToString returns a String"),
-            };
+            let empty = self.str_slot_len(&match_string) == Some(0);
             if empty {
                 let index = self.regexp_last_index_length(code, regexp_inst)?;
                 let next = Self::advance_string_index(&subject_units, index, full_unicode);
@@ -857,10 +851,7 @@ impl Interp {
             _ => return Err(self.catchable_type_error_msg("this: not an object".into())),
         };
         let subject = self.to_string_slot(code, input)?;
-        let subject_units = match subject.value {
-            Payload::String(off) if subject.kind == Kind::String => self.str_units(off),
-            _ => unreachable!("ToString returns a String"),
-        };
+        let subject_units = self.str_slot_units(subject);
 
         let constructor = self.regexp_species_constructor(code, regexp)?;
         let flags = self.regexp_flags_units(code, regexp_inst, regexp, false)?;
@@ -979,10 +970,7 @@ impl Interp {
             _ => return Err(self.catchable_type_error_msg("this: not an object".into())),
         };
         let subject = self.to_string_slot(code, input)?;
-        let subject_units = match subject.value {
-            Payload::String(off) if subject.kind == Kind::String => self.str_units(off),
-            _ => unreachable!("ToString returns a String"),
-        };
+        let subject_units = self.str_slot_units(subject);
         let constructor = self.regexp_species_constructor(code, regexp)?;
         let flags = self.regexp_flags_units(code, regexp_inst, regexp, false)?;
         let flags_slot = self.new_string_units(&flags);
@@ -1173,10 +1161,7 @@ impl Interp {
     ) -> Result<(Slot, Option<i32>), Step> {
         self.meter.tick_raw(REGEXP_EXEC_FRAME_METERING);
         let subject_slot = self.to_string_slot(code, arg0)?;
-        let subject_units = match subject_slot.value {
-            Payload::String(off) => self.str_units(off),
-            _ => Vec::new(),
-        };
+        let subject_units = self.str_slot_units(subject_slot);
         let (subject, offsets) = self.regexp_subject_bytes(&subject_units)?;
         // The declared named groups, one entry per UNIQUE name in name-slot
         // order — the `groups` object's own-key order. Duplicate names share a
@@ -1464,10 +1449,7 @@ impl Interp {
         search: Slot,
         replacement: Slot,
     ) -> Result<Slot, Step> {
-        let subject_units = match subject.value {
-            Payload::String(off) => self.str_units(off),
-            _ => unreachable!("replace subject was already converted to String"),
-        };
+        let subject_units = self.str_slot_units(subject);
         let search_units = self.to_string_units(code, search)?;
         let functional = self.is_callable_value(replacement);
         let replacement_units = if functional {
@@ -1525,10 +1507,7 @@ impl Interp {
         search: Slot,
         replacement: Slot,
     ) -> Result<Slot, Step> {
-        let subject_units = match subject.value {
-            Payload::String(off) => self.str_units(off),
-            _ => unreachable!("replaceAll subject was already converted to String"),
-        };
+        let subject_units = self.str_slot_units(subject);
         let search_units = self.to_string_units(code, search)?;
         let functional = self.is_callable_value(replacement);
         let replacement_units = if functional {
@@ -1736,10 +1715,7 @@ impl Interp {
         subject: Slot,
         replacement: Slot,
     ) -> Result<Slot, Step> {
-        let subject_units = match subject.value {
-            Payload::String(off) if subject.kind == Kind::String => self.str_units(off),
-            _ => unreachable!("RegExp @@replace subject was already converted to String"),
-        };
+        let subject_units = self.str_slot_units(subject);
         let functional = self.is_callable_value(replacement);
         let replacement_units = if functional {
             None
@@ -1819,10 +1795,7 @@ impl Interp {
 
             let matched = self.mop_get(code, result_inst, zero_id, result)?;
             let matched = self.to_string_slot(code, matched)?;
-            let matched_units = match matched.value {
-                Payload::String(off) => self.str_units(off),
-                _ => unreachable!("ToString returns a String slot"),
-            };
+            let matched_units = self.str_slot_units(matched);
             let index = self.mop_get(code, result_inst, index_id, result)?;
             let position = self.array_to_integer_or_infinity(code, index)?;
             let position = if position <= 0.0 {
@@ -1956,7 +1929,7 @@ impl Interp {
                         i += 1;
                     } else {
                         let capture = captures[capture - 1];
-                        if let Payload::String(off) = capture.value {
+                        if let Payload::String(off) = self.flat_slot(capture).value {
                             self.extend_work_scratch(&mut out, &self.str_units(off))?;
                         }
                         i += consumed;
@@ -2006,7 +1979,7 @@ impl Interp {
     /// array, or `None` when the group did not participate (its result element
     /// is `undefined`).
     pub(in crate::interp) fn regexp_capture_units(
-        &self,
+        &mut self,
         result: Slot,
         idx: usize,
     ) -> Option<Vec<u16>> {
@@ -2015,7 +1988,7 @@ impl Interp {
             _ => return None,
         };
         let item = self.arrays.get(&r)?.items().get(&(idx as u32)).copied()?;
-        match item.value {
+        match self.flat_slot(item).value {
             Payload::String(off) if item.kind == Kind::String => Some(self.str_units(off)),
             _ => None,
         }
@@ -2038,7 +2011,7 @@ impl Interp {
     /// recent matcher state) is required when a global replacement collects
     /// several matches before performing substitutions.
     pub(in crate::interp) fn regexp_named_capture_units(
-        &self,
+        &mut self,
         result: Slot,
         name: &str,
     ) -> Option<Vec<u16>> {
@@ -2051,7 +2024,7 @@ impl Interp {
         let value = self
             .ordinary_get_own_descriptor(groups, name_id)
             .and_then(|descriptor| descriptor.value)?;
-        match value {
+        match self.flat_slot(value) {
             Slot {
                 kind: Kind::String,
                 value: Payload::String(off),
@@ -2483,8 +2456,8 @@ impl Interp {
         if let Payload::Reference(r) = result.value {
             if let Some(a) = self.arrays.get(&r) {
                 if let Some(s) = a.items().get(&0) {
-                    if let Payload::String(off) = s.value {
-                        return self.str_len(off);
+                    if let Some(len) = self.str_slot_len(s) {
+                        return len;
                     }
                 }
             }
@@ -2698,7 +2671,7 @@ impl Interp {
         argc: usize,
         arg0: Slot,
     ) -> Result<Slot, Step> {
-        let Payload::String(off) = arg0.value else {
+        let Payload::String(off) = self.flat_slot(arg0).value else {
             return Err(self.catchable_type_error_msg("string: not a string".into()));
         };
         if argc < 1 || arg0.kind != Kind::String {

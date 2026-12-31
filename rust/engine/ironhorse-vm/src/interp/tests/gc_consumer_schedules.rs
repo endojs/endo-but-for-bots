@@ -2,8 +2,10 @@
 use crate::{parse_symbols, Interp, Slot};
 
 fn deliver(vm: &mut Interp) {
+    // Keep the same pressure event even when each append only allocates
+    // a 20-byte rope node and its short leaf.
     let (code, names) = ironhorse_compile::compile_atoms(
-        "var garbage=''; for(var i=0;i<100;i++){garbage=garbage+'abcdefgh';} garbage=null; 42",
+        "var garbage=''; for(var i=0;i<600;i++){garbage=garbage+'abcdefgh';} garbage=null; 42",
     )
     .unwrap();
     let code = vm.relink_crank(&code, &parse_symbols(&names)).unwrap();

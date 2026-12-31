@@ -571,7 +571,7 @@ impl Interp {
     #[inline(never)]
     fn json_raw_json(&mut self, code: &[u8], arg0: Slot) -> Result<Slot, Step> {
         let string = self.to_string_slot(code, arg0)?;
-        let Payload::String(offset) = string.value else {
+        let Payload::String(offset) = self.flat_slot(string).value else {
             unreachable!("ToString returned a non-string slot")
         };
         let units = self.str_units(offset);
@@ -701,7 +701,7 @@ impl Interp {
             let Some(key) = string else {
                 continue;
             };
-            let units = match key.value {
+            let units = match self.flat_slot(key).value {
                 Payload::String(offset) if key.kind == Kind::String => self.str_units(offset),
                 _ => continue,
             };
@@ -899,7 +899,7 @@ impl Interp {
         let id = self.intern_static_key("rawJSON");
         let text = self
             .find_property(object, id)
-            .map(|property| self.slots.get(property).value);
+            .map(|property| self.flat_slot(self.slots.get(property)).value);
         let Some(Payload::String(offset)) = text else {
             return Err(Step::Host(Halt::EngineInvariant("JSON.rawJSON:text")));
         };
@@ -991,7 +991,7 @@ impl Interp {
                 }
                 _ => Ok(JsonStrOpened::Value(None)),
             },
-            Kind::String => match value.value {
+            Kind::String => match self.flat_slot(value).value {
                 Payload::String(offset) => {
                     self.charge_and_check(JSON_STRINGIFY_SCALAR_METERING)?;
                     let units = self.str_units(offset);
@@ -1263,7 +1263,7 @@ impl Interp {
             if key.kind == Kind::Symbol {
                 continue;
             }
-            let units = match key.value {
+            let units = match self.flat_slot(key).value {
                 Payload::String(offset) if key.kind == Kind::String => self.str_units(offset),
                 _ => {
                     return Err(self.catchable_type_error_msg(

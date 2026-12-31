@@ -2142,7 +2142,7 @@ impl Interp {
                         .into(),
                     ));
                 }
-                if let Payload::String(string) = source.value {
+                if let Payload::String(string) = self.flat_slot(source).value {
                     let src_len = self.str_len(string) as u32;
                     if src_len > target_length.saturating_sub(offset) || offset > target_length {
                         return Err(self.catchable_range_error_msg("invalid offset".into()));
@@ -2209,7 +2209,7 @@ impl Interp {
     ) -> Result<Vec<u8>, Step> {
         if kind <= 1 {
             let primitive = self.to_primitive(code, value, false)?;
-            let u = match primitive.value {
+            let u = match self.flat_slot(primitive).value {
                 Payload::BigInt(_) | Payload::Boolean(_) => {
                     self.slot_to_bigint_u64(primitive).unwrap()
                 }
@@ -2238,7 +2238,7 @@ impl Interp {
         let primitive = self.to_primitive(code, value, false)?;
         let number = match primitive.kind {
             Kind::Integer | Kind::Number => primitive,
-            Kind::String => match primitive.value {
+            Kind::String => match self.flat_slot(primitive).value {
                 Payload::String(off) => Slot::number(self.str_number(off)),
                 _ => unreachable!(),
             },
@@ -2334,11 +2334,11 @@ impl Interp {
     /// iff `key` is a **String** value that canonically names the number `n`
     /// (10.4.5.1). A Symbol key — or any non-string — is never a numeric
     /// index (`None`), routing the integer-indexed MOP to ordinary behavior.
-    pub(in crate::interp) fn ta_numeric_index(&self, key: Slot) -> Option<f64> {
+    pub(in crate::interp) fn ta_numeric_index(&mut self, key: Slot) -> Option<f64> {
         if key.kind != Kind::String {
             return None;
         }
-        match key.value {
+        match self.flat_slot(key).value {
             Payload::String(off) => self
                 .str_scalar_text(off)
                 .as_deref()
@@ -2430,7 +2430,7 @@ impl Interp {
         let primitive = self.to_primitive(code, value, false)?;
         let num = match primitive.kind {
             Kind::Integer | Kind::Number => numeric_of(&primitive).unwrap_or(f64::NAN),
-            Kind::String => match primitive.value {
+            Kind::String => match self.flat_slot(primitive).value {
                 Payload::String(off) => self.str_number(off),
                 _ => unreachable!(),
             },

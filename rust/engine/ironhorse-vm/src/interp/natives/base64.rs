@@ -237,7 +237,7 @@ impl Interp {
          -> Result<Option<&'static str>, Step> {
             let id = vm.intern_static_key(key);
             let value = vm.mop_get(code, inst, id, options)?;
-            Ok(match value.value {
+            Ok(match vm.flat_slot(value).value {
                 _ if value.kind == Kind::Undefined => None,
                 Payload::String(off) if value.kind == Kind::String => {
                     let len = vm.str_len(off);
@@ -362,7 +362,7 @@ impl Interp {
         };
         let string_arg = |vm: &mut Self| {
             let value = arg(vm, 0);
-            match value.value {
+            match vm.flat_slot(value).value {
                 Payload::String(off) if value.kind == Kind::String => Ok(off),
                 _ => Err(vm.catchable_type_error_msg("string: not a string".into())),
             }

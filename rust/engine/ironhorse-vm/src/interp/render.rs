@@ -137,7 +137,9 @@ impl Interp {
     /// [`Self::render_into`]).
     fn render_leaf(&self, s: &Slot, depth: usize) -> Result<String, Step> {
         Ok(match s.value {
-            Payload::String(off) => self.str_text_lossy(off),
+            Payload::String(_) | Payload::Rope(_) => {
+                String::from_utf16_lossy(&self.diagnostic_units(*s))
+            }
             // A BigInt completion renders as its decimal magnitude (XS's
             // `String(aBigInt)`), no `n` suffix.
             Payload::BigInt(off) => {
@@ -487,9 +489,7 @@ impl Interp {
             if let Some(prop) = self.find_property(cur, tag_id) {
                 let slot = self.slots.get(prop);
                 if slot.kind == Kind::String {
-                    if let Payload::String(off) = slot.value {
-                        return Some(self.str_text_lossy(off));
-                    }
+                    return Some(String::from_utf16_lossy(&self.diagnostic_units(slot)));
                 }
                 return None;
             }

@@ -3438,7 +3438,7 @@ impl Interp {
         // neither skip the register clear nor change this guest verdict;
         // snapshot `tests/persist_gates.rs` checks the resulting boundary.
         let completed = halt == Halt::Return;
-        let completion = self.result;
+        let mut completion = self.result;
         // Dispatch owns the lifecycle verdict. Clear activation roots before
         // either host coercion; rendering reads the captured value and cannot
         // execute guest code or collect the heap.
@@ -3464,6 +3464,8 @@ impl Interp {
             self.direct_eval_hoist = false;
             self.strict = false;
             self.top_level_code = None;
+            completion = self.flat_slot(completion);
+            self.flatten_crank_strings();
         }
 
         // The oracle shim coerces the completion with `String(result)`
@@ -3924,7 +3926,7 @@ fn to_boolean(s: &Slot) -> bool {
         Payload::Boolean(b) => b,
         Payload::Integer(i) => i != 0,
         Payload::Number(n) => !(n == 0.0 || n.is_nan()),
-        Payload::String(_) => true, // Interp::truthy handles string contents first
+        Payload::String(_) | Payload::Rope(_) => true, // Interp::truthy handles string contents first
         Payload::Reference(_) => true,
         Payload::At(..) => true, // a transient key is never ToBoolean'd
         // A BigInt's zero-ness needs the digit chunk; [`Interp::truthy`]
