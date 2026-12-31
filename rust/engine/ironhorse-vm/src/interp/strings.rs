@@ -4,17 +4,8 @@ use super::*;
 /// The joined code-unit count at or past which `concat_add` makes a rope
 /// node instead of copying (designs/ironhorse-string-ropes.md § When
 /// `concat_add` makes a node). A node is 20 arena bytes plus a later copy,
-/// so a small result is cheaper to copy at once. The design's starting
-/// value; measured at 64, 128 and 256 with `examples/string_probe.rs` when
-/// the representation is switched on.
+/// so a small result is cheaper to copy at once.
 pub(crate) const ROPE_MIN_UNITS: usize = 128;
-
-/// Whether `concat_add` makes ropes. Off until every content-reading site
-/// flattens through `Interp::str_flat` and the crank-end walk lands (the
-/// design's § Flattening audit); the representation, `str_flat` and the
-/// arena helpers are in place and tested with the threshold passed
-/// explicitly.
-pub(crate) const ROPES_ENABLED: bool = false;
 
 impl Interp {
     /// The content bytes of a heap string (up to the C NUL terminator, or
@@ -146,27 +137,100 @@ impl Interp {
         }
     }
 
-    /// The flat chunk of a string slot: the one place a `Payload::Rope` is
-    /// unwrapped outside `concat_add`, `str_slot_len` and GC's assertion
-    /// (designs/ironhorse-string-ropes.md § Flattening). A rope is flattened
-    /// into one new chunk and the slot rewritten to `Payload::String`, so
-    /// the caller's copy reads flat from then on; nodes are never mutated,
-    /// so another slot holding the same rope flattens again. Charges
-    /// nothing: the units were charged at each `+`.
+    /// Flatten on first content read, without charging again. Copies of
+    /// the slot share the result for this crank. The node stays immutable.
     pub(super) fn str_flat(&mut self, s: &mut Slot) -> crate::value::ChunkOffset {
-        match s.value {
-            Payload::String(off) => off,
+        self.chunks.str_flat(s)
+    }
+
+    /// Normalize a copy before a payload match. Leave non-strings alone.
+    /// In particular, never do this just to dispatch on the value's kind.
+    #[inline]
+    pub(super) fn flat_slot(&mut self, mut slot: Slot) -> Slot {
+        if slot.is_rope() {
+            self.str_flat(&mut slot);
+        }
+        slot
+    }
+
+    /// Like `str_units` for a value known to be a string.
+    pub(super) fn str_slot_units(&mut self, mut slot: Slot) -> Vec<u16> {
+        let off = self.str_flat(&mut slot);
+        self.str_units(off)
+    }
+
+    /// A diagnostic can inspect a halted crank through &self. It cannot
+    /// allocate a guest chunk or change the halt. Flatten into host memory
+    /// in that case, decoding surrogate pairs across leaf boundaries.
+    pub(super) fn diagnostic_units(&self, slot: Slot) -> Vec<u16> {
+        match slot.value {
+            Payload::String(off) => self.str_units(off),
             Payload::Rope(node) => {
-                let off = self.chunks.flatten_rope(node);
-                s.value = Payload::String(off);
-                off
+                let mut units = Vec::new();
+                for leaf in self.chunks.rope_leaves(node) {
+                    let bytes = self.str_content(leaf);
+                    units.extend(
+                        bytes
+                            .chunks_exact(2)
+                            .map(|b| u16::from_be_bytes([b[0], b[1]])),
+                    );
+                }
+                units
             }
-            _ => unreachable!("str_flat on a non-string slot"),
+            _ => unreachable!("non-string diagnostic"),
         }
     }
 
-    /// [`Self::concat_add`] with the rope threshold a parameter, so a test
-    /// can build ropes while the representation is off by default.
+    /// Before admitting a checkpoint or collection, remove all live node
+    /// references. Every arena write dirties its page, so walking those
+    /// pages in order also avoids faulting unrelated lazy pages.
+    pub(super) fn flatten_crank_strings(&mut self) {
+        use crate::value::{SlotIndex, SLOTS_PER_PAGE};
+        if !self.chunks.ropes_pending() {
+            return;
+        }
+        for page in self.slots.dirty_pages() {
+            let start = page * SLOTS_PER_PAGE;
+            let end = start
+                .saturating_add(SLOTS_PER_PAGE)
+                .min(self.slots.capacity());
+            for i in start..end {
+                let index = SlotIndex(i);
+                if self.slots.is_free_index(index) {
+                    continue;
+                }
+                let mut slot = self.slots.get(index);
+                if slot.is_rope() {
+                    self.str_flat(&mut slot);
+                    *self.slots.get_mut(index) = slot;
+                }
+            }
+        }
+        // The same inventory that relocates external chunk holders covers
+        // arrays, Map values, saved frames and queued jobs. Its hash tables
+        // have no stable order. Allocate by node offset, then rewrite, so
+        // iteration order cannot affect chunk placement or a quota stop.
+        let mut pending = std::collections::BTreeMap::new();
+        self.visit_external_ropes(&mut |slot| {
+            if let Payload::Rope(node) = slot.value {
+                crate::value::preflight_host_growth(512);
+                pending.insert(node.0, *slot);
+            }
+        });
+        if !pending.is_empty() {
+            for slot in pending.values_mut() {
+                self.str_flat(slot);
+            }
+            self.visit_external_ropes(&mut |slot| {
+                if let Payload::Rope(node) = slot.value {
+                    slot.value = pending[&node.0].value;
+                }
+            });
+        }
+        self.chunks.finish_ropes();
+    }
+
+    /// The threshold is a parameter so tests can exercise small trees.
     #[cfg(test)]
     pub(super) fn concat_add_with_rope_threshold(&mut self, a: Slot, b: Slot, min_units: usize) {
         if !self.concat_strings(a, b, min_units) {
@@ -196,6 +260,15 @@ impl Interp {
             if b_units == 0 {
                 self.push(a);
                 return true;
+            }
+            // Even a shared tree must describe a representable string.
+            // Bound the length before narrowing it or walking any leaves.
+            let ceiling = self
+                .chunks
+                .ceiling()
+                .saturating_sub(crate::value::CHUNK_HEADER);
+            if units > ceiling / 2 {
+                crate::value::heap_exhausted();
             }
             let child = |s: &Slot| match s.value {
                 Payload::String(off) => (off, false, 0u8),
@@ -230,28 +303,16 @@ impl Interp {
     /// string/boolean/null/undefined is an interned or identity no-op with
     /// no allocation), and `fxConcatString` allocates the joined chunk
     /// `fxNewChunk(aSize + bSize + 1)`. The result is a new heap String,
-    /// flat below [`ROPE_MIN_UNITS`] and a rope node at or past it once
-    /// [`ROPES_ENABLED`] is set.
+    /// flat below [`ROPE_MIN_UNITS`] and a rope node at or past it.
     pub(super) fn concat_add(&mut self, a: Slot, b: Slot) {
-        let min_units = if ROPES_ENABLED {
-            ROPE_MIN_UNITS
-        } else {
-            usize::MAX
-        };
-        if self.concat_strings(a, b, min_units) {
+        if self.concat_strings(a, b, ROPE_MIN_UNITS) {
             return;
         }
-        let ua = self.to_string_units_metered(a);
-        let ub = self.to_string_units_metered(b);
-        // fxConcatString: one fxNewChunk over the joined code units. Metered by
-        // total code-unit length (`+1`, the re-based O(n) string weight; for
-        // ASCII operands this equals the old CESU-8 `aSize + bSize + 1`).
-        self.meter.tick_string((ua.len() + ub.len()) as u64);
-        let mut joined = Vec::with_capacity(ua.len() + ub.len());
-        joined.extend_from_slice(&ua);
-        joined.extend_from_slice(&ub);
-        let off = self.chunks.alloc(&units_to_be16(&joined));
-        self.push(Slot::of(Kind::String, Payload::String(off)));
+        // A mixed addition must not decode a growing string prefix each
+        // time. Render only the other operand, at the original meter sites.
+        let a = self.to_string_slot_metered(a);
+        let b = self.to_string_slot_metered(b);
+        self.concat_strings(a, b, ROPE_MIN_UNITS);
     }
 
     /// `ToString` of a primitive to its content bytes (no NUL), metering
@@ -282,12 +343,7 @@ impl Interp {
     /// retain their existing conversion/allocation charges.
     pub(super) fn to_string_units_metered(&mut self, s: Slot) -> Vec<u16> {
         let bytes = match s.value {
-            Payload::String(off) => return self.str_units(off),
-            Payload::Rope(_) => {
-                let mut s = s;
-                let off = self.str_flat(&mut s);
-                return self.str_units(off);
-            }
+            Payload::String(_) | Payload::Rope(_) => return self.str_slot_units(s),
             Payload::Integer(i) => {
                 let r = i.to_string().into_bytes();
                 // `fxToString`/`fxNumberToString` on a number renders into a
@@ -357,6 +413,139 @@ mod concat_tests {
 
     fn decodes() -> usize {
         string_decode_instrumentation::STRING_UNITS_CALLS.with(|count| count.get())
+    }
+
+    #[test]
+    fn rope_mixed_additions_and_reads_keep_utf16_units() {
+        let (result, _) = run_counting_decodes(
+            r"var s=''; for(var i=0;i<32768;i++) s+=1;
+              var t=s+'\ud83d'+'\ude00'+'\ud800';
+              var k=['1'.repeat(32768),'\ud83d\ude00\ud800'].join('');
+              var o={}; o[k]=42;
+              var switched=false; switch(t){case k: switched=true;}
+              [switched,t==k,t[32770].charCodeAt(0),o[t],t in o,
+               [k].indexOf(t),[t].includes(k),new Set([k]).has(t),
+               Symbol.for(t)===Symbol.for(k)].join('|')",
+        );
+        assert_eq!(result, "true|true|55296|42|true|0|true|true|true");
+    }
+
+    #[test]
+    fn rope_throw_renders_across_a_surrogate_boundary() {
+        let (code, symbols) = ironhorse_compile::compile_atoms(
+            r"var s=''; for(var i=0;i<32768;i++) s+='x';
+              throw s+'\ud83d'+'\ude00'",
+        )
+        .unwrap();
+        let mut vm = Interp::new();
+        vm.link_intrinsics(&crate::parse_symbols(&symbols));
+        let outcome = vm.run(&code);
+        let expected = format!("{}😀", "x".repeat(32768));
+        assert_eq!(outcome.halt.thrown_rendering(), Some(expected.as_str()));
+        assert!(!vm.is_quiescent());
+    }
+
+    #[test]
+    fn rope_chunks_are_flat_before_collection() {
+        let (code, symbols) = ironhorse_compile::compile_atoms(
+            "var s=''; for(var i=0;i<32768;i++) s+='x'; var a=[s+'y']; s[0]",
+        )
+        .unwrap();
+        let mut vm = Interp::new();
+        let code = vm
+            .relink_crank(&code, &crate::parse_symbols(&symbols))
+            .unwrap();
+        for _ in 0..2 {
+            let before = vm.chunks.byte_size();
+            let outcome = vm.run(&code);
+            assert!(outcome.completed, "{:?}", outcome.halt);
+            assert_eq!(outcome.result, "x");
+            assert!(vm.slots.records_iter().all(|slot| !slot.is_rope()));
+            // A node and a one-unit leaf per append, two final flat
+            // strings, and room for the initial flat prefix and setup.
+            assert!(vm.chunks.byte_size() - before < 2 * 1024 * 1024);
+            vm.collect_garbage().unwrap();
+            assert_eq!(
+                vm.global_string("a").unwrap(),
+                format!("{}y", "x".repeat(32768))
+            );
+        }
+    }
+
+    #[test]
+    fn rope_index_loop_reads_copies_of_the_same_binding() {
+        let (result, _) = run_counting_decodes(
+            "var s=''; for(var i=0;i<32768;i++) s+='x'; s+=s; var sum=0; \
+             for(var i=0;i<4096;i++) sum+=s.charCodeAt(i); sum",
+        );
+        assert_eq!(result, "491520");
+    }
+
+    #[test]
+    fn rope_append_preserves_length_and_every_unit() {
+        for n in [65_536, 1_048_576] {
+            let source = format!(
+                "var s=''; for(var i=0;i<{n};i++) s += (i%2 ? 'b' : 'a'); \
+                 s.length === {n} ? s : 'wrong length'"
+            );
+            let (actual, _) = run_counting_decodes(&source);
+            let expected = "ab".repeat(n / 2);
+            assert_eq!(actual.len(), n);
+            assert!(actual == expected);
+        }
+    }
+
+    #[test]
+    fn rope_content_reads_agree_with_a_flat_string() {
+        // Keep the original binding live across reads of its copies. The
+        // last unit distinguishes the two otherwise identical prefixes.
+        let (result, _) = run_counting_decodes(
+            "var s=''; for(var i=0;i<65535;i++) s+='x'; s+='y'; \
+             var flat=['x'.repeat(65535),'y'].join(''); var o={}; o[s]=42; \
+             var m=new Map(); m.set(s, 43); \
+             [s === flat, s !== flat.slice(1), s < 'z', s.charCodeAt(65535), \
+              o[flat], JSON.stringify(s).slice(-2), /xy$/.exec(s)[0], \
+              m.get(flat), m.get(s), new String(s)[65535]].join('|')",
+        );
+        assert_eq!(result, "true|true|true|121|42|y\"|xy|43|43|y");
+    }
+
+    #[test]
+    fn rope_length_and_strict_length_mismatch_allocate_nothing() {
+        let mut vm = Interp::new();
+        let part = string_slot(&mut vm, &[0x78; 256]);
+        vm.concat_add(part, part);
+        let rope = vm.stack.pop().unwrap();
+        assert!(rope.is_rope());
+        let before = vm.chunks.byte_size();
+        string_decode_instrumentation::STRING_UNITS_CALLS.with(|count| count.set(0));
+        assert_eq!(vm.str_slot_len(&rope), Some(512));
+        assert!(!vm.strict_equal(&rope, &part));
+        assert_eq!(vm.chunks.byte_size(), before);
+        assert_eq!(decodes(), 0);
+
+        let (mut first, mut second) = (rope, rope);
+        let flat = vm.str_flat(&mut first);
+        assert_eq!(vm.str_flat(&mut second), flat);
+        assert_eq!(vm.chunks.byte_size() - before, 4 + 2 * 512);
+    }
+
+    #[test]
+    fn rope_boundary_refusal_keeps_collection_closed() {
+        let mut vm = Interp::new();
+        let (code, symbols) = ironhorse_compile::compile_atoms("0").unwrap();
+        vm.link_intrinsics(&crate::parse_symbols(&symbols));
+        let part = string_slot(&mut vm, &[0x78; 4096]);
+        vm.concat_add(part, part);
+        let rope = vm.stack.pop().unwrap();
+        vm.slots.alloc(rope);
+        vm.set_chunk_ceiling(vm.chunks.byte_size() + 1024).unwrap();
+        assert_eq!(vm.run(&code).halt, Halt::HeapExhausted);
+        assert!(!vm.is_quiescent());
+        assert_eq!(
+            vm.collect_garbage(),
+            Err(crate::gc::GcAdmissionError::NotQuiescent)
+        );
     }
 
     #[test]
@@ -500,7 +689,7 @@ mod concat_tests {
         vm.concat_add_with_rope_threshold(ab, cd, 4);
         let rope = vm.stack.pop().unwrap();
         assert!(rope.is_rope());
-        // Below the threshold (none here: the default has ropes off), the
+        // Below the production threshold the
         // result is a flat copy whichever shape the operands have.
         vm.concat_add(rope, ab);
         let flat = vm.stack.pop().unwrap();
@@ -508,10 +697,10 @@ mod concat_tests {
             panic!("flat below the threshold")
         };
         assert_eq!(vm.str_units(off), [0x61, 0x62, 0x63, 0x64, 0x61, 0x62]);
-        // With the representation off, a long `+` stays flat.
+        // A long `+` takes the production rope path.
         let long = string_slot(&mut vm, &[0x78; 4096]);
         vm.concat_add(long, long);
-        assert!(matches!(vm.stack.pop().unwrap().value, Payload::String(_)));
+        assert!(vm.stack.pop().unwrap().is_rope());
     }
 
     #[test]

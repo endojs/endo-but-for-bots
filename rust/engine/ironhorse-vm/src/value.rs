@@ -2217,6 +2217,10 @@ enum BlockPlacement {
 }
 
 pub struct ChunkArena {
+    /// Present from the first node until all holders are flat. Offset
+    /// copies of one immutable node share its flat chunk. No entry for
+    /// intermediate nodes that are only ever concatenated.
+    rope_flats: Option<std::collections::BTreeMap<u32, ChunkOffset>>,
     ceiling: usize,
     commit_identity: Option<Rc<()>>,
     bytes: ChunkBytes,
@@ -2261,6 +2265,7 @@ impl ChunkArena {
             dirty: Vec::new(),
             unbacked: Vec::new(),
             free_chunks: RefCell::new(Some(FreeChunks::new())),
+            rope_flats: None,
             side_reserved: 0,
         }
     }
@@ -2282,6 +2287,7 @@ impl ChunkArena {
             dirty: vec![false; exts],
             unbacked: vec![false; exts],
             free_chunks: RefCell::new(None),
+            rope_flats: None,
             side_reserved: 0,
         }
     }
@@ -2697,22 +2703,22 @@ impl ChunkArena {
     /// fault nothing.
     pub fn alloc_joined(&mut self, leaves: &[ChunkOffset]) -> ChunkOffset {
         let mut total = 0usize;
-        let mut spans = Vec::new();
         for &leaf in leaves {
             let len = self.len_of(leaf);
             self.ensure_payload_resident(leaf);
             total = total
                 .checked_add(len)
                 .expect("chunk:address-space-exhausted");
-            spans.push((leaf.0 as usize, len));
         }
         let (off, placement) = self.place_block(total, ChunkOffset::NULL.0 as usize);
-        let start = off.0 as usize;
-        let bytes = self.bytes_mut();
-        // The sources are live blocks and the destination is a free block or
-        // the tail, so the ranges never overlap.
-        let mut at = start;
-        for (leaf, len) in spans {
+        // Re-read the now resident headers instead of keeping a second
+        // array of (start, length) pairs for a million one-unit leaves.
+        // The destination was free or appended, disjoint from every leaf.
+        let mut at = off.0 as usize;
+        for &source in leaves {
+            let len = self.len_of(source);
+            let leaf = source.0 as usize;
+            let bytes = self.bytes_mut();
             match placement {
                 BlockPlacement::Reused => bytes.copy_within(leaf..leaf + len, at),
                 BlockPlacement::Appended => bytes.extend_from_within(leaf..leaf + len),
@@ -2727,7 +2733,40 @@ impl ChunkArena {
     /// XS charges `fxConcatString`, and a node is a representation the meter
     /// does not see.
     pub fn alloc_rope_node(&mut self, node: RopeNode) -> ChunkOffset {
+        self.rope_flats.get_or_insert_default();
         self.alloc(&node.to_bytes())
+    }
+
+    pub(crate) fn ropes_pending(&self) -> bool {
+        self.rope_flats.is_some()
+    }
+
+    pub(crate) fn finish_ropes(&mut self) {
+        self.rope_flats = None;
+    }
+
+    /// The arena half of Interp::str_flat. It can also be called while
+    /// borrowing the array whose elements are being read.
+    pub(crate) fn str_flat(&mut self, slot: &mut Slot) -> ChunkOffset {
+        match slot.value {
+            Payload::String(off) => off,
+            Payload::Rope(node) => {
+                let cached = self.rope_flats.as_ref().and_then(|map| map.get(&node.0));
+                let off = match cached {
+                    Some(&off) => off,
+                    None => {
+                        let off = self.flatten_rope(node);
+                        // Allow a BTreeMap node split as for bulk item storage.
+                        preflight_host_growth(512);
+                        self.rope_flats.get_or_insert_default().insert(node.0, off);
+                        off
+                    }
+                };
+                slot.value = Payload::String(off);
+                off
+            }
+            _ => unreachable!("str_flat on a non-string slot"),
+        }
     }
 
     /// Decode the rope node whose payload begins at `off`.
@@ -2744,10 +2783,16 @@ impl ChunkArena {
         stack.push((off, true));
         while let Some((at, is_node)) = stack.pop() {
             if !is_node {
+                if leaves.try_reserve(1).is_err() {
+                    host_allocation_failed();
+                }
                 leaves.push(at);
                 continue;
             }
             let node = self.rope_node(at);
+            if stack.try_reserve(2).is_err() {
+                host_allocation_failed();
+            }
             stack.push((node.right, node.right_is_node));
             stack.push((node.left, node.left_is_node));
         }
@@ -2760,6 +2805,12 @@ impl ChunkArena {
     /// checkpoint does not depend on whether a string was built flat or as a
     /// rope flattened at the same point. The node chunks are left for GC.
     pub fn flatten_rope(&mut self, off: ChunkOffset) -> ChunkOffset {
+        // Repeated self-concatenation can name exponentially many leaves
+        // with a few nodes. Refuse before expanding a tree that cannot fit.
+        let units = self.rope_node(off).units as usize;
+        if !self.can_allocate(units.saturating_mul(2)) {
+            heap_exhausted();
+        }
         let leaves = self.rope_leaves(off);
         self.alloc_joined(&leaves)
     }
@@ -3299,6 +3350,7 @@ impl ChunkArena {
             dirty: vec![false; exts],
             unbacked: vec![false; exts],
             free_chunks: RefCell::new(None),
+            rope_flats: None,
             side_reserved: 0,
         }
     }

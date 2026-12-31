@@ -31,7 +31,7 @@ impl Interp {
             let holder = match iterable.value {
                 Payload::Reference(_) if iterable.kind == Kind::Symbol => self.symbol_proto,
                 Payload::Reference(instance) => instance,
-                Payload::String(_) if iterable.kind == Kind::String => self.string_proto,
+                _ if iterable.kind == Kind::String => self.string_proto,
                 Payload::Integer(_) | Payload::Number(_) => self.number_proto,
                 Payload::BigInt(_) => self.bigint_proto,
                 _ if iterable.kind == Kind::Boolean => self.boolean_proto,
@@ -85,7 +85,7 @@ impl Interp {
             self.push(wrapper);
             return Ok(());
         }
-        match iterable.value {
+        match self.flat_slot(iterable).value {
             Payload::Reference(i) if self.arrays.contains_key(&i) => {
                 self.meter.tick_raw(FOR_OF_GET_ITERATOR_METERING);
                 let it = self.make_array_iterator(i, 0);

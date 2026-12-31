@@ -504,6 +504,7 @@ impl Interp {
         }
         self.publish_unhandled_rejection();
         self.reset_activation();
+        self.flatten_crank_strings();
         Ok(completion)
     }
 

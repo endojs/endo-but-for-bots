@@ -30,7 +30,7 @@ impl Interp {
         };
         let receiver = Slot::of(Kind::Reference, Payload::Reference(inst));
         let value = self.mop_get(code, inst, tag_id, receiver)?;
-        Ok(match value {
+        Ok(match self.flat_slot(value) {
             Slot {
                 kind: Kind::String,
                 value: Payload::String(off),
@@ -181,7 +181,7 @@ impl Interp {
     }
 
     /// ECMAScript SameValue, including NaN equality and distinct signed zeros.
-    pub(in crate::interp) fn same_value(&self, left: Slot, right: Slot) -> bool {
+    pub(in crate::interp) fn same_value(&mut self, left: Slot, right: Slot) -> bool {
         match (numeric_of(&left), numeric_of(&right)) {
             (Some(a), Some(b)) => (a.is_nan() && b.is_nan()) || a.to_bits() == b.to_bits(),
             _ => self.strict_equal(&left, &right),

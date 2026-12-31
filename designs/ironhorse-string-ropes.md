@@ -5,17 +5,15 @@
 | **Created** | 2026-12-30 |
 | **Updated** | 2026-12-31 |
 | **Author** | Kris Kowal (prompted) |
-| **Status** | **Designed, measured; prototype part 2 landed (representation off); flattening sites and switch-on pending** |
+| **Status** | **Prototype enabled at 128 units. Parity checks pending.** |
 
 ## Status
 
-Stage 1 of the shepherd regimen: measured and designed on the head of
-https://github.com/endojs/endo-but-for-bots/pull/1719 (`47907ccae671`, which
-is `llm` `8fdf259a52` plus the arena-to-arena `alloc_concat`), with no
-prototype yet. The measurements say a rope is worth building (§ Measurements);
-the design finds no parity or consensus blocker (§ Parity and consensus), so
-the prototype is the next part. Kris asked for this with the press to merge
-#1719: "give the mentat discretion to implement ropes."
+Part 1 measured and designed ropes on the head of
+https://github.com/endojs/endo-but-for-bots/pull/1719 (`47907ccae671`).
+Part 2 added the representation. Part 3 enabled it after auditing the
+read sites and measuring three thresholds. Part 4 owns the test262,
+hardened262 and XS oracle checks.
 
 ## Problem
 
@@ -61,9 +59,8 @@ which is the shape of a denial of service in a metered engine, as
 
 `join` is linear (15.2x the 64 K time for 15.3x the units) and needs no rope.
 `tpl3` and `concat_const` are linear in time but exhaust the arena at 1 M,
-because each iteration's result (2 MiB, 2 KiB) stays until the crank ends: a
-rope defers that copy but does not remove it, so those two shapes are fixed by
-collecting within a crank, not by this design (§ Out of scope).
+because each iteration's result (2 MiB, 2 KiB) stays until the crank ends.
+The prototype measurements below revisit how many copies each shape needs.
 
 **Verdict:** the loop shapes (`plus_eq`, `template`) are quadratic in practice
 and the arena copy does not dominate them; the arena *allocation* does, and
@@ -107,7 +104,58 @@ only the `meter_raw` column is a gate:
 
 Both `HeapExhausted` columns are the same halt as before: with the
 representation off nothing observable moves, which is what the part was to
-prove. Switching ropes on (part 3) owes this table again.
+prove.
+
+### Prototype, part 3 (ropes on)
+
+The control was part 2 at `fe78e81e77d25516faba338d0ea0d95bcf75f17d`.
+Both builds used the release `string_probe`, `RUST_MIN_STACK=33554432`
+and the default ceiling. The sizes are 1,000, 65,536 and 1,048,576.
+Each cell gives the median of three runs in milliseconds on a shared
+host, first the control and then ropes at 128 units. A dash means the
+control halted with `HeapExhausted`.
+
+| Shape | 1 K off / on | 64 K off / on | 1 M off / on |
+|---|---:|---:|---:|
+| `plus_eq` | 0.8 / 0.5 | — / 30.8 | — / 509.5 |
+| `template` | 1.2 / 0.6 | — / 36.2 | — / 568.5 |
+| `join` | 1.1 / 0.9 | 62.7 / 58.4 | 1002.5 / 958.2 |
+| `tpl3` | 0.2 / 0.1 | 10.2 / 0.3 | — / 3.6 |
+| `concat_const` | 0.9 / 0.5 | 59.8 / 30.4 | — / 496.0 |
+
+The 64 K `+=` loop took less time than the old 16,000-unit loop
+(60.3 ms in this run, 54.3 ms at #1719). From 64 K to 1 M, the input grew
+16-fold. Elapsed time grew 16.5-fold for `+=` and 15.7-fold for the
+template. Even `tpl3` and `concat_const` finish at 1 M. Each iteration
+overwrites the previous result before anything needs its contents, so
+most of those results cost only nodes.
+
+Exact `meter_raw` with ropes follows. All nine successful control cells
+had the same raw count and result. The six previously exhausted cells
+have no control count. All six successful sizes in the original `+=`
+slope table also matched exactly, including 20,578,297,312 at 16,000.
+
+| Shape | 1 K | 64 K | 1 M |
+|---|---:|---:|---:|
+| `plus_eq` | 1280842312 | 85904640352 | 1889835141472 |
+| `template` | 1477994312 | 100939909472 | 2645795522912 |
+| `join` | 1593253968 | 171839802792 | 19242053946792 |
+| `tpl3` | 247663608 | 1330900368 | 17831226768 |
+| `concat_const` | 1299049768 | 83842142632 | 1341173895592 |
+
+For the threshold comparison, each cell is the median of three probe
+medians (three runs each) in milliseconds, varying the run order.
+The result and raw count agreed at every threshold. Differences varied
+by size and shape, so the prototype keeps the proposed 128 units.
+
+| Shape | Size | 64 units | 128 units | 256 units |
+|---|---:|---:|---:|---:|
+| `plus_eq` | 1 K | 0.5 | 0.6 | 0.5 |
+| `plus_eq` | 64 K | 33.9 | 36.8 | 35.1 |
+| `plus_eq` | 1 M | 532.6 | 552.5 | 514.0 |
+| `template` | 1 K | 0.6 | 0.6 | 0.7 |
+| `template` | 64 K | 38.0 | 40.4 | 36.2 |
+| `template` | 1 M | 593.8 | 579.8 | 583.9 |
 
 ## Design
 
@@ -143,9 +191,11 @@ wildcard matches that would **misclassify a rope as a non-string** (a
 `TypeError`, a wrong `ToString`, a miss in a `Map`) rather than panic. So the
 prototype's audit is that grep, site by site, with a rule that makes it
 mechanical: a site under `Kind::String` reads the offset through one helper,
-`str_flat(&mut self, &mut Slot) -> ChunkOffset`, which flattens a rope and is
-the only place `Payload::Rope` is unwrapped outside `concat_add`, `length`
-and GC's assertion. The parity lanes are the net for a missed site (§ Parity
+`str_flat(&mut self, &mut Slot) -> ChunkOffset`, which flattens a rope and
+rewrites the caller's slot. `flat_slot` does this on a copy before a
+payload match. Wrapper data, symbol descriptions, property keys and
+collection keys enter their tables flat so readers with a shared borrow
+can use the offset directly. The parity lanes are the net for a missed site (§ Parity
 and consensus). `Kind::String` is unchanged, so `typeof`, kind checks,
 `ToPrimitive` and property-key coercion see a string.
 
@@ -154,30 +204,30 @@ and consensus). `Kind::String` is unchanged, so `typeof`, kind checks,
 Both operands strings (after today's `ToString` of a non-string, which
 renders a fresh flat string first), and `a_units + b_units >= ROPE_MIN_UNITS`.
 Below the threshold it copies as #1719 does; the `alloc_concat` fast path
-stays as the small case. Start at `ROPE_MIN_UNITS = 128`: a node is 20 bytes
-plus a later copy, so a result under about 64 units is cheaper to copy at
-once; measure 64, 128 and 256 with the probe before fixing it. The empty
-string operand returns the other operand unchanged (XS returns the
-non-empty one too). Either operand may itself be a rope; the node points at
-it without flattening, and `units` and `depth` are read from it.
+stays as the small case. The measured threshold is 128 units (§ Measurements).
+At or above that threshold an empty operand returns the other one
+unchanged. Either operand may itself be a rope. The node points at it
+without flattening and reads its `units` and `depth` directly.
 
 ### Flattening
 
-`flatten(&mut self, slot: &mut Slot) -> ChunkOffset`: if the slot is a rope,
-walk the tree iteratively (explicit stack, right child pushed first) to the
-ordered leaf offsets, fault every leaf resident, then allocate one block of
-`2 * units` bytes with `place_block` and copy each leaf in with `copy_within`
-or `extend_from_within`, generalizing `alloc_concat` to n sources. The
-result lands exactly where `alloc` of the joined bytes would, so a checkpoint
-does not depend on whether a string was built flat or as a rope and then
-flattened at the same point. The slot is rewritten to `Payload::String(flat)`
-so the caller's copy reads flat from then on; nodes are never mutated
-(§ Determinism), so another slot holding the same rope flattens again. A
-memoizing forward pointer inside the node is a later optimization, taken only
-if a measurement shows repeated flattening of shared ropes.
+`str_flat(&mut self, slot: &mut Slot) -> ChunkOffset` delegates to the
+chunk arena so the array join path can borrow the array separately.
+On a miss, check that the flat chunk can fit before expanding a shared
+tree. Walk iteratively, pushing the right child first. Fault every leaf
+resident before borrowing mutable bytes. `alloc_joined` places one
+block for all the UTF-16BE code units and copies in leaf order, using
+the same free-block and tail paths as `alloc_concat`.
 
-**Flattening points.** Everything that reads content flattens first; only
-`length` and `concat` do not:
+A binding load copies its slot. Rewriting that copy alone made 4,096
+`charCodeAt` calls on a 65,536-unit string halt with `HeapExhausted`.
+The arena now remembers the flat offset by immutable node offset for
+the rest of this crank. Only nodes actually flattened get entries.
+Copies reuse the same flat chunk. The cache goes away before GC can
+move either offset.
+
+**Flattening points.** Content reads need flat strings. Length, truth
+tests and concatenation can use the node header.
 
 - property-key coercion (`to_property_key_slot`, `interp/property/keys.rs`),
   so keys stay flat and interning is unchanged;
@@ -189,28 +239,33 @@ if a measurement shows repeated flattening of shared ropes.
   `collection.rs`, `dispatch.rs`), `charCodeAt`-class reads included:
   `str_unit_at` stays O(1) **after** the flatten, and a rope that is read one
   unit at a time flattens once at its first read;
-- `str_text_lossy`, host completion rendering (`render.rs`, `host.rs`), host
-  transfers and `shared_persist.rs`;
-- **crank end**: before the quiescent boundary where GC, checkpoint and
-  snapshot run, a slot-arena walk flattens every rope slot. No rope survives
-  a crank, so the snapshot image, the dirty bitmap's checkpoint, GC
-  compaction and the format (`IRONHORSE_FORMAT_VERSION`, 26) see only flat
-  strings and need no change.
+- host transfers and completed values flatten before exposure. Read-only
+  diagnostics, including an uncaught throw, can inspect an unfinished crank.
+  They join the UTF-16 units in host memory before decoding, so a surrogate
+  pair may straddle leaves and rendering cannot allocate a guest chunk or
+  replace the throw with a quota failure. Shared restore reconstructs
+  function names from validated flat chunks.
+- At crank end, visit occupied slots on dirty pages in ascending slot order.
+  Every slot write dirties its page, so untouched lazy pages stay cold.
+  Then use the GC inventory to find slots outside the arena, including
+  array elements, Map values, promises and saved frames. Flatten remaining
+  nodes in offset order and rewrite the holders in a second pass. This
+  keeps allocation independent of hash table order. Native delivery and
+  shared collection use the same boundary. A refusal leaves GC closed.
 
-The rope therefore lives only inside one crank, which is exactly where the
-`+=` loop lives. A rope kept in a heap property is copied once at crank end,
-linear, which is what XS would have paid at the last `+`.
+No live node reaches GC, checkpoint or snapshot. Unreachable node bytes
+are ordinary arena garbage until GC reclaims them. The slot codec still
+rejects ropes and the snapshot format stays unchanged.
 
 ### Depth and rebalancing
 
-No walk is recursive (flatten, the GC fallback below, and `units` are
-iterative or O(1)), so depth is not a safety bound. A left-deep `+=` loop of
-n iterations makes a chain of depth n; with iterative walks that costs n
-node reads at the one flatten, which is linear and acceptable. Boehm-style
-rebalancing is therefore **not** in the prototype; `depth` is stored so a
-later change can trigger it, and so a test can assert the shape. The one
-bound that matters is the arena ceiling: a flatten that does not fit halts
-with `HeapExhausted` where today the last `+` would, no earlier.
+A left-deep chain of n appends takes n node reads at the final flatten.
+The walk uses an explicit stack, and the length is available directly.
+The prototype stores a saturating depth for diagnostics and leaves
+rebalancing for later. The joined length cannot exceed the largest
+flat chunk the ceiling allows. A later flatten can still halt with
+`HeapExhausted` if there is no space for the result alongside the nodes
+and other live data.
 
 ### Metering
 
@@ -288,16 +343,19 @@ In `concat_tests` style, each failing without the change:
 
 ## Out of scope
 
-- Collecting within a crank, which is what would fix `tpl3`, `concat_const`
-  and every other shape that merely allocates a lot; that is a GC admission
-  change, separate from this design.
-- Rebalancing and memoized flattening (§ Depth, § Flattening): follow-ons on
-  measurement.
+- Collecting within a crank. Workloads that read or retain every
+  intermediate string can still exhaust the arena.
+- Rebalancing (§ Depth and rebalancing).
+
 - `String.prototype.repeat`, `padStart` and `Array.prototype.join`: linear
   already.
 
 ## Decision log
 
+- 2026-12-31 — Part 3 enabled ropes at 128 units, with a per-crank
+  cache for copied slots and a deterministic walk of external holders
+  after the slot walk. The GC pressure fixture now makes 600 appends
+  to reach the same pressure threshold with cheaper intermediate strings.
 - 2026-12-31: part 2 landed the representation off by default, so each
   commit passes the engine lane alone while the 183-site flattening audit,
   the crank-end walk and the switch-on wait for part 3; a `ROPES_ENABLED`
