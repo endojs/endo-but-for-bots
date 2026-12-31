@@ -1493,13 +1493,23 @@ pub(crate) fn partition_math_value(opts: &NfResolved, value: &MathValue) -> Vec<
     apply_style_pattern(opts, parts)
 }
 
-/// Append the percent sign for a percent-style number (en/latin placement:
-/// suffix with no space).
+/// Append the percent sign for a percent-style number: a suffix with no space
+/// (CLDR `#,##0%`), or after a no-break space where the locale's pattern is
+/// `#,##0\u{a0}%`.
 fn with_percent_suffix(opts: &NfResolved, mut parts: Vec<Part>) -> Vec<Part> {
     if opts.style == Style::Percent {
+        if percent_sign_is_spaced(&opts.locale) {
+            parts.push(Part::new(PartType::Literal, "\u{a0}"));
+        }
         parts.push(Part::new(PartType::PercentSign, "%"));
     }
     parts
+}
+
+/// Whether the locale's CLDR percent pattern puts a no-break space before the
+/// sign: German (`#,##0\u{a0}%`), but not Swiss German (`de_CH`, `#,##0%`).
+fn percent_sign_is_spaced(locale: &str) -> bool {
+    locale_language(locale) == "de" && locale_region(locale).as_deref() != Some("CH")
 }
 
 /// Apply the frozen locale profile's resolved currency or unit pattern to an
@@ -2489,5 +2499,37 @@ mod tests {
         assert_eq!(format_to_string(&always, 1234.0), "1\u{a0}234");
         // Brazilian Portuguese is unchanged.
         assert_eq!(format_to_string(&decimal("pt-BR"), 1234.0), "1.234");
+    }
+
+    #[test]
+    fn german_percent_sign_follows_a_no_break_space() {
+        let mut f = decimal("de-DE");
+        f.style = Style::Percent;
+        assert_eq!(format_to_string(&f, 0.2), "20\u{a0}%");
+        assert_eq!(format_to_string(&f, -0.2), "-20\u{a0}%");
+        assert_eq!(format_to_string(&f, 12.345), "1.234,5\u{a0}%");
+        assert_eq!(
+            format_bigint_to_string(&f, false, "88776655"),
+            "8.877.665.500\u{a0}%"
+        );
+        let parts: Vec<(&str, String)> = partition_number(&f, 0.5)
+            .into_iter()
+            .map(|part| (part.kind.as_str(), part.value))
+            .collect();
+        assert_eq!(
+            parts,
+            vec![
+                ("integer", "50".to_string()),
+                ("literal", "\u{a0}".to_string()),
+                ("percentSign", "%".to_string()),
+            ]
+        );
+        // Swiss German and English keep the sign against the number.
+        let mut swiss = decimal("de-CH");
+        swiss.style = Style::Percent;
+        assert_eq!(format_to_string(&swiss, 0.2), "20%");
+        let mut english = decimal("en-US");
+        english.style = Style::Percent;
+        assert_eq!(format_to_string(&english, 0.2), "20%");
     }
 }
