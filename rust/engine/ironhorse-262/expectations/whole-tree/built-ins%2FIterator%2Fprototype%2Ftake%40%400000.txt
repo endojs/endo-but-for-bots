@@ -1,8 +1,8 @@
 # engine=ironhorse features=default corpus=built-ins/Iterator/prototype/take tip=be13516fb6441b950ba8a3df97eb34062c186972
-built-ins/Iterator/prototype/take/argument-effect-order.js sloppy skip:shared-test262-failure
-built-ins/Iterator/prototype/take/argument-effect-order.js strict skip:shared-test262-failure
-built-ins/Iterator/prototype/take/argument-validation-failure-closes-underlying.js sloppy skip:shared-test262-failure
-built-ins/Iterator/prototype/take/argument-validation-failure-closes-underlying.js strict skip:shared-test262-failure
+built-ins/Iterator/prototype/take/argument-effect-order.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected a RangeError to be thrown but no exception was thrown at all"
+built-ins/Iterator/prototype/take/argument-effect-order.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected a RangeError to be thrown but no exception was thrown at all"
+built-ins/Iterator/prototype/take/argument-validation-failure-closes-underlying.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected a RangeError but got a Test262Error"
+built-ins/Iterator/prototype/take/argument-validation-failure-closes-underlying.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected a RangeError but got a Test262Error"
 built-ins/Iterator/prototype/take/callable.js sloppy pass
 built-ins/Iterator/prototype/take/callable.js strict pass
 built-ins/Iterator/prototype/take/exhaustion-calls-return.js sloppy pass
@@ -21,8 +21,8 @@ built-ins/Iterator/prototype/take/limit-greater-than-or-equal-to-total.js sloppy
 built-ins/Iterator/prototype/take/limit-greater-than-or-equal-to-total.js strict pass
 built-ins/Iterator/prototype/take/limit-less-than-total.js sloppy pass
 built-ins/Iterator/prototype/take/limit-less-than-total.js strict pass
-built-ins/Iterator/prototype/take/limit-rangeerror.js sloppy skip:shared-test262-failure
-built-ins/Iterator/prototype/take/limit-rangeerror.js strict skip:shared-test262-failure
+built-ins/Iterator/prototype/take/limit-rangeerror.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected a RangeError to be thrown but no exception was thrown at all"
+built-ins/Iterator/prototype/take/limit-rangeerror.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected a RangeError to be thrown but no exception was thrown at all"
 built-ins/Iterator/prototype/take/limit-tonumber-throws.js sloppy pass
 built-ins/Iterator/prototype/take/limit-tonumber-throws.js strict pass
 built-ins/Iterator/prototype/take/limit-tonumber.js sloppy pass

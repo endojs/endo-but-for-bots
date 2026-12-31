@@ -1389,8 +1389,11 @@ impl Interp {
                 // ToIntegerOrInfinity: truncate toward zero, keeping infinities.
                 // `-0.5` truncates to `-0`, which is NOT negative, so it is the
                 // accepted zero limit rather than a RangeError.
+                // A finite limit above 2^53 - 1 is a RangeError too (the
+                // checks run before GetIteratorDirect, so `next` stays
+                // unread); +Infinity remains the unbounded limit.
                 let limit = limit.trunc();
-                if limit < 0.0 {
+                if limit < 0.0 || (limit.is_finite() && limit > 9_007_199_254_740_991.0) {
                     let error = self.internal_error("RangeError", "invalid count".into());
                     return Ok(Err(self.array_from_close(code, iterator, error)?));
                 }

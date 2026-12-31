@@ -1743,12 +1743,6 @@ built-ins/Iterator/prototype/chunks/underlying-iterator-closed-in-parallel.js:sl
 built-ins/Iterator/prototype/chunks/underlying-iterator-closed-in-parallel.js:strict
 built-ins/Iterator/prototype/chunks/yields-distinct-arrays.js:sloppy
 built-ins/Iterator/prototype/chunks/yields-distinct-arrays.js:strict
-built-ins/Iterator/prototype/drop/argument-effect-order.js:sloppy
-built-ins/Iterator/prototype/drop/argument-effect-order.js:strict
-built-ins/Iterator/prototype/drop/argument-validation-failure-closes-underlying.js:sloppy
-built-ins/Iterator/prototype/drop/argument-validation-failure-closes-underlying.js:strict
-built-ins/Iterator/prototype/drop/limit-rangeerror.js:sloppy
-built-ins/Iterator/prototype/drop/limit-rangeerror.js:strict
 built-ins/Iterator/prototype/includes/argument-effect-order.js:sloppy
 built-ins/Iterator/prototype/includes/argument-effect-order.js:strict
 built-ins/Iterator/prototype/includes/argument-validation-failure-closes-underlying.js:sloppy
@@ -1861,12 +1855,6 @@ built-ins/Iterator/prototype/join/results-nonempty-separator.js:sloppy
 built-ins/Iterator/prototype/join/results-nonempty-separator.js:strict
 built-ins/Iterator/prototype/join/separator-tostring.js:sloppy
 built-ins/Iterator/prototype/join/separator-tostring.js:strict
-built-ins/Iterator/prototype/take/argument-effect-order.js:sloppy
-built-ins/Iterator/prototype/take/argument-effect-order.js:strict
-built-ins/Iterator/prototype/take/argument-validation-failure-closes-underlying.js:sloppy
-built-ins/Iterator/prototype/take/argument-validation-failure-closes-underlying.js:strict
-built-ins/Iterator/prototype/take/limit-rangeerror.js:sloppy
-built-ins/Iterator/prototype/take/limit-rangeerror.js:strict
 built-ins/Iterator/prototype/windows/argument-effect-order.js:sloppy
 built-ins/Iterator/prototype/windows/argument-effect-order.js:strict
 built-ins/Iterator/prototype/windows/argument-validation-failure-close-throws.js:sloppy

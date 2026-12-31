@@ -300,3 +300,29 @@ fn lazy_helpers_match_the_generated_node_matrix() {
         assert_eq!(run(probe), expected, "{probe}");
     }
 }
+
+/// `take` and `drop` refuse a finite limit above 2^53 - 1 with a RangeError,
+/// like a negative or NaN one: the receiver is closed and `next` is never
+/// read. `Number.MAX_SAFE_INTEGER` itself and `Infinity` stay accepted
+/// (test262 `built-ins/Iterator/prototype/{take,drop}/limit-rangeerror.js`).
+#[test]
+fn take_and_drop_refuse_a_limit_above_max_safe_integer() {
+    for helper in ["take", "drop"] {
+        for (limit, expected) in [
+            (
+                "Number.MAX_SAFE_INTEGER + 1",
+                "RangeError:closed:next-unread",
+            ),
+            ("2 ** 64", "RangeError:closed:next-unread"),
+            ("Number.MAX_VALUE", "RangeError:closed:next-unread"),
+            ("Number.MAX_SAFE_INTEGER", "created:open:next-read"),
+            ("Infinity", "created:open:next-read"),
+            ("-Infinity", "RangeError:closed:next-unread"),
+        ] {
+            let probe = format!(
+                r#"(()=>{{let closed='open',read='next-unread';const it={{__proto__:Iterator.prototype,get next(){{read='next-read';return function(){{return{{done:true}}}}}},return(){{closed='closed';return{{}}}}}};let made;try{{it.{helper}({limit});made='created'}}catch(e){{made=e.constructor.name}}return made+':'+closed+':'+read}})()"#
+            );
+            assert_eq!(run(&probe), expected, "{probe}");
+        }
+    }
+}
