@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Created** | 2026-12-30 |
-| **Updated** | 2026-12-30 |
+| **Updated** | 2026-12-31 |
 | **Author** | Kris Kowal (prompted) |
-| **Status** | **Designed, measured; prototype pending** |
+| **Status** | **Designed, measured; prototype part 2 landed (representation off); flattening sites and switch-on pending** |
 
 ## Status
 
@@ -68,6 +68,46 @@ collecting within a crank, not by this design (§ Out of scope).
 **Verdict:** the loop shapes (`plus_eq`, `template`) are quadratic in practice
 and the arena copy does not dominate them; the arena *allocation* does, and
 it halts the crank. A rope makes both linear. Proceed to the prototype.
+
+### Prototype, part 2 (representation off)
+
+Part 2 (`build-ironhorse-string-ropes-20261230-2-prototype`) landed the rope
+representation with `ROPES_ENABLED = false`: `Payload::Rope`, the 16-byte
+`RopeNode`, `ChunkArena::alloc_joined` (the n-leaf `alloc_concat`),
+`flatten_rope`, `Interp::str_flat`, `str_slot_len`, the threshold-taking
+`concat_add` and the GC `debug_assert!`, tested in `concat_tests` with the
+threshold passed explicitly. The census above counted the exhaustive
+matches inside `ironhorse-vm`; a sixth is `encode_payload` in
+`ironhorse-snapshot/src/slot_codec.rs`, which now refuses a rope
+(`unreachable!`), the image format having no tag for one. Part 3 should
+grep `Payload::String(` across the whole `rust/engine` workspace, not the
+one crate. Two more things the engine lane, not the unit tests, caught:
+`tests/allocation_admission_audit.rs` exempts only `fn concat_add`'s body
+from its raw-reservation scan, so the decode path stays in that body and
+the string case is a helper, and the arena helpers use no sized `vec!`. The probe at the branch tip before
+(`d1002360f3`) and after that commit, same host and method as above but at a
+load average near 100, so the times are noisier than the table above and
+only the `meter_raw` column is a gate:
+
+| Shape | 1 K before / after | 64 K before / after | 1 M before / after |
+|---|---|---|---|
+| `s += 'x'` loop (`plus_eq`) | 0.7 ms / 1.1 ms | **HeapExhausted** / **HeapExhausted** | **HeapExhausted** / **HeapExhausted** |
+| `` s = `${s}x` `` loop (`template`) | 1.0 ms / 1.0 ms | **HeapExhausted** / **HeapExhausted** | **HeapExhausted** / **HeapExhausted** |
+| `a.join('')` (`join`) | 1.0 ms / 1.0 ms | 63.0 ms / 64.4 ms | 1024.3 ms / 1015.8 ms |
+| three-operand template (`tpl3`) | 0.3 ms / 0.2 ms | 11.1 ms / 11.0 ms | **HeapExhausted** / **HeapExhausted** |
+| `t = s + 'x'` (`concat_const`) | 1.1 ms / 1.1 ms | 63.2 ms / 74.4 ms | **HeapExhausted** / **HeapExhausted** |
+
+| Shape | `meter_raw` 1 K | 64 K | 1 M | identical |
+|---|---|---|---|---|
+| `s += 'x'` loop (`plus_eq`) | 1.28 G | — | — | yes |
+| `` s = `${s}x` `` loop (`template`) | 1.48 G | — | — | yes |
+| `a.join('')` (`join`) | 1.59 G | 171.84 G | 19242.05 G | yes |
+| three-operand template (`tpl3`) | 247.66 M | 1.33 G | — | yes |
+| `t = s + 'x'` (`concat_const`) | 1.30 G | 83.84 G | — | yes |
+
+Both `HeapExhausted` columns are the same halt as before: with the
+representation off nothing observable moves, which is what the part was to
+prove. Switching ropes on (part 3) owes this table again.
 
 ## Design
 
@@ -258,6 +298,13 @@ In `concat_tests` style, each failing without the change:
 
 ## Decision log
 
+- 2026-12-31: part 2 landed the representation off by default, so each
+  commit passes the engine lane alone while the 183-site flattening audit,
+  the crank-end walk and the switch-on wait for part 3; a `ROPES_ENABLED`
+  constant rather than a feature so no build can carry ropes without the
+  audit. `alloc_concat` became `alloc_joined(&[a, b])`, so the n-leaf
+  flatten and the two-operand copy share one placement path, which the
+  `concat_into_a_reused_free_block…` test now covers for n leaves.
 - 2026-12-30: measured at #1719's head; the `+=` and template loops are
   quadratic and halt at 16 K units; `join` is linear. Designed
   `Payload::Rope` with crank-end flattening so GC, snapshot and the lazy
