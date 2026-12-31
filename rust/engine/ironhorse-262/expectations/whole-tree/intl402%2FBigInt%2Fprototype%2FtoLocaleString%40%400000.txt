@@ -13,8 +13,8 @@ intl402/BigInt/prototype/toLocaleString/name.js sloppy pass
 intl402/BigInt/prototype/toLocaleString/name.js strict pass
 intl402/BigInt/prototype/toLocaleString/prop-desc.js sloppy pass
 intl402/BigInt/prototype/toLocaleString/prop-desc.js strict pass
-intl402/BigInt/prototype/toLocaleString/returns-same-results-as-NumberFormat.js sloppy skip:oracle-host-missing-global:Intl
-intl402/BigInt/prototype/toLocaleString/returns-same-results-as-NumberFormat.js strict skip:oracle-host-missing-global:Intl
+intl402/BigInt/prototype/toLocaleString/returns-same-results-as-NumberFormat.js sloppy skip:oracle-host-missing-intl
+intl402/BigInt/prototype/toLocaleString/returns-same-results-as-NumberFormat.js strict skip:oracle-host-missing-intl
 intl402/BigInt/prototype/toLocaleString/taint-Intl-NumberFormat.js sloppy skip:oracle-host-missing-intl
 intl402/BigInt/prototype/toLocaleString/taint-Intl-NumberFormat.js strict skip:oracle-host-missing-intl
 intl402/BigInt/prototype/toLocaleString/this-value-invalid.js sloppy pass

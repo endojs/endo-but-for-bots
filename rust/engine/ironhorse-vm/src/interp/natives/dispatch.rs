@@ -3163,9 +3163,9 @@ impl Interp {
                         ))
                     }
                 };
-                let n = to_number(&self.to_number_value(code, arg0)?);
+                let value = self.intl_math_value(code, arg0)?;
                 let resolved = self.nf_resolved(&self.number_formats[&inst].clone());
-                let s = crate::intl_number::format_to_string(&resolved, n);
+                let s = crate::intl_number::format_math_value_to_string(&resolved, &value);
                 self.intl_string(&s)
             }
             NativeMethod::NumberFormatFormatGetter => {
@@ -3219,9 +3219,9 @@ impl Interp {
                         ))
                     }
                 };
-                let n = to_number(&self.to_number_value(code, arg0)?);
+                let value = self.intl_math_value(code, arg0)?;
                 let resolved = self.nf_resolved(&self.number_formats[&inst].clone());
-                let s = crate::intl_number::format_to_string(&resolved, n);
+                let s = crate::intl_number::format_math_value_to_string(&resolved, &value);
                 self.intl_string(&s)
             }
             NativeMethod::NumberFormatFormatToParts => {
@@ -3233,9 +3233,9 @@ impl Interp {
                         ))
                     }
                 };
-                let n = to_number(&self.to_number_value(code, arg0)?);
+                let value = self.intl_math_value(code, arg0)?;
                 let resolved = self.nf_resolved(&self.number_formats[&inst].clone());
-                let parts = crate::intl_number::partition_number(&resolved, n);
+                let parts = crate::intl_number::partition_math_value(&resolved, &value);
                 self.number_format_parts_array(parts)
             }
             NativeMethod::NumberFormatFormatRange

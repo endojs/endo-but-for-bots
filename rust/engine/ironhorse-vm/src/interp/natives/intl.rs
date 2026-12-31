@@ -1498,6 +1498,35 @@ impl Interp {
         }
     }
 
+    /// ECMA-402 `ToIntlMathematicalValue`, the argument conversion of
+    /// `Intl.NumberFormat.prototype.format` and `formatToParts`: ToPrimitive
+    /// with hint Number, then a BigInt or a numeric string keeps its exact
+    /// decimal value, and anything else is ToNumber's double.
+    pub(in crate::interp) fn intl_math_value(
+        &mut self,
+        code: &[u8],
+        value: Slot,
+    ) -> Result<crate::intl_number::MathValue, Step> {
+        use crate::intl_number::MathValue;
+        let primitive = self.to_primitive(code, value, false)?;
+        match primitive.value {
+            Payload::BigInt(off) if primitive.kind == Kind::BigInt => {
+                let (negative, magnitude) = self.read_bigint(off);
+                let digits = bi_to_decimal(false, &magnitude);
+                Ok(MathValue::from_bigint(negative, &digits))
+            }
+            Payload::String(off) if primitive.kind == Kind::String => {
+                let exact = self.str_scalar_text(off).and_then(|text| {
+                    MathValue::from_numeric_literal(super::super::text::trim_ecma_whitespace(&text))
+                });
+                Ok(exact.unwrap_or_else(|| MathValue::Number(self.str_number(off))))
+            }
+            _ => Ok(MathValue::Number(to_number(
+                &self.to_number_value(code, primitive)?,
+            ))),
+        }
+    }
+
     /// Convert a resolved [`NumberFormatData`] into the value engine's
     /// decoupled option record.
     pub(in crate::interp) fn nf_resolved(

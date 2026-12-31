@@ -220,7 +220,7 @@ impl Part {
 /// significant digit (no leading zeros, trailing zeros trimmed); the value is
 /// `Σ digits[i] * 10^(exponent - i)`. Zero is `digits == []`, `exponent == 0`.
 #[derive(Clone, Debug)]
-struct Decimal {
+pub(crate) struct Decimal {
     digits: Vec<u8>,
     exponent: i32,
 }
@@ -295,6 +295,125 @@ impl Decimal {
         if !self.is_zero() {
             self.exponent += shift;
         }
+    }
+}
+
+/// The value ECMA-402's `ToIntlMathematicalValue` gives `format` and
+/// `formatToParts`: a Number, or the exact decimal value of a BigInt or of a
+/// numeric string, which is rounded without first being narrowed to the
+/// nearest double (`format("1.15")` is a tie at two digits, while the double
+/// nearest 1.15 lies below it).
+#[derive(Clone, Debug)]
+pub(crate) enum MathValue {
+    Number(f64),
+    /// A finite exact value; `negative` with a zero magnitude is the
+    /// negative zero a string such as `"-0"` denotes.
+    Exact {
+        negative: bool,
+        magnitude: Decimal,
+    },
+}
+
+/// The bound on an exact string value's leading-digit exponent. A literal
+/// outside it (`"1e400"`) takes the Number path instead, so a short string
+/// cannot ask for an unbounded number of rendered digits; within it the
+/// rendering is at most a few hundred digits, like the widest double's.
+const EXACT_EXPONENT_LIMIT: i64 = 400;
+
+impl MathValue {
+    /// The exact value of a BigInt from its sign and its decimal digits.
+    pub(crate) fn from_bigint(negative: bool, digits: &str) -> MathValue {
+        let magnitude = Decimal::from_integer_ascii(digits);
+        MathValue::Exact {
+            negative: negative && !magnitude.is_zero(),
+            magnitude,
+        }
+    }
+
+    /// The exact value of a string already trimmed of ECMAScript white
+    /// space, when it is a finite `StringNumericLiteral`: a
+    /// `StrDecimalLiteral` (sign, digits, fraction, exponent) or a
+    /// `NonDecimalIntegerLiteral` (`0x`, `0o`, `0b`). `None` for anything
+    /// else (the empty string, `Infinity`, a non-literal, or an exponent past
+    /// [`EXACT_EXPONENT_LIMIT`]), where the caller applies ToNumber, whose
+    /// result (0, an infinity or NaN) is then exact.
+    pub(crate) fn from_numeric_literal(text: &str) -> Option<MathValue> {
+        let bytes = text.as_bytes();
+        if bytes.len() > 2 && bytes[0] == b'0' {
+            let radix = match bytes[1] {
+                b'x' | b'X' => 16,
+                b'o' | b'O' => 8,
+                b'b' | b'B' => 2,
+                _ => 0,
+            };
+            if radix != 0 {
+                // Decimal digits, most significant first, of the integer read
+                // so far: multiply by the radix and add each digit.
+                let mut digits: Vec<u8> = Vec::new();
+                for &b in &bytes[2..] {
+                    let mut carry = (b as char).to_digit(radix)?;
+                    for digit in digits.iter_mut().rev() {
+                        let value = u32::from(*digit) * radix + carry;
+                        *digit = (value % 10) as u8;
+                        carry = value / 10;
+                    }
+                    while carry > 0 {
+                        digits.insert(0, (carry % 10) as u8);
+                        carry /= 10;
+                    }
+                }
+                let ascii: String = digits.iter().map(|d| char::from(b'0' + d)).collect();
+                return Some(MathValue::from_bigint(false, &ascii));
+            }
+        }
+        let (negative, unsigned) = match bytes.first() {
+            Some(b'-') => (true, &text[1..]),
+            Some(b'+') => (false, &text[1..]),
+            _ => (false, text),
+        };
+        let (mantissa, exponent) = match unsigned.find(['e', 'E']) {
+            Some(at) => (&unsigned[..at], Some(&unsigned[at + 1..])),
+            None => (unsigned, None),
+        };
+        let (integer, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+        let all_digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+        if (integer.is_empty() && fraction.is_empty())
+            || !all_digits(integer)
+            || !all_digits(fraction)
+        {
+            return None;
+        }
+        let exponent: i64 = match exponent {
+            None => 0,
+            Some(written) => {
+                let (sign, magnitude) = match written.as_bytes().first() {
+                    Some(b'-') => (-1, &written[1..]),
+                    Some(b'+') => (1, &written[1..]),
+                    _ => (1, written),
+                };
+                if magnitude.is_empty() || !all_digits(magnitude) {
+                    return None;
+                }
+                // Saturate: any exponent this large is past the limit below.
+                let magnitude = magnitude.trim_start_matches('0');
+                if magnitude.len() > 9 {
+                    return None;
+                }
+                sign * magnitude.parse::<i64>().unwrap_or(0)
+            }
+        };
+        let mut magnitude = Decimal::from_integer_ascii(&format!("{integer}{fraction}"));
+        if !magnitude.is_zero() {
+            let leading = i64::from(magnitude.exponent) + exponent - fraction.len() as i64;
+            if leading.abs() > EXACT_EXPONENT_LIMIT {
+                return None;
+            }
+            magnitude.scale_pow10((exponent - fraction.len() as i64) as i32);
+        }
+        Some(MathValue::Exact {
+            negative,
+            magnitude,
+        })
     }
 }
 
@@ -1294,10 +1413,21 @@ fn finite_body_parts(opts: &NfResolved, mut dec: Decimal, negative: bool) -> (Ve
 
 /// Partition an exact BigInt magnitude into locale-aware parts.
 fn partition_bigint(opts: &NfResolved, negative: bool, digits: &str) -> Vec<Part> {
-    let dec = Decimal::from_integer_ascii(digits);
-    let is_zero = dec.is_zero();
+    partition_math_value(opts, &MathValue::from_bigint(negative, digits))
+}
+
+/// Partition a [`MathValue`] into typed parts: a Number as
+/// [`partition_number`] does, an exact value without passing through `f64`.
+pub(crate) fn partition_math_value(opts: &NfResolved, value: &MathValue) -> Vec<Part> {
+    let (negative, dec) = match value {
+        MathValue::Number(x) => return partition_number(opts, *x),
+        MathValue::Exact {
+            negative,
+            magnitude,
+        } => (*negative, magnitude.clone()),
+    };
     let (mut body, rounded_is_zero) = finite_body_parts(opts, dec, negative);
-    let sign = resolve_sign(opts.sign_display, negative && !is_zero, rounded_is_zero);
+    let sign = resolve_sign(opts.sign_display, negative, rounded_is_zero);
     let mut parts = Vec::new();
     if let Some(minus) = sign {
         parts.push(Part::new(
@@ -1651,6 +1781,14 @@ fn long_unit_name(unit: &str, singular: bool) -> String {
 /// Format a finite-or-not number to its display string.
 pub fn format_to_string(opts: &NfResolved, x: f64) -> String {
     partition_number(opts, x)
+        .into_iter()
+        .map(|p| p.value)
+        .collect()
+}
+
+/// Format a [`MathValue`] to its display string.
+pub(crate) fn format_math_value_to_string(opts: &NfResolved, value: &MathValue) -> String {
+    partition_math_value(opts, value)
         .into_iter()
         .map(|p| p.value)
         .collect()
