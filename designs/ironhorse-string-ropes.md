@@ -69,7 +69,7 @@ it halts the crank. A rope makes both linear. Proceed to the prototype.
 
 ### Prototype, part 2 (representation off)
 
-Part 2 (`build-ironhorse-string-ropes-20261230-2-prototype`) landed the rope
+Part 2 of the prototype landed the rope
 representation with `ROPES_ENABLED = false`: `Payload::Rope`, the 16-byte
 `RopeNode`, `ChunkArena::alloc_joined` (the n-leaf `alloc_concat`),
 `flatten_rope`, `Interp::str_flat`, `str_slot_len`, the threshold-taking
@@ -431,6 +431,14 @@ The tests and measurements in parts 2 and 3 cover these requirements.
 
 ## Decision log
 
+- 2026-12-31 — Integration: merged `llm` at `e3dbc7af8e` (one commit past
+  the prototype's base, touching no engine file) into the branch and
+  re-ran the whole-tree test262 sweep, hardened262, the 320 raw-meter pins
+  and the 400-case string corpus on the merged tree, all unchanged. A
+  pending Intl change that reads list elements with a bare
+  `Payload::String` match must take them through `flat_slot` when it
+  merges; every other site that landed since the prototype's base already
+  reads through the flattening helpers.
 - 2026-12-31 — Part 4 kept the 128-unit threshold and closed the
   prototype after the test262, hardened262 and XS checks. All 320
   control costs matched. Collection within a crank and further rope
