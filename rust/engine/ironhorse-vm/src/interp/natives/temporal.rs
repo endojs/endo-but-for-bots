@@ -1,4 +1,5 @@
 //! VM-facing temporal builtin algorithms.
+use super::super::temporal::temporal_plain_time_ns;
 use super::super::*;
 
 impl Interp {
@@ -432,6 +433,10 @@ impl Interp {
             5 | 6 => {
                 let other = self.temporal_plain_from(kind, arg0, code)?;
                 let (a, b) = if op == 5 { (old, other) } else { (other, old) };
+                if kind == 1 {
+                    let delta = temporal_plain_time_ns(b) - temporal_plain_time_ns(a);
+                    return self.temporal_time_difference(delta, "hour", arg1, code);
+                }
                 let d = temporal_plain_difference(a, b).ok_or(Step::Host(Halt::NotImplemented(
                     "Temporal.Plain:difference-calendar",
                 )))?;
@@ -477,6 +482,85 @@ impl Interp {
             }
             _ => Err(Step::Host(Halt::NotImplemented("Temporal.Plain:method"))),
         }
+    }
+
+    /// DifferenceTemporalInstant and DifferenceTemporalPlainTime share
+    /// GetDifferenceSettings for time units. The caller supplies the signed
+    /// span, so directed rounding applies to the final sign for both since
+    /// and until. Neither operation carries rounded hours into days.
+    fn temporal_time_difference(
+        &mut self,
+        delta: i128,
+        default_largest: &str,
+        options: Slot,
+        code: &[u8],
+    ) -> Result<Slot, Step> {
+        // Even at zero, observe each getter and coercion in specification
+        // order before checking unit compatibility and increment divisibility.
+        let (largest, increment, mode, smallest) =
+            if let Some(r) = self.intl_get_options_object(options)? {
+                let largest = self.intl_option_string(code, r, "largestUnit")?;
+                let value = self.mop_get_option_field(code, r, "roundingIncrement", options)?;
+                let increment = if value.kind == Kind::Undefined {
+                    1
+                } else {
+                    let n = self.to_number_f64(code, value)?.trunc();
+                    if !(1.0..=1e9).contains(&n) {
+                        return Err(self.catchable_range_error_msg(
+                            "Temporal: roundingIncrement out of range".into(),
+                        ));
+                    }
+                    n as i64
+                };
+                let mode = self.intl_get_option_enum(
+                    code,
+                    r,
+                    "roundingMode",
+                    &[
+                        "ceil",
+                        "floor",
+                        "expand",
+                        "trunc",
+                        "halfCeil",
+                        "halfFloor",
+                        "halfExpand",
+                        "halfTrunc",
+                        "halfEven",
+                    ],
+                    "trunc",
+                )?;
+                let smallest = self.intl_option_string(code, r, "smallestUnit")?;
+                (largest, increment, mode, smallest)
+            } else {
+                (None, 1, "trunc".to_string(), None)
+            };
+
+        let smallest = temporal_unit_rank(smallest.as_deref().unwrap_or("nanosecond"))
+            .filter(|&rank| rank >= 4)
+            .ok_or_else(|| {
+                self.catchable_range_error_msg("Temporal: invalid smallestUnit".into())
+            })?;
+        let largest = match largest.as_deref() {
+            None | Some("auto") => {
+                temporal_unit_rank(default_largest).map(|rank| rank.min(smallest))
+            }
+            Some(name) => temporal_unit_rank(name),
+        }
+        .filter(|&rank| (4..=smallest).contains(&rank))
+        .ok_or_else(|| self.catchable_range_error_msg("Temporal: invalid largestUnit".into()))?;
+        validate_duration_increment(smallest, increment).ok_or_else(|| {
+            self.catchable_range_error_msg(
+                "Temporal: invalid roundingIncrement for smallestUnit".into(),
+            )
+        })?;
+        let unit_ns = temporal_unit_nanoseconds(temporal_unit_name(smallest))
+            .ok_or_else(|| self.catchable_range_error_msg("Temporal: invalid time unit".into()))?;
+        let record = round_temporal(delta, unit_ns * i128::from(increment), &mode)
+            .and_then(|rounded| balance_zoned_diff(rounded, temporal_unit_name(largest)))
+            .ok_or_else(|| {
+                self.catchable_range_error_msg("Temporal: duration balance out of range".into())
+            })?;
+        self.temporal_new_duration(record)
     }
 
     fn temporal_instant_from(&mut self, value: Slot, code: &[u8]) -> Result<i128, Step> {
@@ -899,7 +983,7 @@ impl Interp {
                 } else {
                     inst.epoch_nanoseconds - other
                 };
-                self.temporal_new_duration(duration_from_nanoseconds(delta))
+                self.temporal_time_difference(delta, "second", arg1, code)
             }
             TemporalInstantRound => {
                 let inst = temporal_brand(this, &self.temporal_instants).ok_or_else(|| {

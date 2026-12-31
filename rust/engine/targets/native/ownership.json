@@ -84,7 +84,6 @@
     "rust/engine/ironhorse-vm/src/interp/natives/resource.rs": "890d0f2df2245c029a3b23f5f1d13cd84590cc42",
     "rust/engine/ironhorse-vm/src/interp/natives/string/slice_tests.rs": "0469c35d6e94692c17017e450f16e344082934f9",
     "rust/engine/ironhorse-vm/src/interp/natives/sum_precise.rs": "66136c31a47dc5b370a9c6bcdda2dd6deb715bd3",
-    "rust/engine/ironhorse-vm/src/interp/natives/temporal.rs": "12ed347d4e1de157417444dab001d6f96238bf47",
     "rust/engine/ironhorse-vm/src/interp/natives/weak.rs": "34a245e83843314ba475719590b6491c59625e86",
     "rust/engine/ironhorse-vm/src/interp/property/read_index.rs": "235e3c8b64509266c03f46eab0f818f506b839fe",
     "rust/engine/ironhorse-vm/src/interp/reused_boot_native_tests.rs": "c90dcfa95e994044f1a1d90677ee6a9ae8673ffe",
@@ -302,15 +301,15 @@
         "IH-U8H-WORK-1"
       ]
     },
-    "rust/engine/ironhorse-regexp/src/lib.rs": {
-      "baseline_blob": "bfc39c34f04311fcdf7f744358852fd7d2292990",
+    "rust/engine/ironhorse-regexp/src/compile.rs": {
+      "baseline_blob": "f6418e2dbef9e0ef051d7263ef4e188272e4430f",
       "owner": "ironhorse-regexp",
       "requirements": [
         "IH-NATIVE-REGEXP-1"
       ]
     },
-    "rust/engine/ironhorse-regexp/src/compile.rs": {
-      "baseline_blob": "f6418e2dbef9e0ef051d7263ef4e188272e4430f",
+    "rust/engine/ironhorse-regexp/src/lib.rs": {
+      "baseline_blob": "bfc39c34f04311fcdf7f744358852fd7d2292990",
       "owner": "ironhorse-regexp",
       "requirements": [
         "IH-NATIVE-REGEXP-1"
@@ -736,6 +735,14 @@
     },
     "rust/engine/ironhorse-vm/src/interp/natives/string.rs": {
       "baseline_blob": "57e8bb699af14a9e94bb7d9e881dedf41b6c9db6",
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-NATIVE-INPUT-1",
+        "IH-NATIVE-OUTCOME-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/interp/natives/temporal.rs": {
+      "baseline_blob": "12ed347d4e1de157417444dab001d6f96238bf47",
       "owner": "ironhorse-vm",
       "requirements": [
         "IH-NATIVE-INPUT-1",

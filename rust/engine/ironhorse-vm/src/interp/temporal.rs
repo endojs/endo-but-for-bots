@@ -267,7 +267,7 @@ pub(super) fn temporal_plain_key(
     )
 }
 
-fn temporal_plain_time_ns(r: TemporalPlainRecord) -> i128 {
+pub(super) fn temporal_plain_time_ns(r: TemporalPlainRecord) -> i128 {
     (((((r.hour as i128 * 60 + r.minute as i128) * 60 + r.second as i128) * 1000
         + r.millisecond as i128)
         * 1000
@@ -343,9 +343,6 @@ pub(super) fn temporal_plain_difference(
             .ok()?,
             ..Default::default()
         }),
-        1 => Some(duration_from_nanoseconds(
-            temporal_plain_time_ns(b) - temporal_plain_time_ns(a),
-        )),
         2 => {
             let days =
                 days_from_civil(b.year, b.month, b.day)? - days_from_civil(a.year, a.month, a.day)?;
@@ -654,7 +651,7 @@ pub(super) fn temporal_unit_nanoseconds(unit: &str) -> Option<i128> {
 /// = 9), accepting the singular or plural spelling. A *larger* unit has a
 /// *smaller* rank. `None` for an unrecognized unit.
 pub(super) fn temporal_unit_rank(unit: &str) -> Option<u8> {
-    Some(match unit.trim_end_matches('s') {
+    Some(match unit.strip_suffix('s').unwrap_or(unit) {
         "year" => 0,
         "month" => 1,
         "week" => 2,

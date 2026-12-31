@@ -1,7 +1,7 @@
 //! XS-differential regressions for the js-25 "Temporal integration" surface:
 //! `Temporal.Duration.compare`/`total`/`round` with a `relativeTo` reference,
 //! and `Temporal.ZonedDateTime.prototype.until`/`since` with a calendar
-//! `largestUnit`.
+//! `largestUnit`, and time differences for Instant and PlainTime.
 //!
 //! The pinned Moddable XS oracle has no `Temporal` global, so — exactly as in
 //! `temporal_zoned.rs` — every case runs to an `Agreement::IronhorseOnlyComplete`
@@ -41,6 +41,74 @@ fn temporal_range_error(expr: &str) {
     temporal_ironhorse(
         &format!("var e=false;try{{{expr}}}catch(x){{e=x instanceof RangeError}}e"),
         "true",
+    );
+}
+
+#[test]
+fn instant_difference_defaults_to_seconds_and_balances_after_rounding() {
+    temporal_result(
+        "new Temporal.Instant(0n).until(new Temporal.Instant(3661000000001n)).toString()",
+        "PT3661.000000001S",
+    );
+    temporal_result(
+        "new Temporal.Instant(0n).until(new Temporal.Instant(3599999999999n), \
+         {largestUnit:'hours', smallestUnit:'second', roundingMode:'ceil'}).toString()",
+        "PT1H",
+    );
+    temporal_result(
+        "new Temporal.Instant(0n).since(new Temporal.Instant(90000000000n), \
+         {smallestUnit:'minutes', roundingMode:'ceil'}).toString()",
+        "-PT1M",
+    );
+}
+
+#[test]
+fn plain_time_difference_rounds_the_signed_span_without_wrapping() {
+    temporal_result(
+        "new Temporal.PlainTime(0).until(new Temporal.PlainTime(23,45), \
+         {smallestUnit:'hour', roundingMode:'halfExpand'}).toString()",
+        "PT24H",
+    );
+    temporal_result(
+        "new Temporal.PlainTime(1).since(new Temporal.PlainTime(3,5), \
+         {largestUnit:'minutes', smallestUnit:'minute', roundingIncrement:10.5, \
+          roundingMode:'halfEven'}).minutes",
+        "-120",
+    );
+}
+
+#[test]
+fn time_difference_reads_options_in_order_even_for_equal_inputs() {
+    temporal_result(
+        "var log = ''; var t = new Temporal.Instant(0n);
+         try { t.until(t, {
+             get smallestUnit() { log += 's'; return 'second' },
+             get roundingMode() { log += 'm'; return 'trunc' },
+             get roundingIncrement() { log += 'i'; return 1 },
+             get largestUnit() { log += 'l'; return 'day' },
+         }) } catch (e) { log += e.name }
+         log",
+        "limsRangeError",
+    );
+}
+
+#[test]
+fn time_difference_rejects_invalid_options() {
+    for options in [
+        "{smallestUnit:'hour', largestUnit:'minute'}",
+        "{smallestUnit:'second', roundingIncrement:7}",
+        "{roundingIncrement:0.9}",
+        "{roundingMode:'halfUp'}",
+        "{largestUnit:'hourss'}",
+    ] {
+        temporal_range_error(&format!(
+            "new Temporal.PlainTime().since(new Temporal.PlainTime(), {options})"
+        ));
+    }
+    temporal_ironhorse(
+        "var e; try { new Temporal.Instant(0n).until(new Temporal.Instant(1n), 'second') }
+         catch (x) { e = x.name } e",
+        "TypeError",
     );
 }
 
