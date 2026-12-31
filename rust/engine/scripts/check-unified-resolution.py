@@ -90,6 +90,21 @@ def inheritance_sections(manifest: Path) -> str:
     return "\n".join(out)
 
 
+def nested_workspace_roots(scratch: Path) -> list[str]:
+    """Every directory under the staged `rust/` whose manifest declares its
+    own `[workspace]`, relative to `scratch`, sorted.
+
+    Call it after the engine's own workspace manifest has been removed.
+    """
+    roots = []
+    for manifest in (scratch / "rust").rglob("Cargo.toml"):
+        with manifest.open("rb") as handle:
+            data = tomllib.load(handle)
+        if "workspace" in data:
+            roots.append(manifest.parent.relative_to(scratch).as_posix())
+    return sorted(roots)
+
+
 def build_unified_workspace(scratch: Path) -> Path:
     """Stage a copy of `rust/` under one workspace root.
 
@@ -123,6 +138,11 @@ def build_unified_workspace(scratch: Path) -> Path:
         if not link.exists():
             link.symlink_to(REPO / name, target_is_directory=True)
 
+    # The engine's nested workspace manifest would claim its own members
+    # again; strip it so the unified root owns them.
+    (staged / "engine" / "Cargo.toml").unlink()
+    (scratch / "rust" / "engine" / "Cargo.lock").unlink(missing_ok=True)
+
     # Root members are already repo-root-relative (`rust/endo`), and the
     # copy preserves that path; engine members are relative to
     # `rust/engine`, so only those need a prefix.
@@ -141,8 +161,22 @@ def build_unified_workspace(scratch: Path) -> Path:
     ]
     for member in sorted(set(root_members + engine_members)):
         lines.append(f'    "{member}",')
+    lines.append("]")
+    # A crate under `rust/` that declares its own `[workspace]` is a root of
+    # its own (`rust/engine/gen/checkpoint-policy`, a path dependency of the
+    # root workspace's `rust/thixotrope-ironhorse-worker`). Under the real
+    # root it sits inside the excluded `rust/engine`; under this one it would
+    # be a path dependency inside the unified root, and cargo refuses with
+    # "multiple workspace roots found in the same workspace". Excluding each
+    # nested root keeps it what it is in the real workspaces: a path
+    # dependency resolved here, not a member.
+    nested = nested_workspace_roots(scratch)
+    if nested:
+        lines.append("exclude = [")
+        for root in nested:
+            lines.append(f'    "{root}",')
+        lines.append("]")
     lines += [
-        "]",
         "",
         "# Guest-influenced arithmetic must not silently wrap, as in both",
         "# real workspaces.",
@@ -156,10 +190,6 @@ def build_unified_workspace(scratch: Path) -> Path:
         "# exercise is to change the RESOLUTION, not the crates' settings.",
         inheritance_sections(ENGINE / "Cargo.toml"),
     ]
-    # The engine's nested workspace manifest would claim its own members
-    # again; strip it so the unified root owns them.
-    (staged / "engine" / "Cargo.toml").unlink()
-    (scratch / "rust" / "engine" / "Cargo.lock").unlink(missing_ok=True)
 
     manifest = scratch / "Cargo.toml"
     manifest.write_text("\n".join(lines) + "\n")
