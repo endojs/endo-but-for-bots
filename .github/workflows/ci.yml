@@ -1036,15 +1036,38 @@ jobs:
           pattern: math-test-ironhorse*
           path: math-vectors
       - name: Compare Linux and macOS bits, and debug and release bits
+        env:
+          # The aggregate result of the three test-ironhorse rows: `cancelled`
+          # when a row was cancelled (the macOS runner shortage) and none
+          # failed, `failure` when any row ran and failed.
+          TEST_IRONHORSE_RESULT: ${{ needs.test-ironhorse.result }}
         run: |
           status=0
-          python3 rust/engine/scripts/compare-math-vectors.py math-vectors/math-test-ironhorse/math-vector.tsv math-vectors/math-test-ironhorse-macos/math-vector.tsv math-platform-differences.tsv rust/engine/ironhorse-vm/tests/fixtures/math-platform-differences.tsv || status=1
-          python3 rust/engine/scripts/compare-math-vectors.py math-vectors/math-test-ironhorse/math-vector.tsv math-vectors/math-test-ironhorse-release/math-vector.tsv math-profile-differences.tsv || status=1
-          python3 rust/engine/scripts/compare-math-vectors.py math-vectors/math-test-ironhorse/math-vector-libm.tsv math-vectors/math-test-ironhorse-macos/math-vector-libm.tsv math-libm-platform-differences.tsv || status=1
-          python3 rust/engine/scripts/compare-math-vectors.py math-vectors/math-test-ironhorse/math-vector-libm.tsv math-vectors/math-test-ironhorse-release/math-vector-libm.tsv math-libm-profile-differences.tsv || status=1
+          # A vector is absent when its row never ran. A cancelled row left
+          # nothing to compare, so that comparison is skipped with a notice.
+          # A row that ran and failed, or a lost artifact, stays a failure.
+          compare() {
+            for vector in "$1" "$2"; do
+              if [ ! -f "$vector" ]; then
+                if [ "$TEST_IRONHORSE_RESULT" = cancelled ]; then
+                  echo "::notice::$vector is missing because a test-ironhorse row was cancelled; nothing to compare for $3"
+                  return 0
+                fi
+                echo "::error::$vector is missing and test-ironhorse ended in $TEST_IRONHORSE_RESULT, not cancelled"
+                return 1
+              fi
+            done
+            python3 rust/engine/scripts/compare-math-vectors.py "$@"
+          }
+          compare math-vectors/math-test-ironhorse/math-vector.tsv math-vectors/math-test-ironhorse-macos/math-vector.tsv math-platform-differences.tsv rust/engine/ironhorse-vm/tests/fixtures/math-platform-differences.tsv || status=1
+          compare math-vectors/math-test-ironhorse/math-vector.tsv math-vectors/math-test-ironhorse-release/math-vector.tsv math-profile-differences.tsv || status=1
+          compare math-vectors/math-test-ironhorse/math-vector-libm.tsv math-vectors/math-test-ironhorse-macos/math-vector-libm.tsv math-libm-platform-differences.tsv || status=1
+          compare math-vectors/math-test-ironhorse/math-vector-libm.tsv math-vectors/math-test-ironhorse-release/math-vector-libm.tsv math-libm-profile-differences.tsv || status=1
           exit "$status"
       - name: Retain comparison evidence even on divergence
-        if: always()
+        # Skipped comparisons write no report; with every row cancelled there
+        # is none to retain.
+        if: always() && hashFiles('math-*-differences.tsv') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: math-differences
