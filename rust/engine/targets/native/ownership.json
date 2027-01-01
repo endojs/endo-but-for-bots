@@ -38,7 +38,6 @@
     "rust/engine/ironhorse-meter/src/sha256.rs": "2447f9a47eb685bd6c1e35b8ec7f7b55a464f7d7",
     "rust/engine/ironhorse-regexp/Cargo.toml": "d3e762384b46dfdf89cab98fe88daccfad885f42",
     "rust/engine/ironhorse-regexp/src/charcase.rs": "5e550d71ecce53dcea90907b4ba128ae72bcce38",
-    "rust/engine/ironhorse-regexp/src/compile.rs": "f6418e2dbef9e0ef051d7263ef4e188272e4430f",
     "rust/engine/ironhorse-regexp/src/compile/validation_tests.rs": "0fc5f16d1a0e73bce3870f8236343f9fca4b4359",
     "rust/engine/ironhorse-regexp/src/encoding.rs": "3c373ff92a7d1bb7d48663e1250a675fdf5e6b12",
     "rust/engine/ironhorse-regexp/src/flags.rs": "541967cbd5e04f5221cff11f5f5996b0e79e423d",
@@ -307,6 +306,13 @@
     },
     "rust/engine/ironhorse-regexp/src/lib.rs": {
       "baseline_blob": "bfc39c34f04311fcdf7f744358852fd7d2292990",
+      "owner": "ironhorse-regexp",
+      "requirements": [
+        "IH-NATIVE-REGEXP-1"
+      ]
+    },
+    "rust/engine/ironhorse-regexp/src/compile.rs": {
+      "baseline_blob": "f6418e2dbef9e0ef051d7263ef4e188272e4430f",
       "owner": "ironhorse-regexp",
       "requirements": [
         "IH-NATIVE-REGEXP-1"
@@ -612,6 +618,13 @@
     },
     "rust/engine/ironhorse-vm/src/interp/locale.rs": {
       "baseline_blob": "d990096aa24aabddec07a174dab498e4c3d0c7db",
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-NATIVE-INPUT-1",
+        "IH-NATIVE-OUTCOME-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/interp/locale_info.rs": {
       "owner": "ironhorse-vm",
       "requirements": [
         "IH-NATIVE-INPUT-1",

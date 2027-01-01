@@ -115,6 +115,7 @@ use date::{
 };
 
 mod locale;
+mod locale_info;
 use locale::{
     canonicalize_locale, collator_compare_units, currency_digits, format_date_time_parts,
     format_date_time_range_parts, is_well_formed_currency_code, is_well_formed_unit_identifier,

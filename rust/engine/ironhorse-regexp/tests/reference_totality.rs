@@ -43,17 +43,20 @@ fn ordinary_and_unset_references_still_match() {
 }
 
 #[test]
-fn oversized_quantifiers_are_refused_without_wrapping_or_losing_order() {
-    for bounds in [
-        "4294967296",
-        "4294967297",
-        "18446744073709551616",
-        "4294967297,4294967296",
-        "2147483649,2147483648",
-    ] {
-        assert_eq!(
-            compile(&format!("a{{{bounds}}}"), "u").unwrap_err(),
-            CompileError::ResourceLimit
+fn oversized_quantifiers_compile_without_wrapping_or_losing_order() {
+    // A wrapped `4294967296` would read as `a{0}` and match the empty string.
+    for bounds in ["4294967296", "4294967297", "18446744073709551616"] {
+        let program = compile(&format!("^a{{{bounds}}}$"), "u").unwrap();
+        assert!(!match_regexp(&program, b"", 0).matched, "{bounds}");
+        assert!(!match_regexp(&program, b"aaaa", 0).matched, "{bounds}");
+    }
+    for bounds in ["4294967297,4294967296", "2147483649,2147483648"] {
+        assert!(
+            matches!(
+                compile(&format!("a{{{bounds}}}"), "u"),
+                Err(CompileError::Syntax(_))
+            ),
+            "{bounds}"
         );
     }
 }

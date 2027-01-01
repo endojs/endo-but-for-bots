@@ -2,6 +2,56 @@
 use super::super::*;
 
 impl Interp {
+    pub(in crate::interp) fn locale_receiver(
+        &mut self,
+        this: Slot,
+    ) -> Result<crate::value::SlotIndex, Step> {
+        match this.value {
+            Payload::Reference(r) if self.locales.contains_key(&r) => Ok(r),
+            _ => Err(self.catchable_type_error_msg("Intl.Locale: incompatible receiver".into())),
+        }
+    }
+
+    /// Allocate fresh ordinary arrays and records on every call. Read the
+    /// receiver's internal slots before allocation, without invoking guest getters.
+    pub(in crate::interp) fn locale_info_result(&mut self, info: locale_info::Info) -> Slot {
+        use locale_info::Info;
+        match info {
+            Info::NoRegion => Slot::undefined(),
+            Info::Preference(text) => {
+                let value = self.intl_string(&text);
+                self.array_from_slots(&[value])
+            }
+            Info::Zones(ref zones) => self.intl_string_array(zones),
+            Info::List(items) => self.intl_string_array(items),
+            Info::Direction(direction) => {
+                let result = self.slots.alloc(Slot::instance(self.object_proto));
+                let value = self.intl_string(direction);
+                self.define_descriptor_field(result, "direction", value);
+                Slot::of(Kind::Reference, Payload::Reference(result))
+            }
+            Info::Week { first_day, weekend } => {
+                let result = self.slots.alloc(Slot::instance(self.object_proto));
+                let days = weekend
+                    .iter()
+                    .map(|&d| Slot::integer(d))
+                    .collect::<Vec<_>>();
+                let days = self.array_from_slots(&days);
+                self.define_descriptor_field(result, "firstDay", Slot::integer(first_day));
+                self.define_descriptor_field(result, "weekend", days);
+                Slot::of(Kind::Reference, Payload::Reference(result))
+            }
+        }
+    }
+
+    pub(in crate::interp) fn intl_string_array(&mut self, items: &[&str]) -> Slot {
+        let slots = items
+            .iter()
+            .map(|s| self.intl_string(s))
+            .collect::<Vec<_>>();
+        self.array_from_slots(&slots)
+    }
+
     pub(in crate::interp) fn intl_locale_argument(
         &mut self,
         code: &[u8],
