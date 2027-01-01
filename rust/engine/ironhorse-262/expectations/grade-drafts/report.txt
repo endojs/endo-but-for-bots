@@ -4,12 +4,12 @@ rows-out: 99569
      364  exception-draft
       98  hand-sort
      164  known-failure:fail
-     904  known-failure:limit
+      16  known-failure:limit
     1511  known-failure:named-gap
     2995  known-failure:shared
-   77839  pass
+   78727  pass
    15694  rerun-oracle-missing
-known-failures: 5574
+known-failures: 4686
 exception-drafts: 364 cases
 rerun-oracle-missing: 15694
 hand-sort: 98

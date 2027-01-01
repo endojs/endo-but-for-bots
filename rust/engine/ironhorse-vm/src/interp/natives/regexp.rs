@@ -1192,7 +1192,15 @@ impl Interp {
         for (i, &(from, to)) in captures.iter().enumerate() {
             // `resultItem = fxNewSlot` per capture.
             self.meter.tick_slot_alloc();
-            let slot = if from >= 0 {
+            let slot = if from == 0 && to as usize == subject_units.len() {
+                // A whole-input capture can share the immutable string with
+                // `input`. Keep the logical string charge, including the
+                // empty-string exemption, even when no copy is needed.
+                if !subject_units.is_empty() {
+                    self.meter.tick_string(subject_units.len() as u64);
+                }
+                subject_slot
+            } else if from >= 0 {
                 self.new_string_units(&subject_units[from as usize..to as usize])
             } else {
                 Slot::undefined()

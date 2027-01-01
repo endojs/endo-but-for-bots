@@ -96,3 +96,49 @@ fn compile_cost_table_version_two() {
         .collect();
     assert_eq!(actual, vec![126_976, 204_800, 289_792, 355_328, 4_096]);
 }
+
+#[test]
+fn long_greedy_classes_backtrack_one_character_at_a_time() {
+    // The last symbol must be given back to the suffix. The captured offsets
+    // are byte offsets, including both halves of a CESU-8 surrogate pair.
+    let mut subject = b"a".repeat(70_000);
+    subject.extend_from_slice(b"\xc3\xa9\xed\xa0\xbd\xed\xb8\x80");
+    let program = compile(r"^(\p{Any}+)(.$)", "u").unwrap();
+    let out = match_regexp_budgeted(&program, &subject, 0, u64::MAX, None);
+    assert!(out.matched && !out.resource_limit, "{out:?}");
+    assert_eq!(out.captures, [(0, 70_008), (0, 70_002), (70_002, 70_008)]);
+}
+
+#[test]
+fn long_greedy_runs_still_dispatch_and_poll_the_meter() {
+    let program = compile("^a+$", "").unwrap();
+    let mut subject = vec![b'a'; 70_000];
+    subject.push(b'b');
+    let mut calls = 0;
+    let out = match_regexp_budgeted(
+        &program,
+        &subject,
+        0,
+        u64::MAX,
+        Some(&mut |_| {
+            calls += 1;
+            calls < 240
+        }),
+    );
+    // The forward scan takes about 210,000 steps. Interrupt during backtracking.
+    assert!(out.aborted && !out.resource_limit && !out.matched);
+    assert_eq!(
+        out.match_meter_raw,
+        240 * ironhorse_regexp::MATCH_CHECK_STRIDE * XS_REGEXP_METERING
+    );
+}
+
+#[test]
+fn long_greedy_matches_retain_the_last_alternative_and_its_captures() {
+    let program = compile(r"^(a+)(?:ab|b)$", "").unwrap();
+    let mut subject = vec![b'a'; 70_000];
+    subject.push(b'b');
+    let out = match_regexp_budgeted(&program, &subject, 0, u64::MAX, None);
+    assert!(out.matched && !out.resource_limit, "{out:?}");
+    assert_eq!(out.captures, [(0, 70_001), (0, 70_000)]);
+}
