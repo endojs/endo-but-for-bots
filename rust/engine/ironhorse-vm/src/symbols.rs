@@ -19,16 +19,68 @@
 
 pub use ironhorse_text::SymbolName;
 
+/// The id table. It is probed by text whenever the engine turns a key back
+/// into an id, so it hashes with [`NameHash`] rather than SipHash. It is
+/// never iterated, so the hasher decides nothing observable.
+type Table = std::collections::HashMap<SymbolName, u16, NameHash>;
+
 #[derive(Clone, Default)]
-pub(crate) struct SymbolIds(std::collections::HashMap<SymbolName, u16>);
+pub(crate) struct SymbolIds(Table);
+
+/// Builds [`NameHasher`]s. It has no seed: a name hashes the same in every
+/// table and every process. A guest chooses its own names and so can make
+/// its own lookups collide, but only its own, at most 65,535 of them, and
+/// every probe is metered dispatch work.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct NameHash;
+
+impl std::hash::BuildHasher for NameHash {
+    type Hasher = NameHasher;
+    fn build_hasher(&self) -> NameHasher {
+        NameHasher(0)
+    }
+}
+
+/// Folds bytes eight at a time with a rotate, an exclusive or and a
+/// multiply, then the tail byte by byte.
+pub(crate) struct NameHasher(u64);
+
+impl NameHasher {
+    fn fold(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl std::hash::Hasher for NameHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        let mut words = bytes.chunks_exact(8);
+        for word in &mut words {
+            let mut eight = [0; 8];
+            eight.copy_from_slice(word);
+            self.fold(u64::from_le_bytes(eight));
+        }
+        for &byte in words.remainder() {
+            self.fold(u64::from(byte));
+        }
+    }
+    fn write_u8(&mut self, n: u8) {
+        self.fold(u64::from(n));
+    }
+    fn write_usize(&mut self, n: usize) {
+        self.fold(n as u64);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
 
 /// A name [`SymbolIds`] can look up. Text whose encoding is its UTF-8 is
 /// looked up by those bytes, without building a [`SymbolName`].
 pub(crate) trait SymbolKey {
-    fn find_in<'a>(&self, ids: &'a std::collections::HashMap<SymbolName, u16>) -> Option<&'a u16>;
+    fn find_in<'a>(&self, ids: &'a Table) -> Option<&'a u16>;
 }
 impl SymbolKey for str {
-    fn find_in<'a>(&self, ids: &'a std::collections::HashMap<SymbolName, u16>) -> Option<&'a u16> {
+    fn find_in<'a>(&self, ids: &'a Table) -> Option<&'a u16> {
         match SymbolName::encoding_of(self) {
             Some(encoding) => ids.get(encoding),
             None => ids.get(&SymbolName::from(self)),
@@ -36,17 +88,17 @@ impl SymbolKey for str {
     }
 }
 impl SymbolKey for String {
-    fn find_in<'a>(&self, ids: &'a std::collections::HashMap<SymbolName, u16>) -> Option<&'a u16> {
+    fn find_in<'a>(&self, ids: &'a Table) -> Option<&'a u16> {
         self.as_str().find_in(ids)
     }
 }
 impl SymbolKey for SymbolName {
-    fn find_in<'a>(&self, ids: &'a std::collections::HashMap<SymbolName, u16>) -> Option<&'a u16> {
+    fn find_in<'a>(&self, ids: &'a Table) -> Option<&'a u16> {
         ids.get(self)
     }
 }
 impl<T: SymbolKey + ?Sized> SymbolKey for &T {
-    fn find_in<'a>(&self, ids: &'a std::collections::HashMap<SymbolName, u16>) -> Option<&'a u16> {
+    fn find_in<'a>(&self, ids: &'a Table) -> Option<&'a u16> {
         (**self).find_in(ids)
     }
 }
@@ -166,6 +218,84 @@ mod tests {
         }
         assert_eq!(ids.get("lengt"), None);
         assert!(!ids.contains_key("\0\0"));
+    }
+
+    fn name_hash(builder: NameHash, name: &SymbolName) -> u64 {
+        std::hash::BuildHasher::hash_one(&builder, name)
+    }
+
+    #[test]
+    fn a_name_hashes_the_same_from_every_builder() {
+        // With the default `RandomState` two builders have different seeds.
+        let name = SymbolName::from("getCount");
+        assert_eq!(
+            name_hash(NameHash, &name),
+            name_hash(NameHash::default(), &name)
+        );
+    }
+
+    #[test]
+    fn names_hash_apart() {
+        // The global names and the most common property names of the
+        // ECMAScript intrinsics.
+        let intrinsics = "\
+            AggregateError Array ArrayBuffer Atomics BigInt BigInt64Array \
+            BigUint64Array Boolean DataView Date Error EvalError \
+            FinalizationRegistry Float32Array Float64Array Function Int16Array \
+            Int32Array Int8Array Iterator JSON Map Math Number Object Promise Proxy \
+            RangeError ReferenceError Reflect RegExp Set SharedArrayBuffer String \
+            Symbol SyntaxError TypeError URIError Uint16Array Uint32Array Uint8Array \
+            Uint8ClampedArray WeakMap WeakRef WeakSet globalThis harden lockdown \
+            decodeURI decodeURIComponent encodeURI encodeURIComponent escape eval \
+            isFinite isNaN parseFloat parseInt unescape Infinity NaN undefined \
+            constructor prototype length name toString valueOf hasOwnProperty \
+            isPrototypeOf propertyIsEnumerable toLocaleString __proto__ apply bind \
+            call get set has delete add clear entries keys values forEach map filter \
+            reduce push pop shift unshift slice splice concat join indexOf then \
+            catch finally resolve reject all race freeze isFrozen defineProperty \
+            getOwnPropertyDescriptor getPrototypeOf setPrototypeOf ownKeys next \
+            return throw done value writable enumerable configurable";
+        let names: Vec<SymbolName> = (0..65_535)
+            .map(|n| SymbolName::from(format!("n{n}").as_str()))
+            .chain(intrinsics.split_whitespace().map(SymbolName::from))
+            .collect();
+        let hashes: std::collections::BTreeSet<u64> =
+            names.iter().map(|name| name_hash(NameHash, name)).collect();
+        assert!(
+            hashes.len() * 1000 >= names.len() * 999,
+            "{} distinct hashes of {} names",
+            hashes.len(),
+            names.len()
+        );
+    }
+
+    #[test]
+    fn every_spelling_finds_the_same_id() {
+        let lone = SymbolName::from_units(&[0x61, 0xd800, 0x62]);
+        let mut ids = SymbolIds::default();
+        ids.insert(lone.clone(), 1);
+        assert_eq!(ids.get(&lone), Some(&1));
+        assert_eq!(
+            ids.get(SymbolName::from_units(&[0x61, 0xd800, 0x62])),
+            Some(&1)
+        );
+        let spellings = [
+            "\u{0}",
+            "\u{1F600}",
+            "getCount",
+            "x\u{0}\u{1F600}y",
+            "abcdefghijklmnop",
+        ];
+        for (id, text) in (2..).zip(spellings) {
+            ids.insert(text, id);
+        }
+        for (id, text) in (2..).zip(spellings) {
+            let name = SymbolName::from(text);
+            assert_eq!(ids.get(text), Some(&id), "{text:?}");
+            assert_eq!(ids.get(text.to_string()), Some(&id), "{text:?}");
+            assert_eq!(ids.get(&name), Some(&id), "{text:?}");
+            assert_eq!(ids.get(name), Some(&id), "{text:?}");
+        }
     }
 
     #[test]
