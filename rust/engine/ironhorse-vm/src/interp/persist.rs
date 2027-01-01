@@ -3890,9 +3890,7 @@ impl Interp {
     /// bound-function LINK tables ride the same reasoning and are not
     /// emitted at all (see [`IntlTables`]).
     pub fn intl_snapshot(&self) -> IntlTables {
-        fn sorted<T: Clone>(
-            m: &std::collections::HashMap<crate::value::SlotIndex, T>,
-        ) -> Vec<(u32, T)> {
+        fn sorted<T: Clone>(m: &crate::value::SlotMap<T>) -> Vec<(u32, T)> {
             let mut v: Vec<(u32, T)> = m.iter().map(|(o, r)| (o.0, r.clone())).collect();
             v.sort_unstable_by_key(|(o, _)| *o);
             v
@@ -3975,10 +3973,7 @@ impl Interp {
                 }
             }
         }
-        fn install<T>(
-            m: &mut std::collections::HashMap<crate::value::SlotIndex, T>,
-            rows: Vec<(u32, T)>,
-        ) {
+        fn install<T>(m: &mut crate::value::SlotMap<T>, rows: Vec<(u32, T)>) {
             for (owner, r) in rows {
                 m.insert(crate::value::SlotIndex(owner), r);
             }
