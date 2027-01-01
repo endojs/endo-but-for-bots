@@ -97,8 +97,8 @@ built-ins/RegExp/property-escapes/generated/Script_-_Tulu_Tigalari.js sloppy pas
 built-ins/RegExp/property-escapes/generated/Script_-_Tulu_Tigalari.js strict pass
 built-ins/RegExp/property-escapes/generated/Script_-_Ugaritic.js sloppy pass
 built-ins/RegExp/property-escapes/generated/Script_-_Ugaritic.js strict pass
-built-ins/RegExp/property-escapes/generated/Script_-_Unknown.js sloppy skip:ironhorse-aborted-limit
-built-ins/RegExp/property-escapes/generated/Script_-_Unknown.js strict skip:ironhorse-aborted-limit
+built-ins/RegExp/property-escapes/generated/Script_-_Unknown.js sloppy pass
+built-ins/RegExp/property-escapes/generated/Script_-_Unknown.js strict pass
 built-ins/RegExp/property-escapes/generated/Script_-_Vai.js sloppy pass
 built-ins/RegExp/property-escapes/generated/Script_-_Vai.js strict pass
 built-ins/RegExp/property-escapes/generated/Script_-_Vithkuqi.js sloppy pass
@@ -163,8 +163,8 @@ built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Cherokee.js slop
 built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Cherokee.js strict pass
 built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Chorasmian.js sloppy pass
 built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Chorasmian.js strict pass
-built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Common.js sloppy skip:ironhorse-aborted-limit
-built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Common.js strict skip:ironhorse-aborted-limit
+built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Common.js sloppy pass
+built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Common.js strict pass
 built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Coptic.js sloppy pass
 built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Coptic.js strict pass
 built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Cuneiform.js sloppy pass

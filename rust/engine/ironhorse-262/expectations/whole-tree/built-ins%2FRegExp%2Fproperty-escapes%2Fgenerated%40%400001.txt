@@ -13,8 +13,8 @@ built-ins/RegExp/property-escapes/generated/Script_-_Cherokee.js sloppy pass
 built-ins/RegExp/property-escapes/generated/Script_-_Cherokee.js strict pass
 built-ins/RegExp/property-escapes/generated/Script_-_Chorasmian.js sloppy pass
 built-ins/RegExp/property-escapes/generated/Script_-_Chorasmian.js strict pass
-built-ins/RegExp/property-escapes/generated/Script_-_Common.js sloppy skip:ironhorse-aborted-limit
-built-ins/RegExp/property-escapes/generated/Script_-_Common.js strict skip:ironhorse-aborted-limit
+built-ins/RegExp/property-escapes/generated/Script_-_Common.js sloppy pass
+built-ins/RegExp/property-escapes/generated/Script_-_Common.js strict pass
 built-ins/RegExp/property-escapes/generated/Script_-_Coptic.js sloppy pass
 built-ins/RegExp/property-escapes/generated/Script_-_Coptic.js strict pass
 built-ins/RegExp/property-escapes/generated/Script_-_Cuneiform.js sloppy pass
