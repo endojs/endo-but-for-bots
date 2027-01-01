@@ -244,7 +244,11 @@ pub struct UnhandledRejection {
 fn is_heap_backed(value: Slot) -> bool {
     matches!(
         value.value,
-        Payload::Reference(_) | Payload::String(_) | Payload::BigInt(_) | Payload::At(..)
+        Payload::Reference(_)
+            | Payload::String(_)
+            | Payload::Rope(_)
+            | Payload::BigInt(_)
+            | Payload::At(..)
     ) || matches!(
         value.kind,
         Kind::Reference | Kind::String | Kind::BigInt | Kind::Symbol

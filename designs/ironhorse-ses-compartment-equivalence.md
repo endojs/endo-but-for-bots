@@ -175,27 +175,16 @@ and freezes them itself. Measured: the 576 KB
 The same bundle then aborts with `invalid descriptor` — leaving the realm
 with neither the engine's `harden` (the bundle deleted it) nor the shim's.
 
-Not in `repairIntrinsics`, which an earlier revision of this passage said and
-which is wrong: `lockdown()` is never reached. The abort happens while the
-SES bundle's MODULE GRAPH is still evaluating, at
-`@endo/immutable-arraybuffer`'s module-scope install
-(`packages/immutable-arraybuffer/src/shim.js`, pulled in unconditionally by
-`packages/ses/src/lockdown.js`), on its first `defineProperties` against the
-frozen `ArrayBuffer.prototype`. Measured: evaluating the bundle TRUNCATED
-before its trailing `lockdown({...})` call still throws `invalid descriptor`,
-and `globalThis.lockdown` is still identically the engine's binding
-afterwards — so SES's own `lockdown-shim.js`, which assigns that global at
-module scope, had not finished either.
-
-Two consequences worth keeping. The realm is foreclosed CLEANLY rather than
-half-repaired, but only by one statement's margin: that install aborts just
-before the loop which would have replaced the TypedArray constructors on the
-start global, and those writes would have succeeded, leaving emulated
-constructors over un-shimmed prototypes. And the foreclosure point is
-contingent on the engine NOT implementing the Immutable ArrayBuffer proposal
-— once `ArrayBuffer.prototype.sliceToImmutable` exists natively, that
-install's `if` guard is false, the bundle proceeds further, and the abort
-moves again.
+The native Immutable ArrayBuffer surface now makes
+`@endo/immutable-arraybuffer`'s module-scope install a no-op. The module graph
+therefore reaches `ses/src/lockdown-shim.js`, replaces the engine's global
+`lockdown`, and invokes the SES replacement at the end of the bundle. That
+repair then fails with `TypeError: invalid descriptor` against the already
+frozen intrinsic graph. Measured by identity after the failure: `lockdown` is
+the SES replacement, `Compartment` is still the engine's binding, and
+`harden` remains absent after the prologue deleted it. The realm is therefore
+half-installed and foreclosed, rather than cleanly foreclosed before the shim
+changed any globals.
 
 That made the two look mutually exclusive: the multi-compartment `Machine` API
 came only with the construction-time freeze, and the shim came only with a

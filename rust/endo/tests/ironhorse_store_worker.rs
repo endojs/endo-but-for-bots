@@ -714,8 +714,11 @@ fn explicit_full_collection_reclaims_chunk_storage_across_reopen() {
         global_names: None,
     };
     let mut machine = PersistentMachine::open(&options).unwrap();
+    // The garbage is 500 distinct flat strings, about 2 MB, so that it does
+    // not depend on how string `+` is represented: an appending loop leaves
+    // little garbage once concatenation makes ropes.
     machine
-        .eval("var keep='live'; var s=''; for(var i=0;i<500;i++){s=s+'abcdefgh';} s=null;")
+        .eval("var keep='live'; var g=[]; for(var i=0;i<500;i++){g.push('abcdefgh'.repeat(i+1));} g=null;")
         .unwrap();
     machine.close().unwrap();
     let before = read_manifest(&options.path);
@@ -727,6 +730,45 @@ fn explicit_full_collection_reclaims_chunk_storage_across_reopen() {
     assert_eq!(after.collections, before.collections + 1);
     let mut machine = PersistentMachine::open(&options).unwrap();
     assert_eq!(machine.eval("keep").unwrap().result, "live");
+    machine.close().unwrap();
+}
+
+#[test]
+fn an_appending_loop_leaves_linear_chunk_storage_across_reopen() {
+    // 500 appends of 8 units copied every prefix before ropes: about 2 MB
+    // of chunks for a 4,000-unit string. With ropes the store keeps the
+    // nodes and one flat copy, so it stays within a small multiple of the
+    // final string, and the string survives the reopen intact.
+    let dir = tempfile::tempdir().unwrap();
+    let options = HeapStoreOptions {
+        path: dir.path().join("append-loop.sqlite"),
+        signature: "append-loop".to_string(),
+        cadence: CadencePolicy::default(),
+        meter: MeterBounds::default(),
+        global_names: None,
+    };
+    let machine = PersistentMachine::open(&options).unwrap();
+    machine.close().unwrap();
+    let empty = read_manifest(&options.path);
+    let mut machine = PersistentMachine::open(&options).unwrap();
+    machine
+        .eval("var s=''; for(var i=0;i<500;i++){s=s+'abcdefgh';}")
+        .unwrap();
+    machine.close().unwrap();
+    let after = read_manifest(&options.path);
+    let grown = after.chunk_len - empty.chunk_len;
+    assert!(
+        grown < 200_000,
+        "appending 4,000 units grew the chunks by {grown} bytes"
+    );
+    let mut machine = PersistentMachine::open(&options).unwrap();
+    assert_eq!(
+        machine
+            .eval("s.length + ':' + s.slice(3992) + ':' + s.indexOf('ha')")
+            .unwrap()
+            .result,
+        "4000:abcdefgh:7"
+    );
     machine.close().unwrap();
 }
 

@@ -1,0 +1,12 @@
+# engine=ironhorse features=default corpus=staging/sm/regress tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/regress/regress-672892.js sloppy pass
+staging/sm/regress/regress-672893.js sloppy pass
+staging/sm/regress/regress-672893.js strict pass
+staging/sm/regress/regress-694306.js sloppy pass
+staging/sm/regress/regress-694306.js strict pass
+staging/sm/regress/regress-698028-1.js sloppy pass
+staging/sm/regress/regress-698028-1.js strict pass
+staging/sm/regress/regress-699682.js sloppy pass
+staging/sm/regress/regress-699682.js strict pass
+staging/sm/regress/regress-810525.js sloppy pass
+staging/sm/regress/regress-810525.js strict pass

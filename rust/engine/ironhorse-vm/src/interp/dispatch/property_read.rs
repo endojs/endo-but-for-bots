@@ -222,7 +222,10 @@ impl Interp {
                 // Any other name (`exec`/`test`/`toString`/
                 // `constructor`) resolves up the prototype chain.
                 let g = self.regexp_getter_ids;
-                if Some(id) == g.source {
+                if !self.regexp_getter_uses_default(inst, id) {
+                    // A guest shadowed, replaced or deleted the accessor.
+                    self.mop_get(code, inst, id, obj)?
+                } else if Some(id) == g.source {
                     self.meter.tick_raw(REGEXP_GETTER_METERING);
                     let (bytes, allocated) = (self.regexp_source_units_metered(inst))?;
                     if allocated {
@@ -235,6 +238,9 @@ impl Interp {
                         let offset = self.chunks.alloc(&units_to_be16(&bytes));
                         Slot::of(Kind::String, Payload::String(offset))
                     }
+                } else if Some(id) == g.flags && !self.regexp_flag_accessors_default(inst) {
+                    // The generic getter reads each replaced flag accessor.
+                    self.mop_get(code, inst, id, obj)?
                 } else if Some(id) == g.flags {
                     self.meter.tick_raw(REGEXP_FLAGS_GETTER_METERING);
                     let flags = self.regexps[&inst].flags.clone();
@@ -245,41 +251,6 @@ impl Interp {
                     Slot::boolean(f & bit != 0)
                 } else {
                     self.mop_get(code, inst, id, obj)?
-                }
-            }
-            Payload::Reference(inst)
-                if (obj.kind == Kind::Reference && self.locales.contains_key(&inst)) =>
-            {
-                let name = self
-                    .symbol_names
-                    .get(id.saturating_sub(1) as usize)
-                    .cloned()
-                    .unwrap_or_default();
-                let locale = self.locales[&inst].clone();
-                if name == "numeric" {
-                    Slot::boolean(locale.unicode.get("kn").map_or(false, |v| v == "true"))
-                } else {
-                    let (recognized, text) = match name.as_str().unwrap_or("") {
-                        "baseName" => (true, Some(locale_base_name(&locale))),
-                        "language" => (true, Some(locale.language)),
-                        "script" => (true, locale.script),
-                        "region" => (true, locale.region),
-                        "variants" => (true, Some(locale.variants.join("-"))),
-                        "calendar" => (true, locale.unicode.get("ca").cloned()),
-                        "caseFirst" => (true, locale.unicode.get("kf").cloned()),
-                        "collation" => (true, locale.unicode.get("co").cloned()),
-                        "firstDayOfWeek" => (true, locale.unicode.get("fw").cloned()),
-                        "hourCycle" => (true, locale.unicode.get("hc").cloned()),
-                        "numberingSystem" => (true, locale.unicode.get("nu").cloned()),
-                        _ => (false, None),
-                    };
-                    if let Some(text) = text {
-                        self.intl_string(&text)
-                    } else if recognized {
-                        Slot::undefined()
-                    } else {
-                        self.mop_get(code, inst, id, obj)?
-                    }
                 }
             }
             Payload::Reference(inst)
@@ -360,7 +331,7 @@ impl Interp {
             // (XS's `fxCoerceToString`/string behavior): `.length`
             // is the UTF-16 code-unit count; any other name
             // resolves up the prototype chain.
-            Payload::String(off) => (self.string_property_get(code, off, id, obj))?,
+            _ if obj.kind == Kind::String => self.string_property_get(code, id, obj)?,
             // A primitive number boxes to `%Number.prototype%`
             // (`(42).toString(2)`): resolve the inherited method.
             Payload::Integer(_) | Payload::Number(_) if !self.number_proto.is_null() => {

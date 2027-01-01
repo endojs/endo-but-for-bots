@@ -1,9 +1,12 @@
 //! A `with` object binding that vanishes between name resolution and the
 //! read or store of the reference (a getter, `@@unscopables` getter, or the
 //! right-hand side deleted it). Object Environment Record `SetMutableBinding`
-//! step 3 makes a strict store a `ReferenceError`; XS's `GET_VARIABLE` finds no
-//! slot and throws in both modes unless `typeof` reads it. Each snippet is
-//! dual-run; the gate is result agreement where both engines complete.
+//! step 3 makes a strict store a `ReferenceError`, and `GetBindingValue` step 3
+//! makes a strict read one, while a sloppy read answers `undefined`. XS's
+//! `GET_VARIABLE` finds no slot and throws in both modes unless `typeof` reads
+//! it, so the sloppy read is checked against the specification, not the
+//! oracle. Each other snippet is dual-run; the gate is result agreement where
+//! both engines complete.
 
 use ironhorse_262::{dual_run, Agreement};
 
@@ -48,12 +51,32 @@ fn sloppy_store_to_a_deleted_binding_recreates_it() {
 }
 
 #[test]
-fn read_of_a_deleted_binding_throws_except_under_typeof() {
+fn sloppy_read_of_a_deleted_binding_is_undefined() {
+    // test262 language/statements/with/
+    // get-mutable-binding-binding-deleted-in-get-unscopables.js. XS throws a
+    // ReferenceError here; the specification reads `undefined`.
+    let source = caught(
+        "var env = { b: 0, get [Symbol.unscopables]() { delete env.b; return null; } }; \
+         with (env) { r = b; }",
+    );
+    let run = dual_run(&source).expect("the pinned XS oracle machine must start");
+    assert_eq!(run.agreement, Agreement::BothComplete, "{source}: {run:?}");
+    assert_eq!(run.oracle_result, "ReferenceError", "{source}: {run:?}");
+    // `r = b` stored `undefined`, then the try block set 'none'.
+    assert_eq!(run.ironhorse_result, "none", "{source}: {run:?}");
+    let read = "var env = { b: 0, get [Symbol.unscopables]() { delete env.b; return null; } }; \
+                var r = 'unset'; with (env) { r = b; } typeof r + ':' + ('b' in env)";
+    let run = dual_run(read).expect("the pinned XS oracle machine must start");
+    assert_eq!(run.ironhorse_result, "undefined:false", "{read}: {run:?}");
+}
+
+#[test]
+fn strict_read_of_a_deleted_binding_throws_except_under_typeof() {
+    agrees(&caught(
+        "var env = { b: 0, get [Symbol.unscopables]() { delete env.b; return null; } }; \
+         with (env) { (function () { 'use strict'; b; })(); }",
+    ));
     for strict in ["", "'use strict';"] {
-        agrees(&caught(&format!(
-            "var env = {{ b: 0, get [Symbol.unscopables]() {{ delete env.b; return null; }} }}; \
-             with (env) {{ (function () {{ {strict} b; }})(); }}"
-        )));
         agrees(&format!(
             "var env = {{ b: 0, get [Symbol.unscopables]() {{ delete env.b; return null; }} }}; \
              with (env) {{ (function () {{ {strict} return typeof b; }})(); }}"

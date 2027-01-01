@@ -42,7 +42,7 @@ pub use node_table::NodeTable;
 pub(crate) mod scoper;
 pub(crate) mod token;
 pub(crate) mod token_flags;
-pub use ast::{Item, Node, Value, TREE_DEPTH_LIMIT};
+pub use ast::{Children, Item, Node, Value, TREE_DEPTH_LIMIT};
 pub use coder::{
     compile, compile_atoms, compile_atoms_budgeted, compile_atoms_budgeted_firewalled,
     compile_atoms_budgeted_with_limit, compile_atoms_goal, compile_atoms_goal_with_meter,

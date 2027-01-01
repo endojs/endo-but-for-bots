@@ -18,6 +18,7 @@
 //! name-slot operand the matcher records into its runtime `names[]` array.
 
 use std::cell::{Cell, RefCell};
+use std::ops::Range;
 
 use crate::encoding::{utf8_decode, C_EOF};
 use crate::flags::*;
@@ -2143,8 +2144,8 @@ impl<const MATERIALIZE: bool> Compiler<'_, '_, MATERIALIZE> {
                 (0, 1)
             }
             c if c == b'{' as i64 => {
-                if let Some((min, max)) = self.quantifier_parse_brace()? {
-                    if min > max {
+                if let Some((min, max, out_of_order)) = self.quantifier_parse_brace()? {
+                    if out_of_order {
                         return Err(self.error("invalid quantifier"));
                     }
                     (min, max)
@@ -2175,21 +2176,27 @@ impl<const MATERIALIZE: bool> Compiler<'_, '_, MATERIALIZE> {
     }
 
     /// `fxQuantifierParseBrace`: `{n}` / `{n,}` / `{n,m}` with backtrack.
-    fn quantifier_parse_brace(&mut self) -> PResult<Option<(i32, i32)>> {
+    /// Besides the clamped bounds, says whether the exact `n` exceeds the
+    /// exact `m`, which the clamp alone cannot tell when both are large.
+    fn quantifier_parse_brace(&mut self) -> PResult<Option<(i32, i32, bool)>> {
         let saved_offset = self.offset;
         self.next()?;
-        let min = match self.quantifier_parse_digits()? {
+        let (min, min_digits) = match self.quantifier_parse_digits()? {
             Some(v) => v,
             None => return Ok(self.brace_backtrack(saved_offset)),
         };
         let max;
+        let mut out_of_order = false;
         if self.character == b',' as i64 {
             self.next()?;
             if self.character == b'}' as i64 {
                 max = MAX_QUANTIFIER;
             } else {
                 match self.quantifier_parse_digits()? {
-                    Some(v) => max = v,
+                    Some((v, max_digits)) => {
+                        max = v;
+                        out_of_order = self.digits_exceed(min_digits, max_digits);
+                    }
                     None => return Ok(self.brace_backtrack(saved_offset)),
                 }
             }
@@ -2200,29 +2207,49 @@ impl<const MATERIALIZE: bool> Compiler<'_, '_, MATERIALIZE> {
             return Ok(self.brace_backtrack(saved_offset));
         }
         self.next()?;
-        Ok(Some((min, max)))
+        Ok(Some((min, max, out_of_order)))
     }
 
-    fn brace_backtrack(&mut self, saved_offset: usize) -> Option<(i32, i32)> {
+    fn brace_backtrack(&mut self, saved_offset: usize) -> Option<(i32, i32, bool)> {
         self.character = b'{' as i64;
         self.offset = saved_offset;
         None
     }
 
-    fn quantifier_parse_digits(&mut self) -> PResult<Option<i32>> {
+    /// `fxQuantifierParseDigits`: the bound clamped to the open-max
+    /// sentinel, as XS clamps it, and where its digits lie in the pattern,
+    /// leading zeros skipped, so the caller can order two bounds exactly
+    /// without copying them. A bound is a mathematical value, so a large one
+    /// is legal. Clamping is unobservable: matching `0x7FFFFFFF` repetitions
+    /// needs a subject longer than any heap budget admits. The saturating
+    /// fold never wraps, unlike XS's `txU4`, which reads `4294967296` as 0.
+    fn quantifier_parse_digits(&mut self) -> PResult<Option<(i32, Range<usize>)>> {
         let mut value: u32 = 0;
-        if self.decimal(&mut value) {
-            self.next()?;
-            while self.decimal(&mut value) {
-                self.next()?;
-            }
-        } else {
+        if !self.decimal(&mut value) {
             return Ok(None);
         }
-        if value > 0x7FFF_FFFF {
-            return Err(CompileError::ResourceLimit);
+        // An ASCII digit is one byte, just before the offset `next` left.
+        let mut start = self.offset - 1;
+        let mut end;
+        loop {
+            debug_assert!(self.read8(self.offset - 1).is_ascii_digit());
+            end = self.offset;
+            self.next()?;
+            if !self.decimal(&mut value) {
+                break;
+            }
         }
-        Ok(Some(value as i32))
+        while start + 1 < end && self.pattern[start] == b'0' {
+            start += 1;
+        }
+        Ok(Some((value.min(MAX_QUANTIFIER as u32) as i32, start..end)))
+    }
+
+    /// Whether the decimal digits at `a` denote a larger number than those
+    /// at `b`, both without leading zeros: the longer is larger, and equal
+    /// lengths compare digit by digit.
+    fn digits_exceed(&self, a: Range<usize>, b: Range<usize>) -> bool {
+        (a.len(), &self.pattern[a]) > (b.len(), &self.pattern[b])
     }
 
     // ---- the grammar (fxDisjunctionParse etc.) ----

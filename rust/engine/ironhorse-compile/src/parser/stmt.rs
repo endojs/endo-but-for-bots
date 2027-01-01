@@ -1370,7 +1370,7 @@ impl Parser<'_> {
                 };
                 let value = std::mem::replace(&mut node.children[1], Item::Null);
                 node.token = Token::Binding;
-                node.children = vec![binding, value];
+                node.children = vec![binding, value].into();
                 Ok(Some(Item::Node(node)))
             }
             Token::Array => self.array_binding_from_expression_node(item, token),
@@ -1475,6 +1475,8 @@ impl Parser<'_> {
             return Ok(None);
         };
         let line = node.line;
+        // `ELISION` on an object literal marks a comma after its final spread.
+        let trailing_comma = node.flags & flags::ELISION != 0;
         let Some(Item::List(props)) = std::mem::take(&mut { node }.children).into_iter().next()
         else {
             return Ok(None);
@@ -1512,7 +1514,7 @@ impl Parser<'_> {
                     out.push(Item::Node(p));
                 }
                 Some(Token::Spread) => {
-                    let has_next = i + 1 < n;
+                    let has_next = i + 1 < n || trailing_comma;
                     match self.rest_binding_from_expression(prop, token, 1, has_next)? {
                         Some(b) => out.push(b),
                         None => return Ok(None),

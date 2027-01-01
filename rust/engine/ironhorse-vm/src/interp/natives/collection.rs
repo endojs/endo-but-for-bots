@@ -618,12 +618,12 @@ impl Interp {
     /// its reused `{value, done}` result, recording a kind-4 [`IterState`] whose
     /// `index` is a BYTE offset into `bytes`. Meters the creation cluster
     /// ([`STRING_ITERATOR_CREATE_METERING`]). The iterator chains to
-    /// `%Array Iterator.prototype%` in ironhorse's model (its `next` dispatches to
-    /// the same [`NativeMethod::ArrayIteratorNext`], which branches on kind).
+    /// `%StringIteratorPrototype%`, whose `next`
+    /// ([`NativeMethod::StringIteratorNext`]) advances kind 4 alone.
     pub(in crate::interp) fn make_string_iterator(&mut self, bytes: Vec<u8>) -> Slot {
         self.meter.tick_raw(STRING_ITERATOR_CREATE_METERING);
         let result = self.new_reused_iterator_result();
-        let iter = self.slots.alloc(Slot::instance(self.array_iterator_proto));
+        let iter = self.slots.alloc(Slot::instance(self.string_iterator_proto));
         self.iterators.insert(
             iter,
             IterState {
@@ -707,7 +707,7 @@ impl Interp {
             Payload::Reference(inst) if value.kind == Kind::Reference => {
                 self.mop_get(code, inst, iterator_id, value)?
             }
-            Payload::String(_) if value.kind == Kind::String => {
+            _ if value.kind == Kind::String => {
                 self.mop_get(code, self.string_proto, iterator_id, value)?
             }
             _ => unreachable!("Iterator.from accepted only objects and strings"),
@@ -829,6 +829,241 @@ impl Interp {
             return Err(self.catchable_type_error_msg("call: not a function".into()));
         }
         self.call_any(code, return_method, iterator, &[])
+    }
+
+    /// CreateAsyncFromSyncIterator (ECMA-262 27.1.6.1): wrap the sync
+    /// iterator a `for await` or an async generator's `yield*` fell back to.
+    /// Kind 16 reuses the `Iterator.from` row shape: `iterable` is the sync
+    /// iterator and `result` an arena holder for the `next` method read once
+    /// here, as GetIteratorFromMethod records it. The wrapper is never
+    /// reachable from guest code; only the compiled loop drives it.
+    pub(in crate::interp) fn make_async_from_sync_iterator(
+        &mut self,
+        code: &[u8],
+        sync_iterator: Slot,
+    ) -> Result<Slot, Step> {
+        let Payload::Reference(sync_inst) = sync_iterator.value else {
+            return Err(self.catchable_type_error_msg("iterator: not an object".into()));
+        };
+        let next_id = self.intern_static_key("next");
+        let next_method = self.mop_get(code, sync_inst, next_id, sync_iterator)?;
+        self.meter.tick_slot_alloc();
+        let next_holder = self
+            .slots
+            .alloc(Slot::of(next_method.kind, next_method.value));
+        self.meter.tick_slot_alloc();
+        let wrapper = self
+            .slots
+            .alloc(Slot::instance(self.async_from_sync_iterator_proto));
+        self.iterators.insert(
+            wrapper,
+            IterState {
+                iterable: sync_inst,
+                index: 0,
+                kind: 16,
+                coll_seq: 0,
+                generation: 0,
+                result: next_holder,
+                done: false,
+                enum_keys: std::rc::Rc::default(),
+                str_bytes: std::rc::Rc::default(),
+                enum_visited: None,
+            },
+        );
+        Ok(Slot::of(Kind::Reference, Payload::Reference(wrapper)))
+    }
+
+    /// GetMethod(O, name): `undefined` and `null` answer `None`, any other
+    /// non-callable value throws.
+    fn async_from_sync_get_method(
+        &mut self,
+        code: &[u8],
+        iterator: crate::value::SlotIndex,
+        name: &'static str,
+    ) -> Result<Option<Slot>, Step> {
+        let receiver = Slot::of(Kind::Reference, Payload::Reference(iterator));
+        let id = self.intern_static_key(name);
+        let method = self.mop_get(code, iterator, id, receiver)?;
+        if matches!(method.kind, Kind::Undefined | Kind::Null) {
+            return Ok(None);
+        }
+        if !self.is_callable_value(method) {
+            return Err(self.catchable_type_error_msg("call: not a function".into()));
+        }
+        Ok(Some(method))
+    }
+
+    /// IteratorClose(iteratorRecord, throwCompletion): call the sync
+    /// iterator's `return` if it has one; whatever that does, the original
+    /// throw completion wins, so every guest exception here is discarded.
+    pub(in crate::interp) fn async_from_sync_close_on_throw(
+        &mut self,
+        code: &[u8],
+        iterator: crate::value::SlotIndex,
+    ) -> Result<(), Step> {
+        let receiver = Slot::of(Kind::Reference, Payload::Reference(iterator));
+        let _ = self.native_try(|machine| {
+            if let Some(method) = machine.async_from_sync_get_method(code, iterator, "return")? {
+                machine.call_any(code, method, receiver, &[])?;
+            }
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// `%AsyncFromSyncIteratorPrototype%.next`, `.return` and `.throw`
+    /// (ECMA-262 27.1.6.2): drive the sync iterator, then run
+    /// AsyncFromSyncIteratorContinuation, which awaits the step's value
+    /// through `PromiseResolve(%Promise%, value)` and fulfills a fresh promise
+    /// with `{ value, done }`. Every abrupt completion rejects that promise
+    /// (IfAbruptRejectPromise) rather than throwing.
+    pub(in crate::interp) fn async_from_sync_iterator_method(
+        &mut self,
+        code: &[u8],
+        status: GenStatus,
+        this: Slot,
+        value: Option<Slot>,
+    ) -> Result<Slot, Step> {
+        let state = match this.value {
+            Payload::Reference(wrapper) if this.kind == Kind::Reference => self
+                .iterators
+                .get(&wrapper)
+                .filter(|state| state.kind == 16)
+                .cloned(),
+            _ => None,
+        };
+        let Some(state) = state else {
+            return Err(self.catchable_type_error_msg("this: not an iterator".into()));
+        };
+        let (promise, _resolve, _reject) = self.new_promise_capability();
+        let promise_slot = Slot::of(Kind::Reference, Payload::Reference(promise));
+        let sync_inst = state.iterable;
+        let sync_iterator = Slot::of(Kind::Reference, Payload::Reference(sync_inst));
+        let args: Vec<Slot> = value.into_iter().collect();
+        let step = self.native_try(|machine| -> Result<Option<(Slot, bool)>, Step> {
+            let (result, close_on_rejection) = match status {
+                GenStatus::Next => {
+                    let next_method = machine.slots.get(state.result);
+                    let next_method = Slot::of(next_method.kind, next_method.value);
+                    (
+                        machine.call_any(code, next_method, sync_iterator, &args)?,
+                        true,
+                    )
+                }
+                GenStatus::Return => {
+                    let Some(method) =
+                        machine.async_from_sync_get_method(code, sync_inst, "return")?
+                    else {
+                        // No `return`: `{ value, done: true }` at once.
+                        let result =
+                            machine.new_generator_result(value.unwrap_or(Slot::undefined()), true);
+                        machine.settle_promise(code, promise, result, false)?;
+                        return Ok(None);
+                    };
+                    (machine.call_any(code, method, sync_iterator, &args)?, false)
+                }
+                GenStatus::Throw => {
+                    let Some(method) =
+                        machine.async_from_sync_get_method(code, sync_inst, "throw")?
+                    else {
+                        // No `throw`: close the iterator with a normal
+                        // completion (its errors and a non-object result
+                        // win), then reject with a TypeError: the delegate
+                        // has no protocol for the throw.
+                        if let Some(ret) =
+                            machine.async_from_sync_get_method(code, sync_inst, "return")?
+                        {
+                            let inner = machine.call_any(code, ret, sync_iterator, &[])?;
+                            if inner.kind != Kind::Reference {
+                                return Err(machine.catchable_type_error_msg(
+                                    "iterator result: not an object".into(),
+                                ));
+                            }
+                        }
+                        return Err(
+                            machine.catchable_type_error_msg("throw: not a function".into())
+                        );
+                    };
+                    (machine.call_any(code, method, sync_iterator, &args)?, true)
+                }
+            };
+            if result.kind != Kind::Reference {
+                return Err(
+                    machine.catchable_type_error_msg("iterator result: not an object".into())
+                );
+            }
+            Ok(Some((result, close_on_rejection)))
+        })?;
+        let (result, close_on_rejection) = match step {
+            Ok(Some(step)) => step,
+            Ok(None) => return Ok(promise_slot),
+            Err(thrown) => {
+                self.settle_promise(code, promise, thrown, true)?;
+                return Ok(promise_slot);
+            }
+        };
+        // AsyncFromSyncIteratorContinuation: IteratorComplete, then
+        // IteratorValue, each rejecting the promise when it throws.
+        let Payload::Reference(result_inst) = result.value else {
+            unreachable!("checked to be an object above")
+        };
+        let read = self.native_try(|machine| {
+            let done_id = machine.intern_static_key("done");
+            let done = machine.mop_get(code, result_inst, done_id, result)?;
+            let done = machine.truthy(&done);
+            let value_id = machine.intern_static_key("value");
+            let value = machine.mop_get(code, result_inst, value_id, result)?;
+            Ok((done, value))
+        })?;
+        let (done, step_value) = match read {
+            Ok(read) => read,
+            Err(thrown) => {
+                self.settle_promise(code, promise, thrown, true)?;
+                return Ok(promise_slot);
+            }
+        };
+        let kind = if done {
+            ReactionKind::AsyncFromSyncDone(promise)
+        } else if close_on_rejection {
+            ReactionKind::AsyncFromSyncStep(promise, sync_inst)
+        } else {
+            ReactionKind::AsyncFromSyncStep(promise, crate::value::SlotIndex::NULL)
+        };
+        // valueWrapper = PromiseResolve(%Promise%, value). When it throws
+        // (a promise whose `constructor` getter throws), a step that closes
+        // on rejection closes the sync iterator, and the promise rejects at
+        // once, not a job later.
+        let intrinsic =
+            self.intrinsics
+                .get("Promise")
+                .copied()
+                .ok_or(Step::Host(Halt::EngineInvariant(
+                    "Promise:missing-constructor",
+                )))?;
+        let constructor = Slot::of(Kind::Reference, Payload::Reference(intrinsic));
+        let wrapped = self.native_try(|machine| {
+            machine.promise_resolve_with_constructor(code, constructor, step_value)
+        })?;
+        match wrapped {
+            Ok(Slot {
+                value: Payload::Reference(value_wrapper),
+                ..
+            }) if self.promises.contains_key(&value_wrapper) => {
+                self.promise_then_native(value_wrapper, kind);
+            }
+            Ok(_) => {
+                return Err(Step::Host(Halt::EngineInvariant(
+                    "async-from-sync:value-wrapper-not-a-promise",
+                )))
+            }
+            Err(thrown) => {
+                if !done && close_on_rejection {
+                    self.async_from_sync_close_on_throw(code, sync_inst)?;
+                }
+                self.settle_promise(code, promise, thrown, true)?;
+            }
+        }
+        Ok(promise_slot)
     }
 
     /// `%IteratorPrototype%[@@dispose]()`, as XS's
@@ -2343,13 +2578,13 @@ impl Interp {
 
     /// Canonicalize a set element key (`CanonicalizeKeyedCollectionKey`): only
     /// `-0` normalizes to `+0`, matching [`Self::normalize_coll_key`].
-    fn canonicalize_set_key(&self, key: Slot) -> Slot {
+    fn canonicalize_set_key(&mut self, key: Slot) -> Slot {
         self.normalize_coll_key(key)
     }
 
     /// Whether `keys` (a working list built by a set method) already contains
     /// `key` by SameValueZero.
-    fn key_list_contains(&self, keys: &[Slot], key: &Slot) -> bool {
+    fn key_list_contains(&mut self, keys: &[Slot], key: &Slot) -> bool {
         keys.iter().any(|k| self.same_value_zero(k, key))
     }
 
@@ -2515,6 +2750,7 @@ impl Interp {
                 }
                 let (iter, next) = self.get_keys_iterator(code, obj, keys)?;
                 while let Some(v) = self.set_keys_iterator_step(code, iter, next)? {
+                    let v = self.canonicalize_set_key(v);
                     if self.collection_find(inst, &v).is_none() {
                         self.set_keys_iterator_close(code, iter)?;
                         return Ok(Slot::boolean(false));
@@ -2540,6 +2776,7 @@ impl Interp {
                 } else {
                     let (iter, next) = self.get_keys_iterator(code, obj, keys)?;
                     while let Some(v) = self.set_keys_iterator_step(code, iter, next)? {
+                        let v = self.canonicalize_set_key(v);
                         if self.collection_find(inst, &v).is_some() {
                             self.set_keys_iterator_close(code, iter)?;
                             return Ok(Slot::boolean(false));
@@ -2787,7 +3024,7 @@ impl Interp {
         let holder = match items.value {
             Payload::Reference(_) if items.kind == Kind::Symbol => self.symbol_proto,
             Payload::Reference(obj) => obj,
-            Payload::String(_) if items.kind == Kind::String => self.string_proto,
+            _ if items.kind == Kind::String => self.string_proto,
             Payload::Integer(_) | Payload::Number(_) => self.number_proto,
             Payload::BigInt(_) => self.bigint_proto,
             _ if items.kind == Kind::Boolean => self.boolean_proto,
@@ -3084,10 +3321,10 @@ impl Interp {
     /// `fxCheckMapKey`: normalize a collection key so `-0` is stored/compared
     /// as `+0` (every other value is unchanged; SameValueZero already unifies
     /// `NaN`).
-    fn normalize_coll_key(&self, key: Slot) -> Slot {
+    fn normalize_coll_key(&mut self, key: Slot) -> Slot {
         match key.value {
             Payload::Number(n) if n == 0.0 => Slot::number(0.0),
-            _ => key,
+            _ => self.flat_slot(key),
         }
     }
 
@@ -3110,6 +3347,9 @@ impl Interp {
                 CollKey::String(CollKey::content_hash(&*self.chunks.payload(off)))
             }
             Payload::BigInt(off) => CollKey::BigInt(CollKey::content_hash(self.read_bigint(off))),
+            // A key is coerced flat before it reaches a collection
+            // (`Interp::str_flat`); a rope here is a missed flattening site.
+            Payload::Rope(_) => unreachable!("rope string as a collection key"),
             Payload::Reference(reference) => CollKey::Reference(reference),
             Payload::At(..) => unreachable!("internal property key in a collection"),
         }
@@ -3121,7 +3361,7 @@ impl Interp {
         data.find(
             &self.coll_index_key(key),
             |stored| self.coll_index_key(stored),
-            |stored| self.strict_equal(stored, key),
+            |stored| self.strict_equal_flat(stored, key),
         )
     }
 

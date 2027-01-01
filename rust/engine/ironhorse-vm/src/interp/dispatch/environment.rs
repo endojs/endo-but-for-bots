@@ -44,10 +44,25 @@ impl Interp {
             )
         } else {
             // Global object: a distinct non-null sentinel.
-            Slot::of(
+            let mut global = Slot::of(
                 Kind::EnvReference,
                 Payload::Reference(crate::value::SlotIndex(0)),
-            )
+            );
+            // ResolveBinding runs here, before an assignment's right-hand
+            // side: in strict code a name that neither a global lexical nor
+            // the global object (own or inherited) binds now is an
+            // unresolvable reference, and `PutValue` must throw even if the
+            // right-hand side creates the global (ECMA-262 6.2.5.6 step 3.a).
+            // The walk is unmetered and answers "resolvable" at a proxy, so
+            // only a plain miss is marked; `SET_VARIABLE` reads the mark.
+            if self.strict
+                && !self.environment.global_lexicals.contains_key(&name)
+                && !self.environment.global_props.contains_key(&name)
+                && !self.chain_has_descriptor(self.environment.global_obj, name)
+            {
+                global.flag = crate::value::UNRESOLVABLE_REFERENCE;
+            }
+            global
         };
         self.push(env);
         Ok(())
@@ -84,21 +99,22 @@ impl Interp {
                     self.push(v);
                     return Ok(());
                 }
-                // XS's `GET_VARIABLE` reads through `mxBehaviorGetProperty`,
-                // whose ordinary walk answers no slot when the binding has
-                // vanished since `EVAL_REFERENCE` resolved it (a getter or
-                // `@@unscopables` getter deleted it), and a missing slot is a
-                // `ReferenceError` in both modes unless `typeof` follows. A
-                // Proxy anywhere on the chain always answers a slot, so only
-                // a proxy-free miss throws. The presence probe is the
-                // unmetered ordinary walk; the `[[Get]]` still runs so its
-                // metering matches XS's walk before the throw.
+                // A binding can vanish between `EVAL_REFERENCE` and this read
+                // (a getter or `@@unscopables` getter deleted it). Object
+                // Environment Record `GetBindingValue` steps 2-3: when
+                // HasProperty answers false, sloppy code reads `undefined`
+                // and strict code throws a `ReferenceError`. (XS throws in
+                // both modes unless `typeof` follows; the sloppy read is
+                // where the two engines part.) A Proxy anywhere on the chain
+                // always answers a slot, so only a proxy-free miss throws.
+                // The presence probe is the unmetered ordinary walk; the
+                // `[[Get]]` still runs so its metering matches XS's walk.
                 let absent = matches!(
                     self.mop_has_ordinary_levels(code, inst, name)?,
                     HasLevels::Answered(false, _)
                 );
                 let v = (self.mop_get(code, inst, name, envref))?;
-                if absent && next_opcode != Some(Opcode::XS_CODE_TYPEOF as u8) {
+                if absent && self.strict && next_opcode != Some(Opcode::XS_CODE_TYPEOF as u8) {
                     let error = self.internal_error(
                         "ReferenceError",
                         format!("get {}: undefined variable", self.id_name(name)),
@@ -371,7 +387,10 @@ impl Interp {
                 return Ok(());
             }
             let own_global = self.environment.global_props.contains_key(&name);
-            let resolvable = own_global || self.global_inherits(code, name)?.is_some();
+            let unresolved_at_reference = envref.kind == Kind::EnvReference
+                && envref.flag & crate::value::UNRESOLVABLE_REFERENCE != 0;
+            let resolvable = !unresolved_at_reference
+                && (own_global || self.global_inherits(code, name)?.is_some());
             if !resolvable && self.strict {
                 // XS's `SET_VARIABLE` strict arm:
                 // `mxRunDebugID(XS_REFERENCE_ERROR, "set %s:

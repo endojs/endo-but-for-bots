@@ -79,8 +79,44 @@ impl MatchOutcome {
 struct State {
     step: i32,
     offset: i32,
+    // A greedy loop may have saved this same continuation at every
+    // character boundary from first_offset through offset, inclusive.
+    first_offset: i32,
     flags: i32,
     captures: Vec<(i32, i32)>,
+}
+
+impl State {
+    /// Coalesce only identical exits exactly one character apart. Check
+    /// the reverse move now so even a noncanonical byte sequence cannot
+    /// cause a later pop to invent a position we never saved.
+    fn extend_run(
+        &mut self,
+        subject: &[u8],
+        step: i32,
+        offset: i32,
+        flags: i32,
+        captures: &[(i32, i32)],
+    ) -> bool {
+        if self.step != step
+            || self.flags != flags
+            || offset <= self.offset
+            || self.previous(subject, offset) != self.offset
+            || self.captures != captures
+        {
+            return false;
+        }
+        self.offset = offset;
+        true
+    }
+
+    /// Reverse one forward character, never looking outside the run.
+    /// A CESU-8 surrogate pair spans at most six bytes.
+    fn previous(&self, subject: &[u8], end: i32) -> i32 {
+        let start = self.first_offset.max(end - 6);
+        let bytes = &subject[start as usize..end as usize];
+        start + find_character(bytes, bytes.len(), -1, self.flags as u32) as i32
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -123,7 +159,8 @@ fn match_character(chars: &[i32], base_at: usize, count: i32, character: i64) ->
 /// decides only *where* an armed crank can be interrupted inside a match,
 /// never what the match meters, so it is not part of the cost table.
 pub const MATCH_CHECK_STRIDE: u64 = 1024;
-/// Independent of metering: bounds retained states and their capture snapshots.
+/// Independent of metering: bounds physical frames and their capture snapshots.
+/// One frame can represent multiple adjacent exits of a greedy quantifier.
 pub const MAX_MATCH_STATES: usize = 65_536;
 pub const MAX_MATCH_BYTES: usize = 64 << 20;
 
@@ -281,7 +318,12 @@ pub fn match_regexp_budgeted(
                 *n = -1;
             }
 
+            // Only the immediate return from a completed optional iteration
+            // can extend its saved exit. In particular a fresh invocation,
+            // including entry into an assertion, starts a separate state.
+            let mut repeat = false;
             while step != 0 {
+                let repeating = std::mem::take(&mut repeat);
                 let at = (step / 4) as usize;
                 let which = code[at];
                 let mut p = at + 1; // operand cursor (past the opcode)
@@ -348,6 +390,7 @@ pub fn match_regexp_budgeted(
                         states.push(State {
                             step: sequel,
                             offset,
+                            first_offset: offset,
                             flags,
                             captures: saved_captures,
                         });
@@ -572,6 +615,7 @@ pub fn match_regexp_budgeted(
                         states.push(State {
                             step: sequel,
                             offset,
+                            first_offset: offset,
                             flags,
                             captures: saved_captures,
                         });
@@ -641,6 +685,16 @@ pub fn match_regexp_budgeted(
                             step = sequel;
                         } else {
                             if quantifiers[qi].min == 0 {
+                                // Share the saved exit, never the dispatch:
+                                // the meter and interrupt checks still see
+                                // every iteration and every backtrack.
+                                if repeating
+                                    && states.last_mut().is_some_and(|last| {
+                                        last.extend_run(subject, sequel, offset, flags, &captures)
+                                    })
+                                {
+                                    continue;
+                                }
                                 let saved_captures =
                                     match save_captures(&mut states, &captures, base_bytes) {
                                         Ok(saved) => saved,
@@ -656,6 +710,7 @@ pub fn match_regexp_budgeted(
                                 states.push(State {
                                     step: sequel,
                                     offset,
+                                    first_offset: offset,
                                     flags,
                                     captures: saved_captures,
                                 });
@@ -695,6 +750,7 @@ pub fn match_regexp_budgeted(
                             states.push(State {
                                 step,
                                 offset,
+                                first_offset: offset,
                                 flags,
                                 captures: saved_captures,
                             });
@@ -723,6 +779,9 @@ pub fn match_regexp_budgeted(
                             }
                             step = sequel;
                         } else {
+                            // Only a capture-free body can reuse the exit.
+                            // A capturing body must also clear its own slots.
+                            repeat = quantifiers[qi].min == 0 && from > to;
                             quantifiers[qi].min = if quantifiers[qi].min == 0 {
                                 0
                             } else {
@@ -768,7 +827,7 @@ pub fn match_regexp_budgeted(
 
                 if pop {
                     // mxPopState.
-                    match states.pop() {
+                    match states.last_mut() {
                         None => {
                             step = 0;
                             flags = base_flags;
@@ -778,6 +837,11 @@ pub fn match_regexp_budgeted(
                             offset = st.offset;
                             flags = st.flags;
                             captures.copy_from_slice(&st.captures);
+                            if st.offset == st.first_offset {
+                                states.pop();
+                            } else {
+                                st.offset = st.previous(subject, offset);
+                            }
                         }
                     }
                 }

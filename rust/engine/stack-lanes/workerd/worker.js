@@ -1,5 +1,5 @@
 // The stack-lanes probe as a Worker: one fresh instance per request, a WASI
-// preview1 shim for the eight imports the probe uses, and the shadow-stack
+// preview1 shim for the nine imports the probe uses, and the shadow-stack
 // painter node/run.cjs uses (../shadow-paint.mjs, embedded beside this file).
 // GET /?case=<name>[&paint=1] answers JSON:
 // { stdout, stderr, exit, trap, shadowStack }. A trap is V8's RangeError (the
@@ -56,6 +56,18 @@ function wasi(args, io) {
       },
       random_get(ptr, len) {
         crypto.getRandomValues(bytes().subarray(ptr, ptr + len));
+        return 0;
+      },
+      // The engine reads std::time::Instant for a delivery deadline, so the
+      // probe imports the clock even when no case sets one. Nanoseconds:
+      // realtime (0) from Date.now(), the monotonic and CPU-time clocks
+      // (1 to 3) from performance.now(); any other id is EINVAL (28).
+      clock_time_get(id, precision, timePtr) {
+        let ns;
+        if (id === 0) ns = BigInt(Date.now()) * 1000000n;
+        else if (id >= 1 && id <= 3) ns = BigInt(Math.round(performance.now() * 1e6));
+        else return 28;
+        view().setBigUint64(timePtr, ns, true);
         return 0;
       },
       fd_read(fd, iovs, iovsLen, nreadPtr) {

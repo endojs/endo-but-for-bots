@@ -27,13 +27,37 @@
 //! them" adapter (`eshost/lib/agents/xs.js`): it passes `-s <file>` and parses
 //! stderr with `/^(\w+):? ?(.*)$/m`. `Halt::Throw` already renders as
 //! `Name: message`, so that is printed verbatim.
+//!
+//! The heap budget is the host's to set for the machine it runs:
+//! `--heap-slots=N` sets the slot ceiling and `--heap-chunk-bytes=N` the
+//! chunk ceiling, each defaulting to the engine's default profile, which is
+//! also the test262 grade's ([`ironhorse_262::GRADING_HEAP_BUDGET`]). A run
+//! that exceeds its budget still halts `HeapExhausted`, at the same point on
+//! every host given the same budget.
 
-use ironhorse_262::{compile_failure_name, run_script_source};
-use ironhorse_vm::Halt;
+use ironhorse_262::{compile_failure_name, run_script_source_under, HostRunError};
+use ironhorse_vm::{Halt, HeapBudget};
+
+/// Parse one heap-budget flag's value, or exit with the host's usage error.
+fn budget_value<T: std::str::FromStr>(flag: &str, value: &str) -> T {
+    value.parse().unwrap_or_else(|_| {
+        eprintln!("InternalError: ironhorse-xst: {flag} needs a whole number, not {value:?}");
+        std::process::exit(2);
+    })
+}
 
 fn main() {
     let mut files: Vec<String> = Vec::new();
+    let mut budget = ironhorse_262::GRADING_HEAP_BUDGET;
     for arg in std::env::args().skip(1) {
+        if let Some(value) = arg.strip_prefix("--heap-slots=") {
+            budget.slots = budget_value("--heap-slots", value);
+            continue;
+        }
+        if let Some(value) = arg.strip_prefix("--heap-chunk-bytes=") {
+            budget.chunk_bytes = budget_value("--heap-chunk-bytes", value);
+            continue;
+        }
         match arg.as_str() {
             // eshost's script/module selectors. Modules are not supported
             // here yet; say so rather than silently running as a script.
@@ -69,7 +93,7 @@ fn main() {
     // budget, exactly as the differential runner gives them.
     let code = std::thread::Builder::new()
         .stack_size(ironhorse_vm::NATIVE_STACK_BYTES)
-        .spawn(move || run(&source))
+        .spawn(move || run(&source, budget))
         .expect("spawn")
         .join()
         .unwrap_or_else(|_| {
@@ -79,10 +103,14 @@ fn main() {
     std::process::exit(code);
 }
 
-fn run(source: &str) -> i32 {
-    let outcome = match run_script_source(source) {
+fn run(source: &str, budget: HeapBudget) -> i32 {
+    let outcome = match run_script_source_under(source, budget) {
         Ok(o) => o,
-        Err(e) => {
+        Err(HostRunError::Budget(refused)) => {
+            eprintln!("InternalError: ironhorse-xst: heap budget refused: {refused}");
+            return 2;
+        }
+        Err(HostRunError::Compile(e)) => {
             // A compile failure is how a negative parse-phase case reports --
             // but ONLY when it is really the grammar's early error. An
             // unported construct or an exhausted allowance reported as

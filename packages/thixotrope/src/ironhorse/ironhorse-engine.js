@@ -16,12 +16,11 @@ import { withExpiry } from '../platform/timers.js';
 /** @import { LimitInput } from './ironhorse-limits.js' */
 
 /**
- * Ironhorse with immutable sleep images. Each incarnation uses a private
- * writable copy, which the worker commits when it closes, not per crank.
- * Recovery ALWAYS starts at the snapshot paired with the transport's journal
- * cut, never at an abandoned incarnation's copy. This keeps the existing
- * journal/sequence protocol valid without a distributed transaction between
- * heap and hub.
+ * A fresh worker bootstraps in a disposable directory. Its first checkpoint
+ * moves the closed database into place. Later checkpoints update that same
+ * database under WAL. The transport pairs each journal cut with the worker's
+ * reserved commit token before requesting the corresponding SQLite commit.
+ * Older pinned workers retain the original immutable image protocol.
  *
  * @param {object} powers
  * @param {ProcessPowers} powers.processes
@@ -150,7 +149,14 @@ export const makeIronhorseEngine = (
         runtime = undefined;
       };
     },
-    releaseSnapshot: async ref => remove(imagePath(ref), { force: true }),
+    releaseSnapshot: async ref => {
+      const path = imagePath(ref);
+      await remove(path, { force: true });
+      if (runtime?.incremental) {
+        await remove(`${path}-wal`, { force: true });
+        await remove(`${path}-shm`, { force: true });
+      }
+    },
     start: async ({ debugName, snapshot, onOutbound, onOutboundBatch }) => {
       if (!runtime)
         throw Error(
@@ -159,16 +165,40 @@ export const makeIronhorseEngine = (
       const owned = runtime;
       owned.assertOwned();
       await makeDirectory(images);
-      await makeDirectory(work);
+      // IH-RECOVERY-HEAP-1: a published incremental heap is opened in place.
+      const restoring = owned.incremental && snapshot != null;
       // Name the incarnation after its worker, so `ls` and the heap path in
       // `ps` tell an operator which vat is whose. Diagnostic only: nothing
       // looks an incarnation up by name.
-      const directory = await makeTempDirectory(
-        join(work, `vat-${slugOf(debugName)}-`),
-      );
-      const heap = join(directory, 'heap.sqlite');
+      if (!restoring) await makeDirectory(work);
+      const directory = restoring
+        ? undefined
+        : await makeTempDirectory(join(work, `vat-${slugOf(debugName)}-`));
+      let heap =
+        directory === undefined
+          ? imagePath(snapshot)
+          : join(directory, 'heap.sqlite');
+      let stableRef = snapshot;
+      let token = '';
+      let nextToken = '';
+      /** @param {any} response */
+      const acceptTokens = response => {
+        const valid = /^(?!0{32}$)[0-9a-f]{32}$/;
+        if (
+          typeof response.token !== 'string' ||
+          typeof response.nextToken !== 'string' ||
+          !valid.test(response.token) ||
+          !valid.test(response.nextToken) ||
+          response.token === response.nextToken ||
+          (nextToken && response.token !== nextToken)
+        ) {
+          throw Error('Ironhorse checkpoint token mismatch');
+        }
+        token = response.token;
+        nextToken = response.nextToken;
+      };
       try {
-        if (snapshot != null) {
+        if (!owned.incremental && snapshot != null) {
           const source = imagePath(snapshot);
           if ((await hashFile(hashes, source)) !== snapshot) {
             throw Error('Ironhorse snapshot digest mismatch');
@@ -176,7 +206,9 @@ export const makeIronhorseEngine = (
           await copyFile(source, heap);
         }
       } catch (error) {
-        await remove(directory, { recursive: true, force: true });
+        if (directory !== undefined) {
+          await remove(directory, { recursive: true, force: true });
+        }
         throw error;
       }
 
@@ -282,7 +314,14 @@ export const makeIronhorseEngine = (
             heap,
             owned.profile,
             join(storePath, 'active.lock'),
-            JSON.stringify(limits),
+            JSON.stringify(
+              owned.incremental
+                ? {
+                    ...limits,
+                    heapMode: stableRef == null ? 'create' : 'resume',
+                  }
+                : limits,
+            ),
             ...owned.bootPaths,
           ],
           {
@@ -301,19 +340,11 @@ export const makeIronhorseEngine = (
         void workerProcess.failed.then(error => {
           if (current()) (spawned ? failAtExit : fail)(error);
         });
-        exited = workerProcess.exited.then(code => {
-          if (current()) {
-            gone = spawned
-              ? ended(code)
-              : Error('Ironhorse worker did not start');
-            if (pending) fail(gone);
-          }
-          return code;
-        });
-        void (async () => {
+        const drained = (async () => {
           await null;
           try {
             for await (const line of workerProcess.lines(1)) {
+              if (!current()) return;
               try {
                 const reply = JSON.parse(line);
                 const waiter = pending;
@@ -338,16 +369,29 @@ export const makeIronhorseEngine = (
             if (current()) failAtExit(/** @type {Error} */ (error));
           }
         })();
+        exited = workerProcess.exited.then(async code => {
+          // Node may report process exit before the last stdout line.
+          // A first checkpoint closes SQLite and replies just before exit.
+          if (code === 0 && owned.incremental && pending) await drained;
+          if (current()) {
+            gone = spawned
+              ? ended(code)
+              : Error('Ironhorse worker did not start');
+            if (pending) fail(gone);
+          }
+          return code;
+        });
         const ready = await request();
         owned.assertOwned();
         if (ready.op !== 'ready')
           throw Error('Ironhorse boot protocol mismatch');
+        if (owned.incremental) acceptTokens(ready);
         combinedDelivery =
           Array.isArray(ready.features) &&
           ready.features.includes('deliver-v1');
       };
 
-      const close = async () => {
+      const close = async (requested = false) => {
         // The escalation must be cleared even when the wait fails: a surviving
         // SIGKILL timer holds the host's event loop and fires at a child that
         // has already gone.
@@ -356,7 +400,8 @@ export const makeIronhorseEngine = (
           timeoutMs,
           () => child?.kill('SIGKILL'),
           () => {
-            child?.input(0)?.end(`${JSON.stringify({ op: 'close' })}\n`);
+            if (!requested)
+              child?.input(0)?.end(`${JSON.stringify({ op: 'close' })}\n`);
             return exited;
           },
         );
@@ -367,9 +412,25 @@ export const makeIronhorseEngine = (
 
       const terminate = async () => {
         terminated = true;
-        child?.kill('SIGKILL');
-        await exited;
-        await remove(directory, { recursive: true, force: true });
+        // An idle incremental worker discards speculative changes on EOF
+        // and lets SQLite fold its WAL. A busy or failed one may need killing.
+        if (owned.incremental && token && !gone && !pending && child) {
+          await withExpiry(
+            timers,
+            timeoutMs,
+            () => child?.kill('SIGKILL'),
+            () => {
+              child?.input(0)?.end();
+              return exited;
+            },
+          );
+        } else {
+          child?.kill('SIGKILL');
+          await exited;
+        }
+        if (directory !== undefined) {
+          await remove(directory, { recursive: true, force: true });
+        }
         incarnations.delete(terminate);
       };
       incarnations.add(terminate);
@@ -412,10 +473,67 @@ export const makeIronhorseEngine = (
           if (onOutboundBatch !== undefined) onOutboundBatch(frames);
           else for (const frame of frames) onOutbound(frame);
         },
-        snapshot: async () => {
-          await close(); // SQLite folds the WAL before the file is copied.
+        ...(owned.incremental ? { checkpointToken: token } : {}),
+        snapshot: async (prepare, sleeping = false) => {
+          owned.assertOwned();
+          if (owned.incremental) {
+            const first = stableRef == null;
+            // The first commit token gives this heap a fresh, stable name.
+            // Its later tokens select the cut, never a different file.
+            const ref = first
+              ? hashes.sha256Hex(new TextEncoder().encode(nextToken))
+              : stableRef;
+            if (typeof ref !== 'string') throw Error('Invalid Ironhorse ref');
+            prepare?.(ref, nextToken);
+            const response = await request({
+              op: 'checkpoint',
+              token: nextToken,
+              close: first,
+            });
+            owned.assertOwned();
+            if (response.op !== 'result')
+              throw Error('Ironhorse checkpoint protocol mismatch');
+            if (first) {
+              if (response.token !== nextToken)
+                throw Error('Ironhorse first checkpoint token mismatch');
+              await close(true);
+              const destination = imagePath(ref);
+              await syncPath(heap);
+              await rename(heap, destination);
+              await syncPath(images);
+              heap = destination;
+              stableRef = ref;
+              // IH-RECOVERY-HEAP-1: reopen for cadence, or leave the newly
+              // published heap closed until the next wake.
+              if (!sleeping) await launch();
+            } else {
+              acceptTokens(response);
+            }
+            return ref;
+          }
+          await close();
+          // IH-RECOVERY-COPY-1: SQLite can exit successfully after a failed
+          // WAL fold. The legacy snapshot copies only the main database.
+          const wal = await files
+            .stat(`${heap}-wal`, { followLinks: false })
+            .catch((/** @type {unknown} */ error) => {
+              if (
+                typeof error === 'object' &&
+                error !== null &&
+                'code' in error &&
+                error.code === 'ENOENT'
+              ) {
+                return undefined;
+              }
+              throw error;
+            });
+          if (wal !== undefined) {
+            throw Error(
+              'Ironhorse legacy snapshot has a WAL sidecar after close',
+            );
+          }
           const ref = await hashFile(hashes, heap);
-          const temporary = join(directory, 'snapshot.sqlite');
+          const temporary = join(dirname(heap), 'snapshot.sqlite');
           await copyFile(heap, temporary);
           await syncPath(temporary);
           await rename(temporary, imagePath(ref));

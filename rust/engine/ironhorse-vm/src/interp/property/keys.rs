@@ -420,7 +420,7 @@ impl Interp {
                 _ => None,
             },
             Kind::String => {
-                let s = match key.value {
+                let s = match self.flat_slot(key).value {
                     Payload::String(off) => SymbolName::from_units(&self.str_units(off)),
                     _ => return Ok(None),
                 };
@@ -525,7 +525,7 @@ impl Interp {
                 _ => None,
             },
             Kind::String => {
-                let content = match key.value {
+                let content = match self.flat_slot(key).value {
                     Payload::String(off) => SymbolName::from_units(&self.str_units(off)),
                     _ => return Ok(None),
                 };
@@ -735,7 +735,8 @@ impl Interp {
         if primitive.kind == Kind::Symbol {
             return Ok(primitive);
         }
-        Ok(self.to_string_slot_metered(primitive))
+        let key = self.to_string_slot_metered(primitive);
+        Ok(self.flat_slot(key))
     }
 
     pub(in crate::interp) fn to_property_id(

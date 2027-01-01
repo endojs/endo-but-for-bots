@@ -93,10 +93,16 @@ if (typeof globalThis.TextEncoder === 'undefined') {
       }
       // Same distinction as `decode`, in the other direction: writes to an
       // emulated view are silently dropped, so reporting a `written` count for
-      // bytes that never landed would be worse than refusing.
-      if (!ArrayBuffer.isView(destination)) {
+      // bytes that never landed would be worse than refusing. A genuine view
+      // over an immutable buffer is equally unwritable. Reject it explicitly:
+      // this polyfill must not depend on the host throwing for a strict indexed
+      // assignment before it reports bytes as written.
+      if (
+        !ArrayBuffer.isView(destination) ||
+        destination.buffer.immutable === true
+      ) {
         throw new TypeError(
-          'encodeInto: emulated ArrayBuffer views are not writable',
+          'encodeInto: immutable ArrayBuffer views are not writable',
         );
       }
       return encodeUtf8Into(s, destination);
@@ -127,7 +133,7 @@ if (typeof globalThis.TextDecoder === 'undefined') {
       } else {
         return String(buf);
       }
-      let out = '';
+      const out = [];
       let i = 0;
       while (i < bytes.length) {
         const b0 = bytes[i];
@@ -153,13 +159,13 @@ if (typeof globalThis.TextDecoder === 'undefined') {
           i += 4;
         }
         if (code < 0x10000) {
-          out += String.fromCharCode(code);
+          out.push(String.fromCharCode(code));
         } else {
           const c = code - 0x10000;
-          out += String.fromCharCode(0xd800 | (c >> 10), 0xdc00 | (c & 0x3ff));
+          out.push(String.fromCharCode(0xd800 | (c >> 10), 0xdc00 | (c & 0x3ff)));
         }
       }
-      return out;
+      return out.join('');
     }
   };
 }

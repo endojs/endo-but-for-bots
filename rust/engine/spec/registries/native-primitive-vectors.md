@@ -1,3 +1,12 @@
+---
+affects:
+  - IH-NATIVE-CHECKPOINT-1
+  - IH-NATIVE-INPUT-1
+  - IH-NATIVE-OUTCOME-1
+  - IH-NATIVE-OUTPUT-1
+  - IH-NATIVE-ROLLBACK-1
+---
+
 # Native IronHorse primitive vectors
 
 Record the binary, platform, feature profile, boot and meter identity, and configured fuel,
@@ -34,3 +43,21 @@ Keep limits other than fuel fixed in matched fuel trials.
   write and work are absent.
   Resubmit with sufficient budget and compare with a successful run from the same seed.
   Explicitly checkpoint when the caller chooses and verify the resumed state.
+- **CHECKPOINT / reserved successor** — A single writer reserves a fresh commit token for
+  the next explicit checkpoint with the ordinary session token source.
+  Interrupt execution before that request, then interrupt a separate run after SQLite
+  commits but before the caller sees success.
+  Reopen with the same profile and compare both the token and guest state against the
+  predecessor and the reserved successor respectively.
+  The caller can use this choice to select independently durable application metadata.
+  No application data or policy enters the heap schema.
+  See the [consumer recovery protocol](../../../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md).
+
+- **CHECKPOINT / sparse edit** — Reopen a retained buffer and change its final byte.
+  Compare the submitted chunk rows against the intersecting extents independently of WAL size.
+  Repeat with a view spanning an extent boundary, check the unmodified neighbors, and
+  verify the bytes after another commit and restore.
+- **CHECKPOINT / owned restore** — Move validated vectors into the runtime while preserving
+  invalid free-list rejection.
+  Compare a cold restore and first delivery at several payload sizes.
+  Distinguish transient memory copies from SQLite reads and host file copies.

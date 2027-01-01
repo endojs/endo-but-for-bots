@@ -1,0 +1,3 @@
+# engine=ironhorse features=default corpus=staging/Uint8Array/fromBase64 tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/Uint8Array/fromBase64/invalid-options.js sloppy pass
+staging/Uint8Array/fromBase64/invalid-options.js strict pass

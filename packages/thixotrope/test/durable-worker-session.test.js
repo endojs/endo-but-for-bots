@@ -18,6 +18,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import harden from '@endo/harden';
 import { frozenBytes } from '@endo/immutable-arraybuffer';
+import { decodeBase64 } from '@endo/base64';
 import { E } from '@endo/eventual-send';
 import { syrupCodec } from '@endo/ocapn/syrup';
 
@@ -184,10 +185,24 @@ test('a worker session survives snapshot, sleep, and crash', async t => {
     (meta.outboundBase ?? 0) > 0,
     'the outbound sequence base advanced with the snapshot',
   );
+  // The hub's OCapN session may release the answers of the settled
+  // `incr` calls while the sleep checkpoints: that op:gc-answers frame is
+  // journaled after the cut and kept for the next incarnation. When it
+  // lands depends on when the engine collects the answer promises (Node.js
+  // 26 often collects them during the sleep), so check the subsumed prefix
+  // rather than the journal's whole length.
+  const retained = workerStore.readJournal(0);
   t.is(
-    workerStore.journalLength(),
+    workerStore.journalLength() - retained.length,
     snapshotRecord.cut ?? -1,
     'the journal prefix the snapshot subsumes was truncated',
+  );
+  t.deepEqual(
+    retained
+      .map(({ b64 }) => new TextDecoder().decode(decodeBase64(b64)))
+      .filter(text => !/^<\d+'op:gc-(?:answers|exports)/u.test(text)),
+    [],
+    'only OCapN GC notices follow the cut',
   );
 
   t.is(await E(counter).incr(), 3, 'woke from the snapshot');
@@ -403,7 +418,13 @@ test('a never-idle worker still bounds its journal by the snapshot cadence', asy
     // eslint-disable-next-line no-await-in-loop
     t.is(await E(counter).incr(), i);
   }
-  await transport.wake();
+  // A reply can precede its delivery's completion, and collecting an
+  // earlier answer can queue a GC notice behind the wake. Drain those
+  // deliveries and the snapshots they enqueue before measuring the suffix.
+  do {
+    // eslint-disable-next-line no-await-in-loop
+    await transport.wake();
+  } while (transport.isPending());
   t.true(transport.isAwake(), 'never slept');
   const { snapshot } = workerStore.getMeta();
   if (!snapshot) throw t.fail('no snapshot was taken while awake');

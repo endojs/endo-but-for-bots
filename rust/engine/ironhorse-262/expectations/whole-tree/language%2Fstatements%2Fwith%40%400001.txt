@@ -54,7 +54,7 @@ language/statements/with/decl-let.js sloppy pass
 language/statements/with/get-binding-value-call-with-proxy-env.js sloppy skip:shared-test262-failure
 language/statements/with/get-binding-value-idref-with-proxy-env.js sloppy skip:shared-test262-failure
 language/statements/with/get-mutable-binding-binding-deleted-in-get-unscopables-strict-mode.js sloppy pass
-language/statements/with/get-mutable-binding-binding-deleted-in-get-unscopables.js sloppy skip:shared-positive-test-failure
+language/statements/with/get-mutable-binding-binding-deleted-in-get-unscopables.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: ReferenceError: get binding: undefined variable"
 language/statements/with/has-binding-call-with-proxy-env.js sloppy pass
 language/statements/with/has-binding-idref-with-proxy-env.js sloppy pass
 language/statements/with/has-property-err.js sloppy pass

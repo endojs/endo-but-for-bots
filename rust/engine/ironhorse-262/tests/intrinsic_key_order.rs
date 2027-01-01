@@ -113,11 +113,6 @@ __walk.length + '\n' + (__walk[PAGE] || []).join('\n')
 /// against [`COMPARTMENT_GLOBAL_DIFFERENCES`] instead.
 const KEY_SET_DIFFERENCES: &[(&str, &[&str], &[&str])] = &[
     (
-        "%ArrayIteratorPrototype%",
-        &[],
-        &["Symbol(Symbol.toStringTag)"],
-    ),
-    (
         "globalThis",
         &["Intl", "Temporal"],
         &[
@@ -152,22 +147,6 @@ const KEY_SET_DIFFERENCES: &[(&str, &[&str], &[&str])] = &[
             "idiv", "idivmod", "imod", "imuldiv", "irandom", "irem", "mod", "random",
         ],
     ),
-    (
-        "globalThis.RegExp.prototype",
-        &[],
-        &[
-            "dotAll",
-            "flags",
-            "global",
-            "hasIndices",
-            "ignoreCase",
-            "multiline",
-            "source",
-            "sticky",
-            "unicode",
-            "unicodeSets",
-        ],
-    ),
     ("globalThis.String.prototype", &[], &["compare"]),
 ];
 
@@ -186,11 +165,9 @@ const COMPARTMENT_GLOBAL_DIFFERENCES: (&[&str], &[&str]) = (
 );
 
 /// Objects only one engine has, by path prefix: Ironhorse's Intl and
-/// Temporal, and XS's own `ModuleSource`, separate
-/// `%StringIteratorPrototype%` and oracle host functions.
+/// Temporal, and XS's own `ModuleSource` and oracle host functions.
 const IRONHORSE_ONLY: &[&str] = &["globalThis.Intl", "globalThis.Temporal"];
 const XS_ONLY: &[&str] = &[
-    "%StringIteratorPrototype%",
     "globalThis.ModuleSource",
     "globalThis.ModuleStuff",
     "globalThis.trace",

@@ -1,0 +1,15 @@
+# engine=ironhorse features=default corpus=staging/sm/Set tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Set/difference.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Error: Unexpected call to |keys| method"
+staging/sm/Set/difference.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Error: Unexpected call to |keys| method"
+staging/sm/Set/intersection.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Error: Unexpected call to |keys| method"
+staging/sm/Set/intersection.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Error: Unexpected call to |keys| method"
+staging/sm/Set/is-disjoint-from.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Error: Unexpected call to |keys| method"
+staging/sm/Set/is-disjoint-from.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Error: Unexpected call to |keys| method"
+staging/sm/Set/is-subset-of.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«1», «0») to be true"
+staging/sm/Set/is-subset-of.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«1», «0») to be true"
+staging/sm/Set/is-superset-of.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Error: Unexpected call to |keys| method"
+staging/sm/Set/is-superset-of.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Error: Unexpected call to |keys| method"
+staging/sm/Set/symmetric-difference.js sloppy skip:shared-test262-failure
+staging/sm/Set/symmetric-difference.js strict skip:shared-test262-failure
+staging/sm/Set/union.js sloppy skip:shared-test262-failure
+staging/sm/Set/union.js strict skip:shared-test262-failure

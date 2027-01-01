@@ -4,6 +4,14 @@ use super::super::*;
 use Opcode::*;
 
 impl Interp {
+    /// Inlined into the dispatch loop's `FOR_OF` arm
+    /// ([`Self::exec_for_of`]), which is on the native stack at every
+    /// level of an iteration that re-enters the interpreter: a second,
+    /// out-of-line frame here costs each such level about 224 B
+    /// (`benches/stack_height.py`'s `iterator-*` and `for-of-*` cases).
+    /// It has a second caller, `for_await_of_sync_fallback` (in
+    /// `dispatch.rs`), so the compiler no longer inlines it on its own.
+    #[inline(always)]
     pub(super) fn dispatch_for_of(&mut self, code: &[u8], op: Opcode) -> Result<(), Step> {
         let iterable = self.pop_checked()?;
         // GetIterator reads `@@iterator` (`@@asyncIterator` for
@@ -31,7 +39,7 @@ impl Interp {
             let holder = match iterable.value {
                 Payload::Reference(_) if iterable.kind == Kind::Symbol => self.symbol_proto,
                 Payload::Reference(instance) => instance,
-                Payload::String(_) if iterable.kind == Kind::String => self.string_proto,
+                _ if iterable.kind == Kind::String => self.string_proto,
                 Payload::Integer(_) | Payload::Number(_) => self.number_proto,
                 Payload::BigInt(_) => self.bigint_proto,
                 _ if iterable.kind == Kind::Boolean => self.boolean_proto,
@@ -71,37 +79,17 @@ impl Interp {
             self.push(iterator);
             return Ok(());
         }
-        // `for await` falls back to the synchronous iterator and
-        // awaits each compiler-emitted `next()` result/value.
-        // Async generators themselves have no synchronous fallback.
+        // `for await` (and an async generator's `yield*`) with no
+        // `@@asyncIterator` falls back to GetIterator(obj, sync) and wraps
+        // the result in CreateAsyncFromSyncIterator (ECMA-262 7.4.3,
+        // 27.1.6.1), whose methods unwrap each step's value through a
+        // promise; the compiled loop then drives the wrapper like any
+        // async iterator.
         if op == XS_CODE_FOR_AWAIT_OF {
-            let async_generator = match iterable.value {
-                Payload::Reference(i) if self.async_generators.contains_key(&i) => Some(i),
-                _ => None,
-            };
-            if let Some(instance) = async_generator {
-                // XS falls back through fxGetIterator, whose call
-                // of a missing synchronous method has this message.
-                // A supplied sync method still needs the separate
-                // AsyncFromSyncIterator semantic implementation;
-                // do not claim that XS throws in that case.
-                let sync_id = self
-                    .well_known_symbol_property_id("iterator")
-                    .unwrap_or(crate::value::XS_NO_ID);
-                let sync_method = if sync_id == crate::value::XS_NO_ID {
-                    Slot::undefined()
-                } else {
-                    (self.mop_get(code, instance, sync_id, iterable))?
-                };
-                if matches!(sync_method.kind, Kind::Undefined | Kind::Null) {
-                    return Err(self.catchable_type_error_msg("call: not a function".into()));
-                }
-                return Err(self.catchable_type_error_msg(
-                    "async generator: synchronous iterator fallback unavailable".into(),
-                ));
-            }
+            self.for_await_of_sync_fallback(code, iterable)?;
+            return Ok(());
         }
-        match iterable.value {
+        match self.flat_slot(iterable).value {
             Payload::Reference(i) if self.arrays.contains_key(&i) => {
                 self.meter.tick_raw(FOR_OF_GET_ITERATOR_METERING);
                 let it = self.make_array_iterator(i, 0);

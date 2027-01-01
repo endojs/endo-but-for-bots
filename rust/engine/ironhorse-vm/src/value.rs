@@ -44,6 +44,58 @@ pub const CONSENSUS_MAX_CHUNK_CEILING: usize = 1 << 29;
 const _: () = assert!(DEFAULT_SLOT_CEILING <= CONSENSUS_MAX_SLOT_CEILING);
 const _: () = assert!(DEFAULT_CHUNK_CEILING <= CONSENSUS_MAX_CHUNK_CEILING);
 
+/// The heap budget a host grants one machine: its slot ceiling and its
+/// chunk ceiling, set together.
+///
+/// The budget is the host's choice, per machine, and need not be the same
+/// on every host: a host with more memory may grant more. What stays the
+/// same on every host is the verdict **under a given budget**. A program
+/// that exceeds its budget halts with `Halt::HeapExhausted` at the same
+/// point on every host, because the ceilings count arena records and
+/// bytes, never what the host allocator has left (that is
+/// `Halt::HostAllocationFailed`). So two hosts that must agree on a result
+/// (a test262 grade, a consensus chain) agree on the budget first.
+/// [`HeapBudget::DEFAULT`] is the engine's default profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct HeapBudget {
+    /// The slot ceiling, in slot records.
+    pub slots: u32,
+    /// The chunk ceiling, in bytes of chunk address space.
+    pub chunk_bytes: usize,
+}
+
+impl HeapBudget {
+    /// The default profile ([`DEFAULT_SLOT_CEILING`],
+    /// [`DEFAULT_CHUNK_CEILING`]): what a machine gets when its host sets
+    /// no budget.
+    pub const DEFAULT: HeapBudget = HeapBudget {
+        slots: DEFAULT_SLOT_CEILING,
+        chunk_bytes: DEFAULT_CHUNK_CEILING,
+    };
+
+    /// The largest budget a `consensus` build accepts
+    /// ([`CONSENSUS_MAX_SLOT_CEILING`], [`CONSENSUS_MAX_CHUNK_CEILING`]).
+    pub const CONSENSUS_MAX: HeapBudget = HeapBudget {
+        slots: CONSENSUS_MAX_SLOT_CEILING,
+        chunk_bytes: CONSENSUS_MAX_CHUNK_CEILING,
+    };
+
+    /// Refuse this budget if this build cannot honor it: a `consensus`
+    /// build refuses either ceiling above its cap. Checks both before a
+    /// caller changes anything, so a refused budget leaves neither arena
+    /// changed.
+    pub fn check(&self) -> Result<(), CeilingRefused> {
+        check_consensus_ceiling(u64::from(self.slots), u64::from(CONSENSUS_MAX_SLOT_CEILING))?;
+        check_consensus_ceiling(self.chunk_bytes as u64, CONSENSUS_MAX_CHUNK_CEILING as u64)
+    }
+}
+
+impl Default for HeapBudget {
+    fn default() -> Self {
+        HeapBudget::DEFAULT
+    }
+}
+
 /// An arena ceiling a `consensus` build refuses because some target could
 /// not honor it ([`CONSENSUS_MAX_SLOT_CEILING`],
 /// [`CONSENSUS_MAX_CHUNK_CEILING`]). Other builds accept every ceiling.
@@ -585,6 +637,65 @@ pub enum Payload {
     /// A BigInt (`Kind::BigInt`): the chunk holding `[sign: u8][LE u32
     /// digits]`. Relocated by the slide-compactor like a `String`.
     BigInt(ChunkOffset),
+    /// A string (`Kind::String`) held as a rope: the chunk is a 16-byte
+    /// [`RopeNode`] naming two children, not code units
+    /// (designs/ironhorse-string-ropes.md § The node). A rope lives only
+    /// inside one crank; every content read goes through
+    /// `Interp::str_flat`, which flattens it to a `String` payload, and the
+    /// crank-end walk flattens the rest before GC, checkpoint or snapshot
+    /// can see one. A separate variant so that a site matching
+    /// `Payload::String(off)` never takes a node offset for code units.
+    Rope(ChunkOffset),
+}
+
+/// The decoded 16-byte payload of a rope node chunk
+/// (designs/ironhorse-string-ropes.md § The node):
+/// `[u32 left][u32 right][u32 units][u8 depth][u8 left_kind][u8 right_kind][u8 0]`,
+/// little-endian words, a kind byte `0` for a string chunk and `1` for
+/// another node. Nodes are never written after allocation.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct RopeNode {
+    pub left: ChunkOffset,
+    pub right: ChunkOffset,
+    /// Total code units under this node, so `length` needs no walk.
+    pub units: u32,
+    /// Height of the tree, saturating at 255; diagnostic only.
+    pub depth: u8,
+    pub left_is_node: bool,
+    pub right_is_node: bool,
+}
+
+/// The payload size of a rope node chunk.
+pub const ROPE_NODE_BYTES: usize = 16;
+
+impl RopeNode {
+    pub fn to_bytes(self) -> [u8; ROPE_NODE_BYTES] {
+        let mut b = [0u8; ROPE_NODE_BYTES];
+        b[0..4].copy_from_slice(&self.left.0.to_le_bytes());
+        b[4..8].copy_from_slice(&self.right.0.to_le_bytes());
+        b[8..12].copy_from_slice(&self.units.to_le_bytes());
+        b[12] = self.depth;
+        b[13] = self.left_is_node as u8;
+        b[14] = self.right_is_node as u8;
+        b
+    }
+
+    pub fn from_bytes(b: &[u8]) -> RopeNode {
+        assert_eq!(
+            b.len(),
+            ROPE_NODE_BYTES,
+            "rope node payload size (corrupt heap)"
+        );
+        let word = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+        RopeNode {
+            left: ChunkOffset(word(0)),
+            right: ChunkOffset(word(4)),
+            units: word(8),
+            depth: b[12],
+            left_is_node: b[13] != 0,
+            right_is_node: b[14] != 0,
+        }
+    }
 }
 
 /// Equality of representation, not of language values: a Number equals
@@ -604,6 +715,7 @@ impl PartialEq for Payload {
             (Payload::Reference(a), Payload::Reference(b)) => a == b,
             (Payload::At(a, x), Payload::At(b, y)) => a == b && x == y,
             (Payload::BigInt(a), Payload::BigInt(b)) => a == b,
+            (Payload::Rope(a), Payload::Rope(b)) => a == b,
             // Each variant named, not `_`, so a new one fails to compile
             // here until it says how it compares.
             (
@@ -614,7 +726,8 @@ impl PartialEq for Payload {
                 | Payload::String(_)
                 | Payload::Reference(_)
                 | Payload::At(..)
-                | Payload::BigInt(_),
+                | Payload::BigInt(_)
+                | Payload::Rope(_),
                 _,
             ) => false,
         }
@@ -652,6 +765,13 @@ pub fn canonicalize_nan(n: f64) -> f64 {
 /// object: the low bits hold the receiver's [`Kind`], and the payload is
 /// the receiver's own.
 pub const SUPER_PRIMITIVE_RECEIVER: u8 = 0x80;
+
+/// The `flag` bit of the global [`Kind::EnvReference`] sentinel that
+/// `EVAL_REFERENCE` pushes in strict code for a name no binding resolved:
+/// an unresolvable reference, which `SET_VARIABLE` refuses with a
+/// `ReferenceError` even if the right-hand side has since created the global
+/// (ECMA-262 6.2.5.6 step 3.a).
+pub const UNRESOLVABLE_REFERENCE: u8 = 0x40;
 
 impl Slot {
     /// The computed super reference `SUPER_AT` leaves for
@@ -757,8 +877,19 @@ impl Slot {
         match self.value {
             Payload::String(o) => Some(o),
             Payload::BigInt(o) => Some(o),
+            // The node chunk only: its children are chunk-to-chunk edges the
+            // roster cannot see, which is why `collect_full` refuses a rope
+            // (designs/ironhorse-string-ropes.md § Invariants the arena
+            // imposes); the crank-end walk flattens every rope first.
+            Payload::Rope(o) => Some(o),
             _ => None,
         }
+    }
+
+    /// Whether this slot holds a string as a rope (`Payload::Rope`).
+    #[inline]
+    pub fn is_rope(&self) -> bool {
+        matches!(self.value, Payload::Rope(_))
     }
 
     /// The property-key **id** this slot STORES, if any — the id whose
@@ -809,6 +940,7 @@ impl Slot {
         match self.value {
             Payload::String(_) => self.value = Payload::String(off),
             Payload::BigInt(_) => self.value = Payload::BigInt(off),
+            Payload::Rope(_) => self.value = Payload::Rope(off),
             _ => {}
         }
     }
@@ -2075,7 +2207,20 @@ fn chunk_allocation_fits(header: usize, payload: usize, ceiling: usize) -> bool 
         .is_some_and(|end| end < ceiling)
 }
 
+/// Where [`ChunkArena::place_block`] put a block, which says how its caller
+/// fills the payload.
+enum BlockPlacement {
+    /// In a reused free block: the payload bytes exist and are overwritten.
+    Reused,
+    /// At the tail, behind its header: the payload bytes are appended.
+    Appended,
+}
+
 pub struct ChunkArena {
+    /// Present from the first node until all holders are flat. Offset
+    /// copies of one immutable node share its flat chunk. No entry for
+    /// intermediate nodes that are only ever concatenated.
+    rope_flats: Option<std::collections::BTreeMap<u32, ChunkOffset>>,
     ceiling: usize,
     commit_identity: Option<Rc<()>>,
     bytes: ChunkBytes,
@@ -2120,6 +2265,7 @@ impl ChunkArena {
             dirty: Vec::new(),
             unbacked: Vec::new(),
             free_chunks: RefCell::new(Some(FreeChunks::new())),
+            rope_flats: None,
             side_reserved: 0,
         }
     }
@@ -2141,6 +2287,7 @@ impl ChunkArena {
             dirty: vec![false; exts],
             unbacked: vec![false; exts],
             free_chunks: RefCell::new(None),
+            rope_flats: None,
             side_reserved: 0,
         }
     }
@@ -2530,14 +2677,164 @@ impl ChunkArena {
     // Private seam for exercising the allocation boundary without a 4 GiB
     // arena. The public allocator always supplies the representation limit.
     fn alloc_with_address_ceiling(&mut self, data: &[u8], ceiling: usize) -> ChunkOffset {
+        let (off, placement) = self.place_block(data.len(), ceiling);
+        let start = off.0 as usize;
+        let bytes = self.bytes_mut();
+        match placement {
+            BlockPlacement::Reused => bytes[start..start + data.len()].copy_from_slice(data),
+            BlockPlacement::Appended => bytes.extend_from_slice(data),
+        }
+        off
+    }
+
+    /// Allocate the concatenation of the payloads at `a` and `b` as one new
+    /// block, copying arena bytes to arena bytes with no intermediate buffer.
+    /// The block lands exactly where [`Self::alloc`] of the joined bytes would
+    /// put it (same free-block choice, same remainder markers), so the arena a
+    /// checkpoint sees does not depend on which of the two built it. For two
+    /// string payloads (UTF-16BE) the result is the string concatenation.
+    pub fn alloc_concat(&mut self, a: ChunkOffset, b: ChunkOffset) -> ChunkOffset {
+        self.alloc_joined(&[a, b])
+    }
+
+    /// Allocate the concatenation of the payloads at `leaves`, in order, as
+    /// one new block: [`Self::alloc_concat`] for n sources. Every source is
+    /// faulted resident before the copies, which run under `bytes_mut()` and
+    /// fault nothing.
+    pub fn alloc_joined(&mut self, leaves: &[ChunkOffset]) -> ChunkOffset {
+        let mut total = 0usize;
+        for &leaf in leaves {
+            let len = self.len_of(leaf);
+            self.ensure_payload_resident(leaf);
+            total = total
+                .checked_add(len)
+                .expect("chunk:address-space-exhausted");
+        }
+        let (off, placement) = self.place_block(total, ChunkOffset::NULL.0 as usize);
+        // Re-read the now resident headers instead of keeping a second
+        // array of (start, length) pairs for a million one-unit leaves.
+        // The destination was free or appended, disjoint from every leaf.
+        let mut at = off.0 as usize;
+        for &source in leaves {
+            let len = self.len_of(source);
+            let leaf = source.0 as usize;
+            let bytes = self.bytes_mut();
+            match placement {
+                BlockPlacement::Reused => bytes.copy_within(leaf..leaf + len, at),
+                BlockPlacement::Appended => bytes.extend_from_within(leaf..leaf + len),
+            }
+            at += len;
+        }
+        off
+    }
+
+    /// Allocate a rope node chunk (designs/ironhorse-string-ropes.md § The
+    /// node). Unmetered: the guest pays for the code units at each `+`, as
+    /// XS charges `fxConcatString`, and a node is a representation the meter
+    /// does not see.
+    pub fn alloc_rope_node(&mut self, node: RopeNode) -> ChunkOffset {
+        self.rope_flats.get_or_insert_default();
+        self.alloc(&node.to_bytes())
+    }
+
+    pub(crate) fn ropes_pending(&self) -> bool {
+        self.rope_flats.is_some()
+    }
+
+    pub(crate) fn finish_ropes(&mut self) {
+        self.rope_flats = None;
+    }
+
+    /// The arena half of Interp::str_flat. It can also be called while
+    /// borrowing the array whose elements are being read.
+    pub(crate) fn str_flat(&mut self, slot: &mut Slot) -> ChunkOffset {
+        match slot.value {
+            Payload::String(off) => off,
+            Payload::Rope(node) => {
+                let cached = self.rope_flats.as_ref().and_then(|map| map.get(&node.0));
+                let off = match cached {
+                    Some(&off) => off,
+                    None => {
+                        let off = self.flatten_rope(node);
+                        // Allow a BTreeMap node split as for bulk item storage.
+                        preflight_host_growth(512);
+                        self.rope_flats.get_or_insert_default().insert(node.0, off);
+                        off
+                    }
+                };
+                slot.value = Payload::String(off);
+                off
+            }
+            _ => unreachable!("str_flat on a non-string slot"),
+        }
+    }
+
+    /// Decode the rope node whose payload begins at `off`.
+    pub fn rope_node(&self, off: ChunkOffset) -> RopeNode {
+        RopeNode::from_bytes(&self.payload(off))
+    }
+
+    /// The ordered leaf (string chunk) offsets under the rope node at `off`:
+    /// an iterative walk with an explicit stack, right child pushed first, so
+    /// a left-deep chain of any depth costs stack bytes, not frames.
+    pub fn rope_leaves(&self, off: ChunkOffset) -> Vec<ChunkOffset> {
+        let mut leaves = Vec::new();
+        let mut stack = Vec::new();
+        stack.push((off, true));
+        while let Some((at, is_node)) = stack.pop() {
+            if !is_node {
+                if leaves.try_reserve(1).is_err() {
+                    host_allocation_failed();
+                }
+                leaves.push(at);
+                continue;
+            }
+            let node = self.rope_node(at);
+            if stack.try_reserve(2).is_err() {
+                host_allocation_failed();
+            }
+            stack.push((node.right, node.right_is_node));
+            stack.push((node.left, node.left_is_node));
+        }
+        leaves
+    }
+
+    /// Flatten the rope at `off` into one new string chunk holding its
+    /// leaves' code units in order. The block lands exactly where
+    /// [`Self::alloc`] of the joined bytes would (§ Flattening), so a
+    /// checkpoint does not depend on whether a string was built flat or as a
+    /// rope flattened at the same point. The node chunks are left for GC.
+    pub fn flatten_rope(&mut self, off: ChunkOffset) -> ChunkOffset {
+        // Repeated self-concatenation can name exponentially many leaves
+        // with a few nodes. Refuse before expanding a tree that cannot fit.
+        let units = self.rope_node(off).units as usize;
+        if !self.can_allocate(units.saturating_mul(2)) {
+            heap_exhausted();
+        }
+        let leaves = self.rope_leaves(off);
+        self.alloc_joined(&leaves)
+    }
+
+    /// The bookkeeping shared by every allocation: choose a block for a
+    /// `payload`-byte allocation, write its length header (and, when it
+    /// splits a free block, the remainder's marker), update the free index
+    /// and the dirty bitmap, and return the payload offset. The caller then
+    /// fills the payload: in place for [`BlockPlacement::Reused`], by
+    /// appending exactly `payload` bytes for [`BlockPlacement::Appended`].
+    ///
+    /// Inlined into both callers: as a frame of its own it sat between
+    /// `alloc` and `free_chunk_for` at the bottom of every allocation, and
+    /// the 64 B it added put `flat-256.run` over its native stack ceiling.
+    #[inline(always)]
+    fn place_block(&mut self, payload: usize, ceiling: usize) -> (ChunkOffset, BlockPlacement) {
         let ceiling = ceiling.min(ChunkOffset::NULL.0 as usize);
         // Impossible at ANY address: refuse before consulting lazy storage.
         assert!(
-            chunk_allocation_fits(0, data.len(), ceiling),
+            chunk_allocation_fits(0, payload, ceiling),
             "chunk:address-space-exhausted"
         );
-        if let Some((header, span)) = self.free_chunk_for(data.len(), ceiling) {
-            let size = CHUNK_HEADER + data.len();
+        if let Some((header, span)) = self.free_chunk_for(payload, ceiling) {
+            let size = CHUNK_HEADER + payload;
             let rest = span - size;
             let marker_width = if rest >= FREE_CHUNK_HEADER {
                 FREE_CHUNK_HEADER
@@ -2551,9 +2848,7 @@ impl ChunkArena {
             // another extent, whose untouched bytes must survive checkpoint.
             self.ensure_range_resident(header, changed_end);
             let bytes = self.bytes_mut();
-            bytes[header..header + CHUNK_HEADER]
-                .copy_from_slice(&(data.len() as u32).to_le_bytes());
-            bytes[header + CHUNK_HEADER..header + size].copy_from_slice(data);
+            bytes[header..header + CHUNK_HEADER].copy_from_slice(&(payload as u32).to_le_bytes());
             if rest >= FREE_CHUNK_HEADER {
                 bytes[header + size..header + size + CHUNK_HEADER]
                     .copy_from_slice(&u32::MAX.to_le_bytes());
@@ -2575,14 +2870,17 @@ impl ChunkArena {
                 free.entry(rest).or_default().insert(header + size);
             }
             self.mark_dirty_range(header, changed_end);
-            return ChunkOffset((header + CHUNK_HEADER) as u32);
+            return (
+                ChunkOffset((header + CHUNK_HEADER) as u32),
+                BlockPlacement::Reused,
+            );
         }
         let header = self.len();
         assert!(
-            chunk_allocation_fits(header, data.len(), ceiling),
+            chunk_allocation_fits(header, payload, ceiling),
             "chunk:address-space-exhausted"
         );
-        if !self.can_allocate(data.len()) {
+        if !self.can_allocate(payload) {
             heap_exhausted();
         }
         // Fault the stored tail extent before appending beside its bytes:
@@ -2594,16 +2892,14 @@ impl ChunkArena {
         let v = self.bytes_mut();
         // `can_allocate` admitted the bytes; a failure to grow the arena
         // now is the host allocator's.
-        if v.try_reserve(CHUNK_HEADER + data.len()).is_err() {
+        if v.try_reserve(CHUNK_HEADER + payload).is_err() {
             host_allocation_failed();
         }
-        v.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        v.extend_from_slice(&(payload as u32).to_le_bytes());
         let off = v.len() as u32;
-        v.extend_from_slice(data);
-        let end = v.len();
         debug_assert_eq!(off as usize, header + CHUNK_HEADER);
-        self.mark_dirty_range(header, end);
-        ChunkOffset(off)
+        self.mark_dirty_range(header, header + CHUNK_HEADER + payload);
+        (ChunkOffset(off), BlockPlacement::Appended)
     }
 
     /// The stored length of the block whose payload begins at `off`.
@@ -2695,14 +2991,57 @@ impl ChunkArena {
     /// not leave placeholder bytes beside fresh ones.
     #[inline]
     pub fn slice_mut(&mut self, off: ChunkOffset, len: usize) -> &mut [u8] {
+        self.payload_range_mut(off, 0..len)
+    }
+
+    /// A mutable subrange of one payload. Preserve the untouched bytes of
+    /// each covering extent by faulting it in before permitting mutation.
+    // req: IH-NATIVE-CHECKPOINT-1
+    // req: IH-RECOVERY-HEAP-1
+    #[inline]
+    pub(crate) fn payload_range_mut(
+        &mut self,
+        off: ChunkOffset,
+        range: std::ops::Range<usize>,
+    ) -> &mut [u8] {
         assert!(
-            len <= self.len_of(off),
+            range.start <= range.end && range.end <= self.len_of(off),
             "mutable chunk slice exceeds allocation"
         );
+        let start = off.0 as usize + range.start;
+        let end = off.0 as usize + range.end;
+        self.ensure_range_resident(start, end);
+        self.mark_dirty_range(start, end);
+        &mut self.bytes_mut()[start..end]
+    }
+
+    /// Copy within one payload in ascending byte order, so an overlapping
+    /// copy may read bytes the copy has already written.
+    pub(crate) fn copy_payload_forward(
+        &mut self,
+        off: ChunkOffset,
+        source: std::ops::Range<usize>,
+        target: usize,
+    ) {
+        let count = source
+            .end
+            .checked_sub(source.start)
+            .expect("reversed chunk range");
+        let target_end = target.checked_add(count).expect("chunk range overflow");
+        assert!(
+            source.end.max(target_end) <= self.len_of(off),
+            "chunk copy exceeds allocation"
+        );
         let start = off.0 as usize;
-        self.ensure_range_resident(start, start + len);
-        self.mark_dirty_range(start, start + len);
-        &mut self.bytes_mut()[start..start + len]
+        let from = start + source.start;
+        let to = start + target;
+        self.ensure_range_resident(from, from + count);
+        self.ensure_range_resident(to, to + count);
+        self.mark_dirty_range(to, to + count);
+        let bytes = self.bytes_mut();
+        for index in 0..count {
+            bytes[to + index] = bytes[from + index];
+        }
     }
 
     /// Check that non-null references name allocated payload boundaries with
@@ -3016,6 +3355,7 @@ impl ChunkArena {
             dirty: vec![false; exts],
             unbacked: vec![false; exts],
             free_chunks: RefCell::new(None),
+            rope_flats: None,
             side_reserved: 0,
         }
     }

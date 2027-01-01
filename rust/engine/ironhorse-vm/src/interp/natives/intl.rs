@@ -2,6 +2,56 @@
 use super::super::*;
 
 impl Interp {
+    pub(in crate::interp) fn locale_receiver(
+        &mut self,
+        this: Slot,
+    ) -> Result<crate::value::SlotIndex, Step> {
+        match this.value {
+            Payload::Reference(r) if self.locales.contains_key(&r) => Ok(r),
+            _ => Err(self.catchable_type_error_msg("Intl.Locale: incompatible receiver".into())),
+        }
+    }
+
+    /// Allocate fresh ordinary arrays and records on every call. Read the
+    /// receiver's internal slots before allocation, without invoking guest getters.
+    pub(in crate::interp) fn locale_info_result(&mut self, info: locale_info::Info) -> Slot {
+        use locale_info::Info;
+        match info {
+            Info::NoRegion => Slot::undefined(),
+            Info::Preference(text) => {
+                let value = self.intl_string(&text);
+                self.array_from_slots(&[value])
+            }
+            Info::Zones(ref zones) => self.intl_string_array(zones),
+            Info::List(items) => self.intl_string_array(items),
+            Info::Direction(direction) => {
+                let result = self.slots.alloc(Slot::instance(self.object_proto));
+                let value = self.intl_string(direction);
+                self.define_descriptor_field(result, "direction", value);
+                Slot::of(Kind::Reference, Payload::Reference(result))
+            }
+            Info::Week { first_day, weekend } => {
+                let result = self.slots.alloc(Slot::instance(self.object_proto));
+                let days = weekend
+                    .iter()
+                    .map(|&d| Slot::integer(d))
+                    .collect::<Vec<_>>();
+                let days = self.array_from_slots(&days);
+                self.define_descriptor_field(result, "firstDay", Slot::integer(first_day));
+                self.define_descriptor_field(result, "weekend", days);
+                Slot::of(Kind::Reference, Payload::Reference(result))
+            }
+        }
+    }
+
+    pub(in crate::interp) fn intl_string_array(&mut self, items: &[&str]) -> Slot {
+        let slots = items
+            .iter()
+            .map(|s| self.intl_string(s))
+            .collect::<Vec<_>>();
+        self.array_from_slots(&slots)
+    }
+
     pub(in crate::interp) fn intl_locale_argument(
         &mut self,
         code: &[u8],
@@ -22,7 +72,7 @@ impl Interp {
                 "Intl: locale must be a string or string-convertible object".into(),
             ));
         }
-        match primitive.value {
+        match self.flat_slot(primitive).value {
             Payload::String(off) => self.str_scalar_text(off).ok_or_else(|| {
                 self.catchable_range_error_msg("Intl: locale contains an unpaired surrogate".into())
             }),
@@ -30,28 +80,25 @@ impl Interp {
         }
     }
 
+    /// The first requested locale of ECMA-402 `CanonicalizeLocaleList`, or
+    /// `None` for an empty list. Every element is read and validated, so an
+    /// invalid tag or a non-string element after the first still throws, and
+    /// `null` is a TypeError from `ToObject` rather than the tag `"null"`.
     pub(in crate::interp) fn intl_first_locale(
         &mut self,
         code: &[u8],
         value: Slot,
     ) -> Result<Option<String>, Step> {
-        if value.kind == Kind::Undefined {
-            return Ok(None);
-        }
-        if let Payload::Reference(r) = value.value {
-            if let Some(locale) = self.locales.get(&r) {
-                return Ok(Some(locale.tag.clone()));
-            }
-            if let Some(array) = self.arrays.get(&r) {
-                let first = array.items().get(&0).copied();
-                return first
-                    .map(|slot| self.intl_locale_argument(code, slot).map(Some))
-                    .unwrap_or(Ok(None));
-            }
-        }
-        self.intl_locale_argument(code, value).map(Some)
+        Ok(self.intl_locale_list(code, value)?.into_iter().next())
     }
 
+    /// ECMA-402 9.2.1 `CanonicalizeLocaleList`. A string or an `Intl.Locale`
+    /// is a list of one; anything else is `ToObject`'d and read as an
+    /// array-like: `length` first, then `HasProperty` and `Get` for each
+    /// index in order, so a throwing `length`, `has` trap or element getter
+    /// propagates and a hole is skipped. Each element must be a string or an
+    /// object (else a TypeError) and is validated and canonicalized before
+    /// the next index is read.
     pub(in crate::interp) fn intl_locale_list(
         &mut self,
         code: &[u8],
@@ -60,28 +107,47 @@ impl Interp {
         if value.kind == Kind::Undefined {
             return Ok(Vec::new());
         }
-        let values = if let Payload::Reference(r) = value.value {
-            if let Some(array) = self.arrays.get(&r) {
-                (0..array.length)
-                    .filter_map(|i| array.items().get(&i).copied())
-                    .collect::<Vec<_>>()
-            } else {
-                vec![value]
-            }
-        } else {
-            vec![value]
-        };
+        let is_locale = matches!(value.value, Payload::Reference(r)
+            if value.kind == Kind::Reference && self.locales.contains_key(&r));
         let mut result = Vec::new();
-        for item in values {
-            let raw = self.intl_locale_argument(code, item)?;
-            let canonical = canonicalize_locale(&raw)
-                .ok_or_else(|| self.catchable_range_error_msg("Intl: invalid language tag".into()))?
-                .tag;
-            if !result.contains(&canonical) {
-                result.push(canonical);
+        if value.kind == Kind::String || is_locale {
+            self.intl_locale_list_add(code, value, &mut result)?;
+            return Ok(result);
+        }
+        let Payload::Reference(object) = self.array_to_object(value)?.value else {
+            unreachable!("ToObject result")
+        };
+        let length = self.array_generic_length(code, object)?;
+        for index in 0..length {
+            if self.array_generic_has(code, object, index)? {
+                let item = self.array_generic_get(code, object, index)?;
+                if !matches!(item.kind, Kind::String | Kind::Reference) {
+                    return Err(self.catchable_type_error_msg(
+                        "Intl: locale must be a string or an object".into(),
+                    ));
+                }
+                self.intl_locale_list_add(code, item, &mut result)?;
             }
         }
         Ok(result)
+    }
+
+    /// One `CanonicalizeLocaleList` element: its tag (an `Intl.Locale`'s own,
+    /// else `ToString`), validated, canonicalized and appended unless seen.
+    fn intl_locale_list_add(
+        &mut self,
+        code: &[u8],
+        item: Slot,
+        result: &mut Vec<String>,
+    ) -> Result<(), Step> {
+        let raw = self.intl_locale_argument(code, item)?;
+        let canonical = canonicalize_locale(&raw)
+            .ok_or_else(|| self.catchable_range_error_msg("Intl: invalid language tag".into()))?
+            .tag;
+        if !result.contains(&canonical) {
+            result.push(canonical);
+        }
+        Ok(())
     }
 
     pub(in crate::interp) fn intl_string(&mut self, text: &str) -> Slot {
@@ -160,35 +226,86 @@ impl Interp {
             }
             locale.region = Some(region.to_ascii_uppercase());
         }
-        for (option, key, allowed) in [
-            ("calendar", "ca", &[][..]),
-            ("collation", "co", &[][..]),
-            ("hourCycle", "hc", &["h11", "h12", "h23", "h24"][..]),
-            ("caseFirst", "kf", &["upper", "lower", "false"][..]),
-            ("numberingSystem", "nu", &[][..]),
-            (
-                "firstDayOfWeek",
-                "fw",
-                &["mon", "tue", "wed", "thu", "fri", "sat", "sun"][..],
-            ),
-        ] {
-            if let Some(value) = self.intl_option_string(code, options, option)? {
-                let value = value.to_ascii_lowercase();
-                if !valid_unicode_type(&value)
-                    || (!allowed.is_empty() && !allowed.contains(&value.as_str()))
-                {
-                    return Err(self.catchable_range_error_msg(format!(
-                        "Intl.Locale: invalid {option} option"
-                    )));
-                }
-                locale.unicode.insert(key.to_string(), value);
-            }
+        if let Some(variants) = self.intl_option_string(code, options, "variants")? {
+            locale.variants = locale::locale_variants(&variants).ok_or_else(|| {
+                self.catchable_range_error_msg("Intl.Locale: invalid variants option".into())
+            })?;
         }
-        if let Some(numeric) = self.intl_option_bool(code, options, "numeric")? {
-            locale.unicode.insert(
-                "kn".to_string(),
-                if numeric { "true" } else { "false" }.to_string(),
-            );
+        locale::canonicalize_base(locale);
+
+        // GetOption can run user code. Validate each value before reading
+        // the next, including numeric between caseFirst and numberingSystem.
+        for (option, key) in [
+            ("calendar", "ca"),
+            ("collation", "co"),
+            ("firstDayOfWeek", "fw"),
+            ("hourCycle", "hc"),
+            ("caseFirst", "kf"),
+            ("numeric", "kn"),
+            ("numberingSystem", "nu"),
+        ] {
+            let value = if key == "kn" {
+                self.intl_option_bool(code, options, option)?
+                    .map(|v| v.to_string())
+            } else {
+                self.intl_option_string(code, options, option)?
+            };
+            let Some(value) = value else { continue };
+            // WeekdayToString maps the numeric spellings. Other values
+            // need only be well-formed Unicode types.
+            let value = match (key, value.as_str()) {
+                ("fw", "0" | "7") => "sun",
+                ("fw", "1") => "mon",
+                ("fw", "2") => "tue",
+                ("fw", "3") => "wed",
+                ("fw", "4") => "thu",
+                ("fw", "5") => "fri",
+                ("fw", "6") => "sat",
+                (_, text) => text,
+            };
+            let valid = match key {
+                "hc" => matches!(value, "h11" | "h12" | "h23" | "h24"),
+                "kf" => matches!(value, "upper" | "lower" | "false"),
+                _ => valid_unicode_type(value),
+            };
+            if !valid {
+                return Err(
+                    self.catchable_range_error_msg(format!("Intl.Locale: invalid {option} option"))
+                );
+            }
+            locale
+                .unicode
+                .insert(key.to_string(), locale::canonical_unicode_type(key, value));
+        }
+        Ok(())
+    }
+
+    /// One of Intl.Collator's string options: absent leaves `target`, a value
+    /// outside the option's list (or a `collation` that is not a Unicode type
+    /// sequence) is a RangeError.
+    fn apply_collator_string_option(
+        &mut self,
+        code: &[u8],
+        options: crate::value::SlotIndex,
+        name: &'static str,
+        target: &mut String,
+    ) -> Result<(), Step> {
+        let allowed: &[&str] = match name {
+            "usage" => &["sort", "search"],
+            "sensitivity" => &["base", "accent", "case", "variant"],
+            "caseFirst" => &["upper", "lower", "false"],
+            _ => &[],
+        };
+        if let Some(value) = self.intl_option_string(code, options, name)? {
+            let value = value.to_ascii_lowercase();
+            if (!allowed.is_empty() && !allowed.contains(&value.as_str()))
+                || (name == "collation" && !valid_unicode_type(&value))
+            {
+                return Err(
+                    self.catchable_range_error_msg(format!("Intl.Collator: invalid {name} option"))
+                );
+            }
+            *target = value;
         }
         Ok(())
     }
@@ -199,35 +316,22 @@ impl Interp {
         options: crate::value::SlotIndex,
         data: &mut CollatorData,
     ) -> Result<(), Step> {
-        for (name, target, allowed) in [
-            ("usage", &mut data.usage, &["sort", "search"][..]),
-            (
-                "sensitivity",
-                &mut data.sensitivity,
-                &["base", "accent", "case", "variant"][..],
-            ),
-            (
-                "caseFirst",
-                &mut data.case_first,
-                &["upper", "lower", "false"][..],
-            ),
-            ("collation", &mut data.collation, &[][..]),
-        ] {
-            if let Some(value) = self.intl_option_string(code, options, name)? {
-                let value = value.to_ascii_lowercase();
-                if (!allowed.is_empty() && !allowed.contains(&value.as_str()))
-                    || (name == "collation" && !valid_unicode_type(&value))
-                {
-                    return Err(self.catchable_range_error_msg(format!(
-                        "Intl.Collator: invalid {name} option"
-                    )));
-                }
-                *target = value;
-            }
-        }
+        // InitializeCollator's reads, in its order: usage, localeMatcher,
+        // collation, numeric, caseFirst, sensitivity, ignorePunctuation.
+        self.apply_collator_string_option(code, options, "usage", &mut data.usage)?;
+        self.intl_get_option_enum(
+            code,
+            options,
+            "localeMatcher",
+            &["lookup", "best fit"],
+            "best fit",
+        )?;
+        self.apply_collator_string_option(code, options, "collation", &mut data.collation)?;
         if let Some(v) = self.intl_option_bool(code, options, "numeric")? {
             data.numeric = v;
         }
+        self.apply_collator_string_option(code, options, "caseFirst", &mut data.case_first)?;
+        self.apply_collator_string_option(code, options, "sensitivity", &mut data.sensitivity)?;
         if let Some(v) = self.intl_option_bool(code, options, "ignorePunctuation")? {
             data.ignore_punctuation = v;
         }
@@ -247,6 +351,23 @@ impl Interp {
                 Payload::Reference(r) => Ok(Some(r)),
                 _ => Err(self.catchable_type_error_msg("Intl: options must be an object".into())),
             },
+            _ => Err(self.catchable_type_error_msg("Intl: options must be an object".into())),
+        }
+    }
+
+    /// `CoerceOptionsToObject(options)` (ECMA-402): `undefined` yields no
+    /// options object (a fresh null-prototype object has no properties to
+    /// read), and any other value goes through `ToObject`, so `null` throws a
+    /// `TypeError` and a primitive reads through its wrapper's prototype.
+    pub(in crate::interp) fn intl_coerce_options_to_object(
+        &mut self,
+        options_arg: Slot,
+    ) -> Result<Option<crate::value::SlotIndex>, Step> {
+        if options_arg.kind == Kind::Undefined {
+            return Ok(None);
+        }
+        match self.array_to_object(options_arg)?.value {
+            Payload::Reference(r) => Ok(Some(r)),
             _ => Err(self.catchable_type_error_msg("Intl: options must be an object".into())),
         }
     }
@@ -399,7 +520,7 @@ impl Interp {
             }
             None => ("en".to_string(), std::collections::BTreeMap::new()),
         };
-        let options = self.intl_get_options_object(options_arg)?;
+        let options = self.intl_coerce_options_to_object(options_arg)?;
         if let Some(opts) = options {
             self.intl_get_option_enum(
                 code,
@@ -760,7 +881,7 @@ impl Interp {
     /// list of many references to one long string exhaust host memory before
     /// a later non-String element threw.
     fn list_element_string(&mut self, value: Slot) -> Result<crate::value::ChunkOffset, Step> {
-        match value.value {
+        match self.flat_slot(value).value {
             Payload::String(off) if value.kind == Kind::String => Ok(off),
             _ => Err(self
                 .catchable_type_error_msg("Intl.ListFormat: list elements must be strings".into())),
@@ -781,7 +902,7 @@ impl Interp {
             return Ok(StringList::Values(Vec::new()));
         }
         if iterable.kind == Kind::String {
-            if let Payload::String(off) = iterable.value {
+            if let Payload::String(off) = self.flat_slot(iterable).value {
                 // Each code point is one element; they are read in order from
                 // this one copy rather than kept as a vector apiece.
                 return Ok(StringList::CodePoints(self.str_units(off)));
@@ -905,7 +1026,7 @@ impl Interp {
                     "Intl.ListFormat: list elements must be strings".into(),
                 ));
             }
-            let s = match value.value {
+            let s = match self.flat_slot(value).value {
                 Payload::String(off) => off,
                 _ => {
                     return Err(self.catchable_type_error_msg(
@@ -1114,7 +1235,7 @@ impl Interp {
             }
             None => ("en".to_string(), std::collections::BTreeMap::new()),
         };
-        let options = self.intl_get_options_object(options_arg)?;
+        let options = self.intl_coerce_options_to_object(options_arg)?;
         if let Some(opts) = options {
             self.intl_get_option_enum(
                 code,

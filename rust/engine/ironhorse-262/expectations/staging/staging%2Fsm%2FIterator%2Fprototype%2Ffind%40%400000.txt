@@ -1,0 +1,28 @@
+# engine=ironhorse features=default corpus=staging/sm/Iterator/prototype/find tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Iterator/prototype/find/check-fn-after-getting-iterator.js sloppy pass
+staging/sm/Iterator/prototype/find/check-fn-after-getting-iterator.js strict pass
+staging/sm/Iterator/prototype/find/coerce-result-to-boolean.js sloppy skip:feature:IsHTMLDDA
+staging/sm/Iterator/prototype/find/descriptor.js sloppy pass
+staging/sm/Iterator/prototype/find/descriptor.js strict pass
+staging/sm/Iterator/prototype/find/error-from-correct-realm.js sloppy skip:shared-positive-test-failure
+staging/sm/Iterator/prototype/find/error-from-correct-realm.js strict skip:shared-positive-test-failure
+staging/sm/Iterator/prototype/find/fn-not-callable-throws.js sloppy pass
+staging/sm/Iterator/prototype/find/fn-not-callable-throws.js strict pass
+staging/sm/Iterator/prototype/find/fn-throws-close-iterator.js sloppy pass
+staging/sm/Iterator/prototype/find/fn-throws-close-iterator.js strict pass
+staging/sm/Iterator/prototype/find/length.js sloppy pass
+staging/sm/Iterator/prototype/find/length.js strict pass
+staging/sm/Iterator/prototype/find/name.js sloppy pass
+staging/sm/Iterator/prototype/find/name.js strict pass
+staging/sm/Iterator/prototype/find/next-throws-iterator-not-closed.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/Iterator/prototype/find/next-throws-iterator-not-closed.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«true», «false») to be true"
+staging/sm/Iterator/prototype/find/proxy.js sloppy pass
+staging/sm/Iterator/prototype/find/proxy.js strict pass
+staging/sm/Iterator/prototype/find/return-undefined-if-none-match.js sloppy pass
+staging/sm/Iterator/prototype/find/return-undefined-if-none-match.js strict pass
+staging/sm/Iterator/prototype/find/short-circuit-on-match.js sloppy pass
+staging/sm/Iterator/prototype/find/short-circuit-on-match.js strict pass
+staging/sm/Iterator/prototype/find/this-not-iterator-throws.js sloppy pass
+staging/sm/Iterator/prototype/find/this-not-iterator-throws.js strict pass
+staging/sm/Iterator/prototype/find/value-throws-iterator-not-closed.js sloppy pass
+staging/sm/Iterator/prototype/find/value-throws-iterator-not-closed.js strict pass

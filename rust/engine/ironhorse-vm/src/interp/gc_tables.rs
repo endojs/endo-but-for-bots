@@ -157,7 +157,7 @@ macro_rules! gc_chunk {
     ($emit:ident, $vm:ident, $field:ident, $visit:ident, function_names) => {
         $emit! {
             $vm.$field.update_values(|f| {
-                $visit(&mut f.name_chunk);
+                $visit.offset(&mut f.name_chunk);
                 if let Some(host) = &mut f.host {
                     for capture in &mut host.captures {
                         slot_chunk(capture, $visit);
@@ -169,7 +169,7 @@ macro_rules! gc_chunk {
     ($emit:ident, $vm:ident, $field:ident, $visit:ident, buffer_data) => {
         $emit! {
             for b in $vm.$field.values_mut() {
-                $visit(&mut b.data);
+                $visit.offset(&mut b.data);
         }
         }
     };
@@ -311,14 +311,14 @@ macro_rules! gc_chunk {
             // — never resident in any slot unless a result
             // happens to be live, so they MUST be enumerated here
             // or compaction drops and dangles them.
-            $visit(&mut $vm.$field.undefined);
-            $visit(&mut $vm.$field.object);
-            $visit(&mut $vm.$field.boolean);
-            $visit(&mut $vm.$field.number);
-            $visit(&mut $vm.$field.string);
-            $visit(&mut $vm.$field.function);
-            $visit(&mut $vm.$field.symbol);
-            $visit(&mut $vm.$field.bigint);
+            $visit.offset(&mut $vm.$field.undefined);
+            $visit.offset(&mut $vm.$field.object);
+            $visit.offset(&mut $vm.$field.boolean);
+            $visit.offset(&mut $vm.$field.number);
+            $visit.offset(&mut $vm.$field.string);
+            $visit.offset(&mut $vm.$field.function);
+            $visit.offset(&mut $vm.$field.symbol);
+            $visit.offset(&mut $vm.$field.bigint);
         }
     };
     ($emit:ident, $vm:ident, $field:ident, $visit:ident, jobs) => {
@@ -399,8 +399,14 @@ macro_rules! define_chunk_walk {
           $(#[$attr:meta])* $field_vis:vis $field:ident: $ty:ty,)*
     } boot_context { $($boot_context:tt)* } external_tables { $($external:tt)* }) => {
         impl Hooks<'_> {
-            fn visit_chunks(&mut self, visit: &mut dyn FnMut(&mut ChunkOffset)) {
+            fn visit_chunks(&mut self, visit: &mut ChunkVisitor<'_>) {
                 $(gc_chunk!(gc_run, self, $field, visit, $chunk);)*
+            }
+        }
+        impl Interp {
+            pub(super) fn visit_external_ropes(&mut self, visit: &mut dyn FnMut(&mut Slot)) {
+                let mut hooks = gc_tables!(borrow_gc_tables, self);
+                hooks.visit_chunks(&mut ChunkVisitor::Ropes(visit));
             }
         }
         /// Expanded production chunk-walk tokens, checked by the independent registry.
@@ -612,7 +618,14 @@ macro_rules! gc_slot_row {
                     ReactionKind::AsyncAwait(inst)
                     | ReactionKind::AsyncGeneratorAwait(inst)
                     | ReactionKind::AsyncGeneratorYield(inst)
-                    | ReactionKind::AsyncGeneratorReturn(inst) => $visit(inst),
+                    | ReactionKind::AsyncGeneratorReturn(inst)
+                    | ReactionKind::AsyncFromSyncDone(inst) => $visit(inst),
+                    ReactionKind::AsyncFromSyncStep(promise, iterator) => {
+                        $visit(promise);
+                        if !iterator.is_null() {
+                            $visit(iterator);
+                        }
+                    }
                     ReactionKind::Combine(ci, _) | ReactionKind::CombineDirect(ci, _) => {
                         if let Some(c) = $vm.combinators.get(ci as usize) {
                             c.resolve.each_ref_slot(&mut *$visit);
@@ -1033,18 +1046,38 @@ fn saved_frame_slots(
     visit(f.target_func);
 }
 
-// Rewrite a chunk offset carried INSIDE a stored Slot.
-fn slot_chunk(s: &mut Slot, visit: &mut dyn FnMut(&mut ChunkOffset)) {
+// The crank boundary needs the Slot itself, since a flattened string
+// changes payload variant. Bare chunk offsets can never be ropes.
+enum ChunkVisitor<'a> {
+    Offsets(&'a mut dyn FnMut(&mut ChunkOffset)),
+    Ropes(&'a mut dyn FnMut(&mut Slot)),
+}
+
+impl ChunkVisitor<'_> {
+    fn offset(&mut self, offset: &mut ChunkOffset) {
+        if let Self::Offsets(visit) = self {
+            visit(offset);
+        }
+    }
+}
+
+fn slot_chunk(s: &mut Slot, visit: &mut ChunkVisitor<'_>) {
+    if let ChunkVisitor::Ropes(f) = visit {
+        if s.is_rope() {
+            f(s);
+        }
+        return;
+    }
     if let Some(off) = s.chunk_ref() {
         let mut o = off;
-        visit(&mut o);
+        visit.offset(&mut o);
         if o != off {
             s.set_chunk_ref(o);
         }
     }
 }
 
-fn saved_frame_chunks(f: &mut SavedFrame, visit: &mut dyn FnMut(&mut ChunkOffset)) {
+fn saved_frame_chunks(f: &mut SavedFrame, visit: &mut ChunkVisitor<'_>) {
     for s in &mut f.locals {
         slot_chunk(s, visit);
     }
@@ -1078,6 +1111,7 @@ impl crate::gc::GcHooks for Hooks<'_> {
     }
 
     fn external_chunk_refs(&mut self, visit: &mut dyn FnMut(&mut ChunkOffset)) {
+        let visit = &mut ChunkVisitor::Offsets(visit);
         self.visit_chunks(visit);
     }
 }

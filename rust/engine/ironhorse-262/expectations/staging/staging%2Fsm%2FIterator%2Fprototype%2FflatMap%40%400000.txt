@@ -1,0 +1,17 @@
+# engine=ironhorse features=default corpus=staging/sm/Iterator/prototype/flatMap tip=be13516fb6441b950ba8a3df97eb34062c186972
+staging/sm/Iterator/prototype/flatMap/close-iterator-when-inner-complete-throws.js sloppy pass
+staging/sm/Iterator/prototype/flatMap/close-iterator-when-inner-complete-throws.js strict pass
+staging/sm/Iterator/prototype/flatMap/close-iterator-when-inner-next-throws.js sloppy pass
+staging/sm/Iterator/prototype/flatMap/close-iterator-when-inner-next-throws.js strict pass
+staging/sm/Iterator/prototype/flatMap/close-iterator-when-inner-value-throws.js sloppy pass
+staging/sm/Iterator/prototype/flatMap/close-iterator-when-inner-value-throws.js strict pass
+staging/sm/Iterator/prototype/flatMap/inner-empty-iterable.js sloppy pass
+staging/sm/Iterator/prototype/flatMap/inner-empty-iterable.js strict pass
+staging/sm/Iterator/prototype/flatMap/inner-generator.js sloppy pass
+staging/sm/Iterator/prototype/flatMap/inner-generator.js strict pass
+staging/sm/Iterator/prototype/flatMap/length.js sloppy pass
+staging/sm/Iterator/prototype/flatMap/length.js strict pass
+staging/sm/Iterator/prototype/flatMap/name.js sloppy pass
+staging/sm/Iterator/prototype/flatMap/name.js strict pass
+staging/sm/Iterator/prototype/flatMap/throw-when-inner-not-iterable.js sloppy pass
+staging/sm/Iterator/prototype/flatMap/throw-when-inner-not-iterable.js strict pass

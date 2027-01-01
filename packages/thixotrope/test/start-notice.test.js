@@ -195,3 +195,67 @@ test.serial(
     t.deepEqual(d1.listWorkerIds(), []);
   },
 );
+
+test.serial(
+  'worker timing rows follow transport lifetime across retirement and restart',
+  async t => {
+    t.timeout(30_000);
+    const statePath = await mkdtemp(
+      join(tmpdir(), 'thixotrope-worker-timings-'),
+    );
+    t.teardown(() => rm(statePath, { recursive: true, force: true }));
+    const daemon = await makeDaemon(statePath);
+    t.teardown(() => daemon.shutdown());
+
+    const debugLabel = 'same label';
+    const retired = await daemon.createWorker({ debugLabel });
+    const survivor = await daemon.createWorker({ debugLabel });
+    t.regex(retired.workerId, /^[a-f0-9]{32}$/);
+    t.regex(survivor.workerId, /^[a-f0-9]{32}$/);
+    t.not(retired.workerId, survivor.workerId);
+    const idle = workerMeta(daemon, survivor.workerId);
+    t.false(idle.pending);
+    t.true(
+      Object.values(idle.timings).every(
+        ({ count, milliseconds }) => count === 0 && milliseconds === 0,
+      ),
+    );
+
+    const starting = retired.wake();
+    t.like(workerMeta(daemon, retired.workerId), {
+      pending: true,
+      awake: false,
+    });
+    await starting;
+    t.like(workerMeta(daemon, retired.workerId), {
+      debugLabel,
+      pending: false,
+      timings: { coldStart: { count: 1 } },
+    });
+    t.deepEqual(workerMeta(daemon, survivor.workerId), idle);
+
+    await survivor.wake();
+    await survivor.sleep();
+    const sleeping = workerMeta(daemon, survivor.workerId);
+    t.like(sleeping, {
+      awake: false,
+      pending: false,
+      startNotice: false,
+      timings: { coldStart: { count: 1 }, sleep: { count: 1 } },
+    });
+    await retired.retire();
+    t.deepEqual(daemon.inspectWorkers(), [sleeping]);
+    await daemon.crash();
+
+    const replacement = await makeDaemon(statePath);
+    t.teardown(() => replacement.shutdown());
+    t.deepEqual(replacement.inspectWorkers(), [
+      { ...sleeping, timings: idle.timings },
+    ]);
+    await replacement.getWorker(survivor.workerId).wake();
+    t.like(workerMeta(replacement, survivor.workerId), {
+      awake: true,
+      timings: { coldStart: { count: 0 }, restore: { count: 1 } },
+    });
+  },
+);

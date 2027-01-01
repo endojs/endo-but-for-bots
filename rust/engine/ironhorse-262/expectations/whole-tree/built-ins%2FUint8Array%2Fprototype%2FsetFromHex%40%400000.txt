@@ -21,7 +21,7 @@ built-ins/Uint8Array/prototype/setFromHex/target-size.js sloppy pass
 built-ins/Uint8Array/prototype/setFromHex/target-size.js strict pass
 built-ins/Uint8Array/prototype/setFromHex/throws-when-string-length-is-odd.js sloppy pass
 built-ins/Uint8Array/prototype/setFromHex/throws-when-string-length-is-odd.js strict pass
-built-ins/Uint8Array/prototype/setFromHex/throws-when-target-is-backed-by-immutable-arraybuffer.js sloppy skip:shared-test262-failure
-built-ins/Uint8Array/prototype/setFromHex/throws-when-target-is-backed-by-immutable-arraybuffer.js strict skip:shared-test262-failure
+built-ins/Uint8Array/prototype/setFromHex/throws-when-target-is-backed-by-immutable-arraybuffer.js sloppy pass
+built-ins/Uint8Array/prototype/setFromHex/throws-when-target-is-backed-by-immutable-arraybuffer.js strict pass
 built-ins/Uint8Array/prototype/setFromHex/writes-up-to-error.js sloppy pass
 built-ins/Uint8Array/prototype/setFromHex/writes-up-to-error.js strict pass

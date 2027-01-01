@@ -433,6 +433,11 @@ receiving a skip; a new or misclassified label is a harness failure.
 not missing-feature acceptance.
 `HeapExhausted`, `MeterAbort`, `StackOverflow` and the harness-only `StepLimit`
 report resource/limit stops; guest handlers cannot catch them.
+`MeterPark` is not a stop: a host that set a park line
+(`Interp::set_meter_park_line`) gets it when the meter reaches the line at an
+instruction boundary of the crank's outermost loop, and `Interp::resume_parked`
+continues the crank with the same output and total computrons as a run that
+never paused (`ironhorse-vm/tests/meter_park_refill.rs`).
 `HostAllocationFailed` reports a host allocator that refused what the ceilings admitted; it is
 not the program's outcome and is never committed (`Halt::is_host_failure`, `WASM-MEMORY.md`).
 `Decode` names malformed bytecode, and `Throw` carries an escaping guest exception.

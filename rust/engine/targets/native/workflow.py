@@ -11,6 +11,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import recovery
+
 ROOT = Path(__file__).resolve().parents[4]
 NATIVE = Path(__file__).resolve().parent
 ENGINE = ROOT / "rust/engine"
@@ -241,6 +243,7 @@ def load():
     recipe = native_recipe()
     audit_inventory(inventory, current_sources())
     audit_recipe(recipe, inventory["owned_paths"])
+    recovery.audit(recovery.load())
     return inventory, recipe
 
 
@@ -319,7 +322,7 @@ def tracked_inputs():
     inputs = command([
         "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
         *sorted(BUILD_INPUTS), ".cargo", "rust/engine/.cargo", "rust/engine/spec",
-        "rust/engine/targets/native", "rust/engine/targets/rust",
+        "rust/engine/targets/native", "rust/engine/targets/rust", "rust/engine/workflow",
         ".github/workflows/ironhorse-spec.yml",
         ":(glob)rust/engine/ironhorse-*/tests/**", "rust/engine/xs-oracle/tests", SQLITE,
     ])
@@ -402,9 +405,20 @@ def verify(output, recipe, mode="smoke"):
 
 
 def impact(query, inventory, recipe):
-    owned = inventory["owned_paths"]
-    requirements = recipe["requirements"]
-    cited = {
+    worker = recovery.load()
+    holes = json.loads(command([str(ENGINE / "spec/specgraph"), "holes", "--all", "--json"]))
+    owned = {path: dict(mapping) for path, mapping in inventory["owned_paths"].items()}
+    requirements = dict(recipe["requirements"])
+    links = worker["requirements"] | worker["callers"]
+    for req, groups in links.items():
+        gaps = [hole["file"] for hole in holes["holes"]
+                if hole["status"] == "open" and req in hole["about"]]
+        node = "checkpoint-policy" if req in worker["callers"] else worker["node"]
+        requirements[req] = {"node": node, "pending": ", ".join(gaps)}
+        for path in groups["sources"] | groups.get("bundles", {}):
+            entry = owned.setdefault(path, {"owner": "worker integration", "requirements": []})
+            entry["requirements"] = [*entry["requirements"], req]
+    cited = {req for req, groups in links.items() if query in groups["checks"]} | {
         req for req, obligation in requirements.items()
         for mode in MODES for name in obligation.get(mode, [])
         if query in witness_paths(recipe[mode][name])
@@ -425,7 +439,7 @@ def impact(query, inventory, recipe):
             any(unit["id"] == requirements[req]["node"] and
                 any(entry["id"] == req for entry in unit["requirements"])
                 for unit in graph["units"]),
-            f"pinned graph did not resolve recipe requirement: {req}",
+            f"specification graph did not resolve recipe requirement: {req}",
         )
         dependent_nodes = {entry["id"] for entry in graph["dependents"]}
         affected.update(
@@ -458,6 +472,9 @@ def impact(query, inventory, recipe):
                            "paths": sorted(witness_paths(recipe["primitives"][name]))}
                     for name in requirements[req].get("primitives", [])
                 },
+                **({"worker_recovery": links[req],
+                    "command": "rust/engine/spec/specgraph worker-check"}
+                   if req in links else {}),
                 "pending_witness": requirements[req]["pending"],
             }
             for req in sorted(affected)
@@ -469,6 +486,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("audit")
+    commands.add_parser("worker-check")
     commands.add_parser("impact").add_argument("query")
     for action in ("run", "verify"):
         observation = commands.add_parser(action)
@@ -483,6 +501,8 @@ def main():
         if args.action == "audit":
             print(f"Audited {len(inventory['owned_paths'])} owned and "
                   f"{len(inventory['inherited_unmapped'])} inherited production paths")
+        elif args.action == "worker-check":
+            recovery.check()
         elif args.action == "impact":
             print(json.dumps(impact(args.query, inventory, recipe), indent=2, sort_keys=True))
         elif args.action == "run":

@@ -2,6 +2,19 @@
 use super::super::*;
 
 impl Interp {
+    // req: IH-RECOVERY-WAKE-1
+    /// The caller validated the range against the buffer or its attached view.
+    /// On a restored heap, read only the extents containing these bytes.
+    fn buffer_bytes(
+        &self,
+        data: crate::value::ChunkOffset,
+        range: std::ops::Range<usize>,
+    ) -> crate::value::ChunkSlice<'_> {
+        self.chunks
+            .payload_range(data, range)
+            .expect("validated buffer range exceeds backing allocation")
+    }
+
     /// The ArrayBuffer instance a receiver names (XS's
     /// `fxCheckArrayBufferInstance`), or `None` when the receiver is not an
     /// ArrayBuffer.
@@ -274,6 +287,9 @@ impl Interp {
         if result_ref == source {
             return Err(self.catchable_type_error_msg("same ArrayBuffer instance".into()));
         }
+        if self.immutable_buffers.contains(&result_ref) {
+            return Err(self.catchable_type_error_msg("immutable ArrayBuffer instance".into()));
+        }
         if self.array_buffers[&result_ref].length < new_length {
             return Err(self.catchable_type_error_msg("smaller ArrayBuffer instance".into()));
         }
@@ -288,8 +304,8 @@ impl Interp {
         let count = new_length.min(current_length.saturating_sub(first));
         if count > 0 {
             let source_buffer = self.array_buffers[&source];
-            let bytes = self.chunks.payload(source_buffer.data)
-                [first as usize..(first + count) as usize]
+            let bytes = self
+                .buffer_bytes(source_buffer.data, first as usize..(first + count) as usize)
                 .to_vec();
             let target_buffer = self.array_buffers[&result_ref];
             let out = self.chunks.slice_mut(target_buffer.data, count as usize);
@@ -361,10 +377,11 @@ impl Interp {
             let record = self.array_buffers[&buffer];
             let count = (record.length as usize).min(room - at);
             if count > 0 {
-                let bytes = self.chunks.payload(record.data)[..count].to_vec();
+                let bytes = self.buffer_bytes(record.data, 0..count).to_vec();
                 let target = self.array_buffers[&result_ref];
-                let out = self.chunks.slice_mut(target.data, at + count);
-                out[at..at + count].copy_from_slice(&bytes);
+                self.chunks
+                    .payload_range_mut(target.data, at..at + count)
+                    .copy_from_slice(&bytes);
             }
             at += count;
         }
@@ -397,6 +414,9 @@ impl Interp {
         if self.detached_buffers.contains(&source) {
             return Err(self.catchable_type_error_msg("detached buffer".into()));
         }
+        if self.immutable_buffers.contains(&source) {
+            return Err(self.catchable_type_error_msg("immutable buffer".into()));
+        }
         let max_length = if preserve {
             self.array_buffers[&source].max_length
         } else {
@@ -418,15 +438,117 @@ impl Interp {
             .max_length = max_length;
         let source_buffer = self.array_buffers[&source];
         let mut bytes = Self::reserved_vec(copy_length as usize)?;
-        bytes.extend_from_slice(&self.chunks.payload(source_buffer.data)[..copy_length as usize]);
+        bytes.extend_from_slice(&self.buffer_bytes(source_buffer.data, 0..copy_length as usize));
         if copy_length > 0 {
             let target_buffer = self.array_buffers[&result];
-            let out = self
-                .chunks
-                .slice_mut(target_buffer.data, new_length as usize);
-            out[..copy_length as usize].copy_from_slice(&bytes);
+            self.chunks
+                .slice_mut(target_buffer.data, copy_length as usize)
+                .copy_from_slice(&bytes);
         }
         self.detach_array_buffer(source);
+        Ok(Slot::of(Kind::Reference, Payload::Reference(result)))
+    }
+
+    /// Whether the view's buffer is immutable (`IsImmutableBuffer`): one set
+    /// lookup, never a visit to the view's elements.
+    #[inline]
+    pub(in crate::interp) fn ta_buffer_is_immutable(&self, ta: TypedArrayData) -> bool {
+        !self.immutable_buffers.is_empty() && self.immutable_buffers.contains(&ta.buffer)
+    }
+
+    /// `ValidateTypedArray(O, order, write)`'s immutable clause: a TypeError
+    /// when a write-access method reaches a view over an immutable buffer.
+    pub(in crate::interp) fn ta_require_mutable(&mut self, ta: TypedArrayData) -> Result<(), Step> {
+        if self.ta_buffer_is_immutable(ta) {
+            return Err(self.catchable_type_error_msg("immutable buffer".into()));
+        }
+        Ok(())
+    }
+
+    /// `ArrayBuffer.prototype.transferToImmutable([newLength])`
+    /// (`ArrayBufferCopyAndDetach(O, newLength, immutable)`): the same steps
+    /// as `transferToFixedLength`, whose result is then marked immutable.
+    pub(in crate::interp) fn array_buffer_transfer_to_immutable(
+        &mut self,
+        code: &[u8],
+        this: Slot,
+        new_length_arg: Slot,
+    ) -> Result<Slot, Step> {
+        let result = self.array_buffer_transfer(code, this, new_length_arg, false)?;
+        if let Payload::Reference(buffer) = result.value {
+            self.immutable_buffers.insert(buffer);
+        }
+        Ok(result)
+    }
+
+    /// `ArrayBuffer.prototype.sliceToImmutable(start, end)` (the immutable
+    /// ArrayBuffer proposal; `fx_ArrayBuffer_prototype_sliceToImmutable`): a
+    /// fresh realm-intrinsic immutable buffer holding `[first, final)` of the
+    /// receiver's bytes. No species lookup, and the receiver may itself be
+    /// immutable. The bounds are converted against the length before the
+    /// conversions and the copy checks them against the length after, so a
+    /// receiver shrunk by `valueOf` throws a RangeError.
+    pub(in crate::interp) fn array_buffer_slice_to_immutable(
+        &mut self,
+        code: &[u8],
+        this: Slot,
+        base: usize,
+        argc: usize,
+    ) -> Result<Slot, Step> {
+        let source = self.array_buffer_ref(this).ok_or_else(|| {
+            self.catchable_type_error_msg("this: not an ArrayBuffer instance".into())
+        })?;
+        if self.shared_buffers.contains(&source) {
+            return Err(self.catchable_type_error_msg("this: not an ArrayBuffer instance".into()));
+        }
+        if self.detached_buffers.contains(&source) {
+            return Err(self.catchable_type_error_msg("detached buffer".into()));
+        }
+        let length = self.array_buffers[&source].length;
+        let start_arg = self
+            .stack
+            .get(base + 4)
+            .copied()
+            .unwrap_or_else(Slot::undefined);
+        let end_arg = self
+            .stack
+            .get(base + 5)
+            .copied()
+            .unwrap_or_else(Slot::undefined);
+        let first = Self::typed_array_relative_index(
+            self.array_to_integer_or_infinity(code, start_arg)?,
+            length,
+        );
+        let final_index = if argc < 2 || end_arg.kind == Kind::Undefined {
+            length
+        } else {
+            Self::typed_array_relative_index(
+                self.array_to_integer_or_infinity(code, end_arg)?,
+                length,
+            )
+        };
+        let new_length = final_index.saturating_sub(first);
+        if self.detached_buffers.contains(&source) {
+            return Err(self.catchable_type_error_msg("detached buffer".into()));
+        }
+        let current_length = self.array_buffers[&source].length;
+        if final_index > current_length {
+            return Err(self.catchable_range_error_msg("out of range".into()));
+        }
+        let source_buffer = self.array_buffers[&source];
+        let mut bytes = Self::reserved_vec(new_length as usize)?;
+        bytes.extend_from_slice(&self.buffer_bytes(
+            source_buffer.data,
+            first as usize..(first + new_length) as usize,
+        ));
+        let result = self.alloc_array_buffer(new_length)?;
+        if new_length > 0 {
+            let target_buffer = self.array_buffers[&result];
+            self.chunks
+                .slice_mut(target_buffer.data, new_length as usize)
+                .copy_from_slice(&bytes);
+        }
+        self.immutable_buffers.insert(result);
         Ok(Slot::of(Kind::Reference, Payload::Reference(result)))
     }
 
@@ -447,7 +569,7 @@ impl Interp {
         let old = self.array_buffers[&buffer];
         let copy_length = old.length.min(new_length) as usize;
         let mut bytes = Self::reserved_vec(new_length as usize)?;
-        bytes.extend_from_slice(&self.chunks.payload(old.data)[..copy_length]);
+        bytes.extend_from_slice(&self.buffer_bytes(old.data, 0..copy_length));
         bytes.resize(new_length as usize, 0);
         let data = self.chunks.alloc(&bytes);
         let record = self
@@ -602,8 +724,11 @@ impl Interp {
         }
         if new_length > 0 {
             let source_buffer = self.array_buffers[&source];
-            let bytes = self.chunks.payload(source_buffer.data)
-                [first as usize..(first + new_length) as usize]
+            let bytes = self
+                .buffer_bytes(
+                    source_buffer.data,
+                    first as usize..(first + new_length) as usize,
+                )
                 .to_vec();
             let target_buffer = self.array_buffers[&result_ref];
             let out = self
@@ -789,6 +914,7 @@ impl Interp {
             return Err(self.catchable_type_error_msg("result: not a TypedArray instance".into()));
         }
         let (ta, result_length) = self.validate_typed_array(result)?;
+        self.ta_require_mutable(ta)?;
         if u64::from(result_length) < length {
             return Err(
                 self.catchable_type_error_msg("result: too small TypedArray instance".into())
@@ -1083,6 +1209,12 @@ impl Interp {
             }
         };
         let (target, target_length) = self.validate_typed_array(result)?;
+        // `slice`, `map` and `filter` create their result for writing
+        // (`TypedArraySpeciesCreate(…, write)`); `subarray`, which passes no
+        // minimum length, only reads it.
+        if minimum_length.is_some() {
+            self.ta_require_mutable(target)?;
+        }
         // Preserve the spec content-domain guard. Pinned XS defers this to
         // element coercion, so empty/mapped cross-domain species can succeed;
         // there is no corresponding XS diagnostic for this earlier error.
@@ -1208,23 +1340,20 @@ impl Interp {
                 // ascending order (and XS's `fx_TypedArray_prototype_slice`
                 // matches), so an overlapping forward copy re-reads bytes
                 // it already wrote rather than behaving like `memmove`.
-                let out = self.chunks.slice_mut(
+                self.chunks.copy_payload_forward(
                     source_buffer.data,
-                    (source_start + byte_count).max(target_start + byte_count),
+                    source_start..source_start + byte_count,
+                    target_start,
                 );
-                for offset in 0..byte_count {
-                    out[target_start + offset] = out[source_start + offset];
-                }
                 return Ok(result);
             }
-            let bytes = self.chunks.payload(source_buffer.data)
-                [source_start..source_start + byte_count]
+            let bytes = self
+                .buffer_bytes(source_buffer.data, source_start..source_start + byte_count)
                 .to_vec();
             let target_buffer = self.array_buffers[&target.buffer];
-            let out = self
-                .chunks
-                .slice_mut(target_buffer.data, target_start + byte_count);
-            out[target_start..target_start + byte_count].copy_from_slice(&bytes);
+            self.chunks
+                .payload_range_mut(target_buffer.data, target_start..target_start + byte_count)
+                .copy_from_slice(&bytes);
         } else {
             for offset in 0..count {
                 let value = self
@@ -1325,6 +1454,7 @@ impl Interp {
         code: &[u8],
     ) -> Result<Slot, Step> {
         let (typed_array, length) = self.validate_typed_array(this)?;
+        self.ta_require_mutable(typed_array)?;
         let compare = self
             .stack
             .get(base + 4)
@@ -1344,68 +1474,105 @@ impl Interp {
             });
         }
 
-        // Stable insertion sort keeps comparator calls sequenced and fallible
-        // without laundering guest exceptions through a Rust comparator.
-        for index in 1..values.len() {
-            let value = values[index];
-            let mut destination = index;
-            while destination > 0 {
-                let previous = values[destination - 1];
-                let ordering = if custom {
-                    let result =
-                        self.run_callback(code, compare, Slot::undefined(), &[value, previous])?;
-                    let number = self.to_number_f64(code, result)?;
-                    if number < 0.0 {
-                        std::cmp::Ordering::Less
-                    } else if number > 0.0 {
-                        std::cmp::Ordering::Greater
-                    } else {
-                        std::cmp::Ordering::Equal
-                    }
-                } else if typed_array.kind <= 1 {
-                    let (Payload::BigInt(left), Payload::BigInt(right)) =
-                        (value.value, previous.value)
-                    else {
-                        unreachable!("BigInt TypedArray sort values")
-                    };
-                    let (left_negative, left_magnitude) = self.read_bigint(left);
-                    let (right_negative, right_magnitude) = self.read_bigint(right);
-                    bi_cmp(
-                        left_negative,
-                        &left_magnitude,
-                        right_negative,
-                        &right_magnitude,
-                    )
-                } else {
-                    let left = numeric_of(&value).unwrap_or(f64::NAN);
-                    let right = numeric_of(&previous).unwrap_or(f64::NAN);
-                    if left.is_nan() {
-                        if right.is_nan() {
-                            std::cmp::Ordering::Equal
+        // A stable bottom-up merge sort: O(n log n) comparisons, each one
+        // sequenced and fallible, so a guest comparator's exception is never
+        // laundered through a Rust comparator. (An insertion sort here made a
+        // 2^18-element sort, test262's
+        // `staging/sm/TypedArray/sort_large_countingsort.js`, run for minutes.)
+        if values.len() > 1 {
+            let mut scratch = values.clone();
+            let mut width = 1usize;
+            while width < values.len() {
+                let mut start = 0usize;
+                while start < values.len() {
+                    let middle = start.saturating_add(width).min(values.len());
+                    let end = middle.saturating_add(width).min(values.len());
+                    let (mut left, mut right, mut out) = (start, middle, start);
+                    while left < middle && right < end {
+                        let ordering = self.typed_array_sort_compare(
+                            code,
+                            typed_array,
+                            custom.then_some(compare),
+                            values[left],
+                            values[right],
+                        )?;
+                        if ordering == std::cmp::Ordering::Greater {
+                            scratch[out] = values[right];
+                            right += 1;
                         } else {
-                            std::cmp::Ordering::Greater
+                            // Taking the left item on equality keeps the
+                            // sort stable.
+                            scratch[out] = values[left];
+                            left += 1;
                         }
-                    } else if right.is_nan() {
-                        std::cmp::Ordering::Less
-                    } else if left == 0.0 && right == 0.0 {
-                        right.is_sign_negative().cmp(&left.is_sign_negative())
-                    } else {
-                        left.partial_cmp(&right)
-                            .unwrap_or(std::cmp::Ordering::Equal)
+                        out += 1;
                     }
-                };
-                if ordering != std::cmp::Ordering::Less {
-                    break;
+                    scratch[out..out + (middle - left)].copy_from_slice(&values[left..middle]);
+                    out += middle - left;
+                    scratch[out..out + (end - right)].copy_from_slice(&values[right..end]);
+                    start = end;
                 }
-                values[destination] = previous;
-                destination -= 1;
+                std::mem::swap(&mut values, &mut scratch);
+                width = width.saturating_mul(2);
             }
-            values[destination] = value;
         }
         for (index, value) in values.into_iter().enumerate() {
             self.typed_array_element_set(code, typed_array, index as u32, value)?;
         }
         Ok(this)
+    }
+
+    /// `CompareTypedArrayElements(x, y, compare)` for `typed_array_sort`: the
+    /// guest comparator's ToNumber-coerced result when one is given, else the
+    /// numeric or BigInt order with NaN last and -0 before +0.
+    fn typed_array_sort_compare(
+        &mut self,
+        code: &[u8],
+        typed_array: TypedArrayData,
+        compare: Option<Slot>,
+        x: Slot,
+        y: Slot,
+    ) -> Result<std::cmp::Ordering, Step> {
+        Ok(if let Some(compare) = compare {
+            let result = self.run_callback(code, compare, Slot::undefined(), &[x, y])?;
+            let number = self.to_number_f64(code, result)?;
+            if number < 0.0 {
+                std::cmp::Ordering::Less
+            } else if number > 0.0 {
+                std::cmp::Ordering::Greater
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        } else if typed_array.kind <= 1 {
+            let (Payload::BigInt(left), Payload::BigInt(right)) = (x.value, y.value) else {
+                unreachable!("BigInt TypedArray sort values")
+            };
+            let (left_negative, left_magnitude) = self.read_bigint(left);
+            let (right_negative, right_magnitude) = self.read_bigint(right);
+            bi_cmp(
+                left_negative,
+                &left_magnitude,
+                right_negative,
+                &right_magnitude,
+            )
+        } else {
+            let left = numeric_of(&x).unwrap_or(f64::NAN);
+            let right = numeric_of(&y).unwrap_or(f64::NAN);
+            if left.is_nan() {
+                if right.is_nan() {
+                    std::cmp::Ordering::Equal
+                } else {
+                    std::cmp::Ordering::Greater
+                }
+            } else if right.is_nan() {
+                std::cmp::Ordering::Less
+            } else if left == 0.0 && right == 0.0 {
+                right.is_sign_negative().cmp(&left.is_sign_negative())
+            } else {
+                left.partial_cmp(&right)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            }
+        })
     }
 
     /// `TypedArrayCreateSameType(exemplar, « length »)`: construct the
@@ -1452,15 +1619,14 @@ impl Interp {
         let source_buffer = self.array_buffers[&source.buffer];
         let source_start = source.offset as usize + from as usize * size;
         let byte_count = count as usize * size;
-        let bytes = self.chunks.payload(source_buffer.data)
-            [source_start..source_start + byte_count]
+        let bytes = self
+            .buffer_bytes(source_buffer.data, source_start..source_start + byte_count)
             .to_vec();
         let target_buffer = self.array_buffers[&target.buffer];
         let target_start = target.offset as usize + to as usize * size;
-        let out = self
-            .chunks
-            .slice_mut(target_buffer.data, target_start + byte_count);
-        out[target_start..target_start + byte_count].copy_from_slice(&bytes);
+        self.chunks
+            .payload_range_mut(target_buffer.data, target_start..target_start + byte_count)
+            .copy_from_slice(&bytes);
     }
 
     /// The change-array-by-copy family on `%TypedArray%.prototype`
@@ -1542,8 +1708,9 @@ impl Interp {
                     let size = bytes.len();
                     let buffer = self.array_buffers[&target.buffer];
                     let position = target.offset as usize + actual as usize * size;
-                    let out = self.chunks.slice_mut(buffer.data, position + size);
-                    out[position..position + size].copy_from_slice(&bytes);
+                    self.chunks
+                        .payload_range_mut(buffer.data, position..position + size)
+                        .copy_from_slice(&bytes);
                 }
                 Ok(result)
             }
@@ -1791,6 +1958,7 @@ impl Interp {
                 .unwrap_or_else(Slot::undefined)
         };
         let (ta, length) = self.validate_typed_array(this)?;
+        self.ta_require_mutable(ta)?;
         let size = TYPED_ARRAY_TYPES[ta.kind as usize].size as usize;
 
         match method {
@@ -1816,10 +1984,12 @@ impl Interp {
                         let src = ta.offset as usize + from as usize * size;
                         let dst = ta.offset as usize + to as usize * size;
                         let byte_count = count as usize * size;
-                        let snapshot =
-                            self.chunks.payload(buffer.data)[src..src + byte_count].to_vec();
-                        let out = self.chunks.slice_mut(buffer.data, dst + byte_count);
-                        out[dst..dst + byte_count].copy_from_slice(&snapshot);
+                        let snapshot = self
+                            .buffer_bytes(buffer.data, src..src + byte_count)
+                            .to_vec();
+                        self.chunks
+                            .payload_range_mut(buffer.data, dst..dst + byte_count)
+                            .copy_from_slice(&snapshot);
                     }
                 }
                 Ok(this)
@@ -1841,11 +2011,14 @@ impl Interp {
                 // out-of-bounds view throws, and a shorter one fills only the
                 // elements it still has.
                 let end = end.min(self.checked_ta_length(ta)?);
-                let buffer = self.array_buffers[&ta.buffer];
-                for i in start..end {
-                    let pos = ta.offset as usize + i as usize * size;
-                    let out = self.chunks.slice_mut(buffer.data, pos + size);
-                    out[pos..pos + size].copy_from_slice(&bytes);
+                if start < end {
+                    let buffer = self.array_buffers[&ta.buffer];
+                    let first = ta.offset as usize + start as usize * size;
+                    let last = ta.offset as usize + end as usize * size;
+                    let out = self.chunks.payload_range_mut(buffer.data, first..last);
+                    for element in out.chunks_exact_mut(size) {
+                        element.copy_from_slice(&bytes);
+                    }
                 }
                 Ok(this)
             }
@@ -1857,11 +2030,14 @@ impl Interp {
                     while lo < hi {
                         let lpos = ta.offset as usize + lo as usize * size;
                         let hpos = ta.offset as usize + hi as usize * size;
-                        let left = self.chunks.payload(buffer.data)[lpos..lpos + size].to_vec();
-                        let right = self.chunks.payload(buffer.data)[hpos..hpos + size].to_vec();
-                        let out = self.chunks.slice_mut(buffer.data, hpos + size);
-                        out[lpos..lpos + size].copy_from_slice(&right);
-                        out[hpos..hpos + size].copy_from_slice(&left);
+                        let left = self.buffer_bytes(buffer.data, lpos..lpos + size).to_vec();
+                        let right = self.buffer_bytes(buffer.data, hpos..hpos + size).to_vec();
+                        self.chunks
+                            .payload_range_mut(buffer.data, lpos..lpos + size)
+                            .copy_from_slice(&right);
+                        self.chunks
+                            .payload_range_mut(buffer.data, hpos..hpos + size)
+                            .copy_from_slice(&left);
                         lo += 1;
                         hi -= 1;
                     }
@@ -1904,15 +2080,17 @@ impl Interp {
                             let src_buffer = self.array_buffers[&src.buffer];
                             let src_start = src.offset as usize;
                             let byte_count = src_length as usize * src_size;
-                            let snapshot = self.chunks.payload(src_buffer.data)
-                                [src_start..src_start + byte_count]
+                            let snapshot = self
+                                .buffer_bytes(src_buffer.data, src_start..src_start + byte_count)
                                 .to_vec();
                             let target_buffer = self.array_buffers[&ta.buffer];
                             let target_start = ta.offset as usize + offset as usize * size;
-                            let out = self
-                                .chunks
-                                .slice_mut(target_buffer.data, target_start + byte_count);
-                            out[target_start..target_start + byte_count].copy_from_slice(&snapshot);
+                            self.chunks
+                                .payload_range_mut(
+                                    target_buffer.data,
+                                    target_start..target_start + byte_count,
+                                )
+                                .copy_from_slice(&snapshot);
                         } else {
                             // Different element types convert source values. Read
                             // the complete list first so overlapping views behave
@@ -1964,7 +2142,7 @@ impl Interp {
                         .into(),
                     ));
                 }
-                if let Payload::String(string) = source.value {
+                if let Payload::String(string) = self.flat_slot(source).value {
                     let src_len = self.str_len(string) as u32;
                     if src_len > target_length.saturating_sub(offset) || offset > target_length {
                         return Err(self.catchable_range_error_msg("invalid offset".into()));
@@ -1993,8 +2171,8 @@ impl Interp {
         let size = TYPED_ARRAY_TYPES[ta.kind as usize].size as usize;
         let buf = self.array_buffers[&ta.buffer];
         let base = ta.offset as usize + index as usize * size;
-        let bytes = self.chunks.payload(buf.data);
-        decode_element_le(ta.kind, &bytes[base..base + size])
+        let bytes = self.buffer_bytes(buf.data, base..base + size);
+        decode_element_le(ta.kind, &bytes)
     }
 
     /// The decimal string of a BigInt64/BigUint64 TypedArray element (kinds
@@ -2009,9 +2187,8 @@ impl Interp {
     ) -> String {
         let buf = self.array_buffers[&ta.buffer];
         let base = ta.offset as usize + index as usize * 8;
-        let bytes = self.chunks.payload(buf.data);
         let mut b = [0u8; 8];
-        b.copy_from_slice(&bytes[base..base + 8]);
+        b.copy_from_slice(&self.buffer_bytes(buf.data, base..base + 8));
         let u = u64::from_le_bytes(b);
         // kind 0 = BigInt64Array (signed two's complement), 1 = BigUint64Array.
         if ta.kind == 0 {
@@ -2032,7 +2209,7 @@ impl Interp {
     ) -> Result<Vec<u8>, Step> {
         if kind <= 1 {
             let primitive = self.to_primitive(code, value, false)?;
-            let u = match primitive.value {
+            let u = match self.flat_slot(primitive).value {
                 Payload::BigInt(_) | Payload::Boolean(_) => {
                     self.slot_to_bigint_u64(primitive).unwrap()
                 }
@@ -2061,7 +2238,7 @@ impl Interp {
         let primitive = self.to_primitive(code, value, false)?;
         let number = match primitive.kind {
             Kind::Integer | Kind::Number => primitive,
-            Kind::String => match primitive.value {
+            Kind::String => match self.flat_slot(primitive).value {
                 Payload::String(off) => Slot::number(self.str_number(off)),
                 _ => unreachable!(),
             },
@@ -2109,8 +2286,9 @@ impl Interp {
         let size = le.len();
         let buf = self.array_buffers[&ta.buffer];
         let base = ta.offset as usize + index as usize * size;
-        let out = self.chunks.slice_mut(buf.data, base + size);
-        out[base..base + size].copy_from_slice(&le);
+        self.chunks
+            .payload_range_mut(buf.data, base..base + size)
+            .copy_from_slice(&le);
         Ok(())
     }
 
@@ -2125,10 +2303,7 @@ impl Interp {
         let buf = self.array_buffers[&ta.buffer];
         let base = ta.offset as usize + index as usize * 8;
         let mut b = [0u8; 8];
-        {
-            let bytes = self.chunks.payload(buf.data);
-            b.copy_from_slice(&bytes[base..base + 8]);
-        }
+        b.copy_from_slice(&self.buffer_bytes(buf.data, base..base + 8));
         let u = u64::from_le_bytes(b);
         let (neg, mag) = u64_to_signed_limbs(ta.kind == 0, u);
         self.make_bigint(neg, mag)
@@ -2159,11 +2334,11 @@ impl Interp {
     /// iff `key` is a **String** value that canonically names the number `n`
     /// (10.4.5.1). A Symbol key — or any non-string — is never a numeric
     /// index (`None`), routing the integer-indexed MOP to ordinary behavior.
-    pub(in crate::interp) fn ta_numeric_index(&self, key: Slot) -> Option<f64> {
+    pub(in crate::interp) fn ta_numeric_index(&mut self, key: Slot) -> Option<f64> {
         if key.kind != Kind::String {
             return None;
         }
-        match key.value {
+        match self.flat_slot(key).value {
             Payload::String(off) => self
                 .str_scalar_text(off)
                 .as_deref()
@@ -2241,8 +2416,9 @@ impl Interp {
             if let Some(index) = self.ta_valid_index(ta, n) {
                 let base = ta.offset as usize + index as usize * 8;
                 let buf = self.array_buffers[&ta.buffer];
-                let out = self.chunks.slice_mut(buf.data, base + 8);
-                out[base..base + 8].copy_from_slice(&u.to_le_bytes());
+                self.chunks
+                    .payload_range_mut(buf.data, base..base + 8)
+                    .copy_from_slice(&u.to_le_bytes());
                 self.meter.tick_raw(TYPED_ARRAY_ELEMENT_METERING);
             }
             return Ok(());
@@ -2254,7 +2430,7 @@ impl Interp {
         let primitive = self.to_primitive(code, value, false)?;
         let num = match primitive.kind {
             Kind::Integer | Kind::Number => numeric_of(&primitive).unwrap_or(f64::NAN),
-            Kind::String => match primitive.value {
+            Kind::String => match self.flat_slot(primitive).value {
                 Payload::String(off) => self.str_number(off),
                 _ => unreachable!(),
             },
@@ -2286,8 +2462,9 @@ impl Interp {
             let le = encode_element_le(ta.kind, num)
                 .ok_or(Step::Host(Halt::NotImplemented("typed-array-set:bigint")))?;
             let buf = self.array_buffers[&ta.buffer];
-            let out = self.chunks.slice_mut(buf.data, base + size);
-            out[base..base + size].copy_from_slice(&le);
+            self.chunks
+                .payload_range_mut(buf.data, base..base + size)
+                .copy_from_slice(&le);
             self.meter.tick_raw(TYPED_ARRAY_ELEMENT_METERING);
         }
         Ok(())
@@ -2312,11 +2489,13 @@ impl Interp {
                 .unwrap_or_else(Slot::undefined)
         };
         self.meter.tick_raw(TYPED_ARRAY_ELEMENT_METERING);
+        // Over an immutable buffer the element is a frozen data property.
+        let mutable = !self.ta_buffer_is_immutable(ta);
         Some(OrdinaryDescriptor {
             value: Some(value),
-            writable: Some(true),
+            writable: Some(mutable),
             enumerable: Some(true),
-            configurable: Some(true),
+            configurable: Some(mutable),
             ..OrdinaryDescriptor::default()
         })
     }
@@ -2336,8 +2515,32 @@ impl Interp {
         n: f64,
         desc: OrdinaryDescriptor,
     ) -> Result<bool, Step> {
-        if self.ta_valid_index(ta, n).is_none() {
+        let Some(index) = self.ta_valid_index(ta, n) else {
             return Ok(false);
+        };
+        if self.ta_buffer_is_immutable(ta) {
+            // The proposal's immutable clause, as XS's
+            // `fxTypedArrayDefineOwnProperty` reads it: only a descriptor
+            // compatible with `{ value, writable: false, enumerable: true,
+            // configurable: false }` is accepted, and a value must be the
+            // same as the element's.
+            if desc.configurable == Some(true)
+                || desc.enumerable == Some(false)
+                || desc.is_accessor()
+                || desc.writable == Some(true)
+            {
+                return Ok(false);
+            }
+            if let Some(value) = desc.value {
+                let current = if ta.kind <= 1 {
+                    self.typed_array_element_get_bigint(ta, index)
+                } else {
+                    self.typed_array_element_get(ta, index)
+                        .unwrap_or_else(Slot::undefined)
+                };
+                return Ok(self.same_value(current, value));
+            }
+            return Ok(true);
         }
         if desc.configurable == Some(false)
             || desc.enumerable == Some(false)
@@ -2388,6 +2591,11 @@ impl Interp {
         }
 
         let ta = self.atomics_integer_typed_array(a0)?;
+        // Every operation but `load` writes: `ValidateIntegerTypedArray(ta,
+        // waitable, write)` refuses a view over an immutable buffer.
+        if op != 4 {
+            self.ta_require_mutable(ta)?;
+        }
         let length = self.checked_ta_length(ta)?;
         let index = self.atomics_access_index(code, arg(self, 1), length)?;
         let bigint = ta.kind <= 1;
@@ -2434,7 +2642,7 @@ impl Interp {
         let data = self.array_buffers[&ta.buffer].data;
         let bpos = ta.offset as usize + index as usize * size;
         let mut old_bytes = [0u8; 8];
-        old_bytes[..size].copy_from_slice(&self.chunks.payload(data)[bpos..bpos + size]);
+        old_bytes[..size].copy_from_slice(&self.buffer_bytes(data, bpos..bpos + size));
         let old = u64::from_le_bytes(old_bytes);
         let mask = if size == 8 {
             u64::MAX
@@ -2454,8 +2662,9 @@ impl Interp {
             _ => return Err(Step::Host(Halt::EngineInvariant("atomics:op"))),
         };
         if let Some(new) = new {
-            let out = self.chunks.slice_mut(data, bpos + size);
-            out[bpos..bpos + size].copy_from_slice(&new.to_le_bytes()[..size]);
+            self.chunks
+                .payload_range_mut(data, bpos..bpos + size)
+                .copy_from_slice(&new.to_le_bytes()[..size]);
         }
         self.meter.tick_raw(ATOMICS_OP_METERING);
         if op == 6 {
@@ -2555,8 +2764,9 @@ impl Interp {
     ) -> Result<Slot, Step> {
         let size = TYPED_ARRAY_TYPES[kind as usize].size as usize;
         let buf = self.array_buffers[&buffer];
-        let bytes = self.chunks.payload(buf.data);
-        let mut b = bytes[abs as usize..abs as usize + size].to_vec();
+        let mut b = self
+            .buffer_bytes(buf.data, abs as usize..abs as usize + size)
+            .to_vec();
         if !little {
             b.reverse();
         }
@@ -2592,8 +2802,10 @@ impl Interp {
     ) {
         let size = le.len();
         let buf = self.array_buffers[&buffer];
-        let out = self.chunks.slice_mut(buf.data, abs as usize + size);
-        out[abs as usize..abs as usize + size].copy_from_slice(le);
+        let start = abs as usize;
+        self.chunks
+            .payload_range_mut(buf.data, start..start + size)
+            .copy_from_slice(le);
     }
 
     /// Read a `getBigInt64`/`getBigUint64` element (`kind` 0 signed, 1
@@ -2610,10 +2822,7 @@ impl Interp {
     ) -> Slot {
         let buf = self.array_buffers[&buffer];
         let mut b = [0u8; 8];
-        {
-            let bytes = self.chunks.payload(buf.data);
-            b.copy_from_slice(&bytes[abs as usize..abs as usize + 8]);
-        }
+        b.copy_from_slice(&self.buffer_bytes(buf.data, abs as usize..abs as usize + 8));
         if !little {
             b.reverse();
         }

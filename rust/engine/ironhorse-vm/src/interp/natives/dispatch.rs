@@ -153,6 +153,13 @@ impl Interp {
                 let proto =
                     self.derived_construct_prototype(code, new_target, derived_native_construct)?;
                 let text = self.intl_locale_argument(code, source)?;
+                // Intl.Locale applies ToObject to a supplied options value
+                // before validating the tag. This also boxes primitives.
+                let options = if options_arg.kind == Kind::Undefined {
+                    None
+                } else {
+                    Some(self.array_to_object(options_arg)?)
+                };
                 let mut locale = match canonicalize_locale(&text) {
                     Some(locale) => locale,
                     None => {
@@ -161,7 +168,11 @@ impl Interp {
                         )
                     }
                 };
-                if let Payload::Reference(options) = options_arg.value {
+                if let Some(Slot {
+                    value: Payload::Reference(options),
+                    ..
+                }) = options
+                {
                     self.apply_locale_options(code, options, &mut locale)?;
                 }
                 locale.tag = locale_to_tag(&locale);
@@ -179,7 +190,7 @@ impl Interp {
                 let locale = self
                     .intl_first_locale(code, locale_arg)?
                     .unwrap_or_else(|| "en".to_string());
-                let locale = match canonicalize_locale(&locale) {
+                let mut locale = match canonicalize_locale(&locale) {
                     Some(locale) => locale,
                     None => {
                         return Err(
@@ -187,8 +198,15 @@ impl Interp {
                         )
                     }
                 };
+                // ResolveLocale inserts only the Collator's relevant Unicode
+                // keys. Attributes, other extensions and private use belong
+                // to the requested tag, not to the resolved locale.
+                locale.tag.clear();
+                locale
+                    .unicode
+                    .retain(|key, _| matches!(key.as_str(), "co" | "kf" | "kn"));
                 let mut data = CollatorData {
-                    locale: supported_locale(&locale.tag),
+                    locale: supported_locale(&locale_to_tag(&locale)),
                     usage: "sort".to_string(),
                     sensitivity: "variant".to_string(),
                     collation: locale
@@ -204,7 +222,7 @@ impl Interp {
                         .unwrap_or_else(|| "false".to_string()),
                     ignore_punctuation: false,
                 };
-                if let Payload::Reference(options) = options_arg.value {
+                if let Some(options) = self.intl_coerce_options_to_object(options_arg)? {
                     self.apply_collator_options(code, options, &mut data)?;
                 }
                 let inst = self
@@ -278,7 +296,7 @@ impl Interp {
                 let proto =
                     self.derived_construct_prototype(code, new_target, derived_native_construct)?;
                 let resolved = self.intl_resolve_locale(code, locale_arg)?;
-                let options = self.intl_get_options_object(options_arg)?;
+                let options = self.intl_coerce_options_to_object(options_arg)?;
                 if let Some(opts) = options {
                     self.intl_get_option_enum(
                         code,
@@ -308,6 +326,18 @@ impl Interp {
                     )?,
                     None => "standard".to_string(),
                 };
+                // InitializePluralRules reads compactDisplay after notation;
+                // the frozen profile keeps no compact plural data, so the
+                // value is only validated.
+                if let Some(opts) = options {
+                    self.intl_get_option_enum(
+                        code,
+                        opts,
+                        "compactDisplay",
+                        &["short", "long"],
+                        "short",
+                    )?;
+                }
                 let mut data = PluralRulesData {
                     locale: resolved,
                     kind,
@@ -557,7 +587,7 @@ impl Interp {
                             } else {
                                 let primitive = self.to_primitive_default(code, value)?;
                                 if primitive.kind == Kind::String {
-                                    let text = match primitive.value {
+                                    let text = match self.flat_slot(primitive).value {
                                         Payload::String(o) => self.str_scalar_text(o),
                                         _ => None,
                                     };
@@ -569,7 +599,7 @@ impl Interp {
                                 }
                             }
                         } else if value.kind == Kind::String {
-                            let text = match value.value {
+                            let text = match self.flat_slot(value).value {
                                 Payload::String(o) => self.str_scalar_text(o),
                                 _ => None,
                             };
@@ -1331,7 +1361,7 @@ impl Interp {
         if source.kind != Kind::String {
             return Ok(source);
         }
-        let text = match source.value {
+        let text = match self.flat_slot(source).value {
             Payload::String(off) => self.str_units(off),
             _ => Vec::new(),
         };
@@ -1437,7 +1467,7 @@ impl Interp {
                     Kind::Boolean | Kind::Null | Kind::Undefined if argc >= 1 => {
                         Slot::number(to_number(&a))
                     }
-                    Kind::String if argc >= 1 => match a.value {
+                    Kind::String if argc >= 1 => match self.flat_slot(a).value {
                         Payload::String(off) => {
                             // `fx_Number` folds the ToNumber result to integer
                             // kind (`fx_Math_toInteger`) in the non-target case.
@@ -1589,7 +1619,7 @@ impl Interp {
                         }
                     },
                     Kind::String => {
-                        let text = match primitive.value {
+                        let text = match self.flat_slot(primitive).value {
                             Payload::String(off) => self
                                 .str_scalar_text(off)
                                 .ok_or_else(|| self.catchable_syntax_error())?,
@@ -1805,6 +1835,7 @@ impl Interp {
                 // constructor does for its elements.
                 desc.id = 0;
                 desc.next = crate::value::SlotIndex::NULL;
+                desc = self.flat_slot(desc);
                 let d = self.slots.alloc(desc);
                 self.meter.tick_raw(SYMBOL_CREATE_METERING);
                 Slot::of(Kind::Symbol, Payload::Reference(d))
@@ -2203,6 +2234,8 @@ impl Interp {
             | NativeMethod::LocaleToString
             | NativeMethod::LocaleMaximize
             | NativeMethod::LocaleMinimize
+            | NativeMethod::LocaleGetter(..)
+            | NativeMethod::LocaleInfo(..)
             | NativeMethod::CollatorResolvedOptions
             | NativeMethod::CollatorCompare
             | NativeMethod::ListFormatFormat
@@ -2304,6 +2337,9 @@ impl Interp {
             | NativeMethod::ArrayBufferSlice
             | NativeMethod::ArrayBufferTransfer
             | NativeMethod::ArrayBufferTransferToFixedLength
+            | NativeMethod::ArrayBufferTransferToImmutable
+            | NativeMethod::ArrayBufferSliceToImmutable
+            | NativeMethod::ArrayBufferImmutableGetter
             | NativeMethod::ArrayBufferByteLengthGetter
             | NativeMethod::ArrayBufferDetachedGetter
             | NativeMethod::ArrayBufferMaxByteLengthGetter
@@ -2372,10 +2408,24 @@ impl Interp {
             | NativeMethod::AsyncGeneratorThrow => {
                 self.native_async_generator_method(m, code, this, arg0)?
             }
+            NativeMethod::AsyncFromSyncIteratorNext
+            | NativeMethod::AsyncFromSyncIteratorReturn
+            | NativeMethod::AsyncFromSyncIteratorThrow => {
+                let status = match m {
+                    NativeMethod::AsyncFromSyncIteratorNext => GenStatus::Next,
+                    NativeMethod::AsyncFromSyncIteratorReturn => GenStatus::Return,
+                    _ => GenStatus::Throw,
+                };
+                let value = (argc > 0).then_some(arg0);
+                NativeResult::Value(
+                    self.async_from_sync_iterator_method(code, status, this, value)?,
+                )
+            }
             NativeMethod::ArrayIteratorNext
             | NativeMethod::EnumeratorNext
             | NativeMethod::MapIteratorNext
             | NativeMethod::SetIteratorNext
+            | NativeMethod::StringIteratorNext
             | NativeMethod::RegExpStringIteratorNext
             | NativeMethod::IteratorFrom
             | NativeMethod::IteratorConcat
@@ -2469,6 +2519,9 @@ impl Interp {
             | NativeMethod::RegExpReplace
             | NativeMethod::RegExpToString => {
                 self.native_method_regexp(m, base, argc, code, this, arg0)?
+            }
+            NativeMethod::RegExpAccessor(index) => {
+                NativeResult::Value(self.regexp_accessor_getter(code, index, this)?)
             }
             NativeMethod::StringCharCodeAt
             | NativeMethod::StringCodePointAt
@@ -2667,6 +2720,26 @@ impl Interp {
             }
             NativeMethod::IntlSupportedLocalesOf => {
                 let locales = self.intl_locale_list(code, arg0)?;
+                // ECMA-402 9.2.10 SupportedLocales: CoerceOptionsToObject,
+                // then GetOption(localeMatcher), after the locale list. Lookup
+                // and best fit agree on the frozen data profile.
+                let options_arg = if argc > 1 {
+                    self.stack
+                        .get(base + 5)
+                        .copied()
+                        .unwrap_or_else(Slot::undefined)
+                } else {
+                    Slot::undefined()
+                };
+                if let Some(opts) = self.intl_coerce_options_to_object(options_arg)? {
+                    self.intl_get_option_enum(
+                        code,
+                        opts,
+                        "localeMatcher",
+                        &["lookup", "best fit"],
+                        "best fit",
+                    )?;
+                }
                 let values = locales
                     .iter()
                     .filter(|locale| locale_is_supported(locale))
@@ -2707,17 +2780,7 @@ impl Interp {
                         "khmr", "knda", "laoo", "latn", "limb", "mlym", "mong", "mymr", "orya",
                         "tamldec", "telu", "thai", "tibt",
                     ],
-                    "timeZone" => &[
-                        "Africa/Cairo",
-                        "America/Los_Angeles",
-                        "America/New_York",
-                        "Asia/Shanghai",
-                        "Asia/Tokyo",
-                        "Europe/Berlin",
-                        "Europe/London",
-                        "Pacific/Auckland",
-                        "UTC",
-                    ],
+                    "timeZone" => &locale_info::time_zones(None),
                     "unit" => &[
                         "acre",
                         "bit",
@@ -2768,31 +2831,29 @@ impl Interp {
                         ))
                     }
                 };
-                let slots = values
-                    .iter()
-                    .map(|value| self.intl_string(value))
-                    .collect::<Vec<_>>();
-                self.array_from_slots(&slots)
+                self.intl_string_array(values)
             }
             NativeMethod::LocaleToString => {
-                let inst = match this.value {
-                    Payload::Reference(r) if self.locales.contains_key(&r) => r,
-                    _ => {
-                        return Err(self
-                            .catchable_type_error_msg("Intl.Locale: incompatible receiver".into()))
-                    }
-                };
+                let inst = self.locale_receiver(this)?;
                 let tag = self.locales[&inst].tag.clone();
                 self.intl_string(&tag)
             }
+            NativeMethod::LocaleInfo(index) => {
+                let inst = self.locale_receiver(this)?;
+                let (_, lookup) = locale_info::METHODS[index as usize];
+                let info = lookup(&self.locales[&inst]);
+                self.locale_info_result(info)
+            }
+            NativeMethod::LocaleGetter(index) => {
+                let inst = self.locale_receiver(this)?;
+                match locale_component(&self.locales[&inst], index) {
+                    LocaleComponent::Boolean(b) => Slot::boolean(b),
+                    LocaleComponent::Text(Some(text)) => self.intl_string(&text),
+                    LocaleComponent::Text(None) => Slot::undefined(),
+                }
+            }
             NativeMethod::LocaleMaximize | NativeMethod::LocaleMinimize => {
-                let inst = match this.value {
-                    Payload::Reference(r) if self.locales.contains_key(&r) => r,
-                    _ => {
-                        return Err(self
-                            .catchable_type_error_msg("Intl.Locale: incompatible receiver".into()))
-                    }
-                };
+                let inst = self.locale_receiver(this)?;
                 let mut locale = self.locales[&inst].clone();
                 if m == NativeMethod::LocaleMaximize {
                     maximize_locale(&mut locale);
@@ -3477,7 +3538,7 @@ impl Interp {
                 ) {
                     return Err(self.catchable_type_error_msg("invalid this".into()));
                 }
-                let hint = match arg0 {
+                let hint = match self.flat_slot(arg0) {
                     Slot {
                         kind: Kind::String,
                         value: Payload::String(offset),
@@ -3984,8 +4045,15 @@ impl Interp {
                     m == NativeMethod::ArrayBufferTransfer,
                 )?
             }
+            NativeMethod::ArrayBufferTransferToImmutable => {
+                self.array_buffer_transfer_to_immutable(code, this, arg0)?
+            }
+            NativeMethod::ArrayBufferSliceToImmutable => {
+                self.array_buffer_slice_to_immutable(code, this, base, argc)?
+            }
             NativeMethod::ArrayBufferByteLengthGetter
             | NativeMethod::ArrayBufferDetachedGetter
+            | NativeMethod::ArrayBufferImmutableGetter
             | NativeMethod::ArrayBufferMaxByteLengthGetter
             | NativeMethod::ArrayBufferResizableGetter => {
                 let buffer = self.array_buffer_ref(this).ok_or_else(|| {
@@ -4000,6 +4068,9 @@ impl Interp {
                 let detached = self.detached_buffers.contains(&buffer);
                 match m {
                     NativeMethod::ArrayBufferDetachedGetter => Slot::boolean(detached),
+                    NativeMethod::ArrayBufferImmutableGetter => {
+                        Slot::boolean(self.immutable_buffers.contains(&buffer))
+                    }
                     // A detached buffer's lengths read 0; the maximum of a
                     // fixed-length buffer is its length.
                     NativeMethod::ArrayBufferByteLengthGetter => {
@@ -4134,6 +4205,11 @@ impl Interp {
                     }
                 };
                 let dv = self.data_views[&inst];
+                // `SetViewValue` refuses an immutable buffer before it reads
+                // either argument.
+                if self.immutable_buffers.contains(&dv.buffer) {
+                    return Err(self.catchable_type_error_msg("immutable buffer".into()));
+                }
                 let delta = TYPED_ARRAY_TYPES[kind as usize].size as u32;
                 let offset = self.to_index_arg(code, arg0)?;
                 let value = self
@@ -4301,8 +4377,8 @@ impl Interp {
                 let mut found = -1i32;
                 for i in from..length {
                     self.charge_and_check(ARRAY_INDEXOF_PER_STEP)?;
-                    if let Some(item) = self.arrays[&inst].items().get(&i) {
-                        if self.strict_equal(item, &target) {
+                    if let Some(item) = self.arrays[&inst].items().get(&i).copied() {
+                        if self.strict_equal(&item, &target) {
                             found = i as i32;
                             break;
                         }
@@ -4366,8 +4442,8 @@ impl Interp {
                 let mut found = -1i32;
                 for i in (0..scanned).rev() {
                     self.charge_and_check(ARRAY_LASTINDEXOF_PER_STEP)?;
-                    if let Some(item) = self.arrays[&inst].items().get(&i) {
-                        if self.strict_equal(item, &target) {
+                    if let Some(item) = self.arrays[&inst].items().get(&i).copied() {
+                        if self.strict_equal(&item, &target) {
                             found = i as i32;
                             break;
                         }
@@ -5312,7 +5388,7 @@ impl Interp {
                 let sep: Vec<u16> = if argc == 0 || arg0.kind == Kind::Undefined {
                     vec![u16::from(b',')]
                 } else if arg0.kind == Kind::String {
-                    match arg0.value {
+                    match self.flat_slot(arg0).value {
                         Payload::String(off) => self.str_units(off),
                         _ => vec![u16::from(b',')],
                     }
@@ -5483,20 +5559,31 @@ impl Interp {
     ) -> Result<NativeResult, Step> {
         let _ = (base, argc, code, this, arg0);
         let result: Slot = match m {
-            // `%ArrayIteratorPrototype%.next()`.
+            // `%ArrayIteratorPrototype%.next()`: an Array iterator (kinds 0
+            // to 2) alone, not a String iterator (kind 4), which has no
+            // [[IteratedArrayLike]] slot.
             NativeMethod::ArrayIteratorNext => {
                 let iter = match this.value {
                     Payload::Reference(i)
-                        if self
-                            .iterators
-                            .get(&i)
-                            .is_some_and(|state| state.kind <= 4 && state.kind != 3) =>
+                        if self.iterators.get(&i).is_some_and(|state| state.kind <= 2) =>
                     {
                         i
                     }
                     _ => return Err(self.catchable_type_error_msg("this: not an iterator".into())),
                 };
                 self.array_iterator_next(code, iter)?
+            }
+            // `%StringIteratorPrototype%.next()`: a String iterator alone.
+            NativeMethod::StringIteratorNext => {
+                let iter = match this.value {
+                    Payload::Reference(i)
+                        if self.iterators.get(&i).is_some_and(|state| state.kind == 4) =>
+                    {
+                        i
+                    }
+                    _ => return Err(self.catchable_type_error_msg("this: not an iterator".into())),
+                };
+                self.string_iterator_next(iter)?
             }
             // The for-in enumerator's own `next`, which only an enumerator a
             // program captured (through `%IteratorPrototype%.return`) can
@@ -6034,7 +6121,8 @@ impl Interp {
                 let default_source = self.regexps.contains_key(&inst)
                     && self.regexp_getter_uses_default(inst, source_id);
                 let default_flags = self.regexps.contains_key(&inst)
-                    && self.regexp_getter_uses_default(inst, flags_id);
+                    && self.regexp_getter_uses_default(inst, flags_id)
+                    && self.regexp_flag_accessors_default(inst);
                 if default_source && default_flags {
                     self.regexp_to_string(inst)?
                 } else {
@@ -7446,6 +7534,10 @@ impl Interp {
                         )
                     }
                 };
+                // `DetachArrayBuffer` refuses an immutable buffer.
+                if self.immutable_buffers.contains(&buffer) {
+                    return Err(self.catchable_type_error_msg("immutable buffer".into()));
+                }
                 self.detach_array_buffer(buffer);
                 Slot::undefined()
             }
@@ -7628,7 +7720,7 @@ impl Interp {
                     );
                 }
                 let string = self.to_string_slot_metered(primitive);
-                let key = match string.value {
+                let key = match self.flat_slot(string).value {
                     Payload::String(off) => self.str_content(off).to_vec(),
                     _ => unreachable!("ToString returns a String slot"),
                 };

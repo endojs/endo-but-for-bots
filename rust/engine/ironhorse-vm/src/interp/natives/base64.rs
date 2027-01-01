@@ -237,7 +237,7 @@ impl Interp {
          -> Result<Option<&'static str>, Step> {
             let id = vm.intern_static_key(key);
             let value = vm.mop_get(code, inst, id, options)?;
-            Ok(match value.value {
+            Ok(match vm.flat_slot(value).value {
                 _ if value.kind == Kind::Undefined => None,
                 Payload::String(off) if value.kind == Kind::String => {
                     let len = vm.str_len(off);
@@ -362,7 +362,7 @@ impl Interp {
         };
         let string_arg = |vm: &mut Self| {
             let value = arg(vm, 0);
-            match value.value {
+            match vm.flat_slot(value).value {
                 Payload::String(off) if value.kind == Kind::String => Ok(off),
                 _ => Err(vm.catchable_type_error_msg("string: not a string".into())),
             }
@@ -383,6 +383,7 @@ impl Interp {
             }
             NativeMethod::Uint8ArraySetFromBase64 | NativeMethod::Uint8ArraySetFromHex => {
                 let ta = self.validate_uint8_array(this)?;
+                self.ta_require_mutable(ta)?;
                 let off = string_arg(self)?;
                 let options = if m == NativeMethod::Uint8ArraySetFromBase64 {
                     Some(self.base64_options(code, arg(self, 1), true)?)
@@ -403,7 +404,8 @@ impl Interp {
                 if written > 0 {
                     let data = self.array_buffers[&ta.buffer].data;
                     let start = ta.offset as usize;
-                    self.chunks.slice_mut(data, start + written)[start..start + written]
+                    self.chunks
+                        .payload_range_mut(data, start..start + written)
                         .copy_from_slice(&decoded.bytes);
                 }
                 if decoded.error {

@@ -796,11 +796,24 @@ impl Interp {
                     let _ = machine.leave_call();
                     machine.stack.truncate(stack_base);
                     machine.jumps.truncate(jumps_base);
-                    machine.schedule_native_await(
-                        code,
-                        value,
-                        ReactionKind::AsyncGeneratorYield(gen),
-                    )
+                    if machine.async_generator_suspended_in_yield_star(code, gen) {
+                        // A `yield*` hands its delegate's value to
+                        // AsyncGeneratorYield unawaited (ES2024 14.4.14): an
+                        // async delegate's value may itself be a promise, and
+                        // a sync delegate's was already awaited by the
+                        // %AsyncFromSyncIteratorPrototype% wrapper that
+                        // `FOR_AWAIT_OF` puts around it. XS resolves at once.
+                        let result = machine.new_generator_result(value, false);
+                        machine.async_generators.get_mut(&gen).unwrap().state =
+                            AsyncGeneratorState::SuspendedYield;
+                        machine.finish_async_generator_request(code, gen, result, false)
+                    } else {
+                        machine.schedule_native_await(
+                            code,
+                            value,
+                            ReactionKind::AsyncGeneratorYield(gen),
+                        )
+                    }
                 }
                 Step::Awaited(value) => {
                     let _ = machine.leave_call();
@@ -839,11 +852,15 @@ impl Interp {
                     let data = machine.async_generators.get_mut(&gen).unwrap();
                     data.state = AsyncGeneratorState::Completed;
                     data.frame = None;
-                    machine.schedule_native_await(
-                        code,
-                        value,
-                        ReactionKind::AsyncGeneratorReturn(gen),
-                    )
+                    // AsyncGeneratorStart (ES2024 27.6.3.2) completes the step
+                    // with the body's value and no Await of its own: a
+                    // `return expr;` already awaited `expr` in the body (the
+                    // coder's `AWAIT; THROW_STATUS`), as did a `return`
+                    // resumption at a `yield`, and a bare `return;` or the
+                    // body's end returns `undefined`, which is not awaited.
+                    // XS's `fxAsyncGeneratorStep` resolves at once too.
+                    let result = machine.new_generator_result(value, true);
+                    machine.finish_async_generator_request(code, gen, result, false)
                 }
                 Step::Threw { value: reason, .. } => {
                     while machine.call_stack.len() >= return_depth {

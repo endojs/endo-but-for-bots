@@ -78,7 +78,12 @@ test('killProcessGroup tolerates an already-exited child', async t => {
 });
 
 /**
- * Whether any process in the group `pgid` still exists.
+ * Whether any process in the group `pgid` still exists and can be signaled.
+ *
+ * On Darwin, `kill(-pgid, 0)` answers EPERM rather than ESRCH while the
+ * only members left are zombies: after the SIGKILL, the orphaned member
+ * is dead but launchd has not reaped it yet. A zombie can never be
+ * signaled again, so it no longer keeps the group alive.
  *
  * @param {number} pgid
  */
@@ -87,7 +92,9 @@ const groupAlive = pgid => {
     process.kill(-pgid, 0);
     return true;
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === 'ESRCH') return false;
+    const { code } = /** @type {NodeJS.ErrnoException} */ (e);
+    if (code === 'ESRCH') return false;
+    if (code === 'EPERM' && process.platform === 'darwin') return false;
     throw e;
   }
 };

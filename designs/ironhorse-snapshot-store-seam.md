@@ -191,6 +191,16 @@ Nothing in production reads the index yet (the host's scheduled and explicit col
 Deleting the marker from a closed store forces the next open to rebuild the index, and the
 validator's full level (phase 13) compares the index with the summaries.
 
+**SQLite array record capacity (2026-12-13).**
+The [worker publication decision](../rust/engine/spec/decisions/worker-publication.md#sqlite-space-for-changing-array-lengths)
+adds an optional trailing BLOB to the physical section table on the first qualifying
+array write, within the committing transaction.
+This keeps the record length stable over small payload changes.
+The column is independent of the section encoding, digest, snapshot schema and export.
+Previous writers name the original columns explicitly and can still update the row.
+The [measurement](../rust/engine/targets/native/device-writes.md#real-peer-deliveries-and-array-capacity)
+separates logical row submissions from WAL length.
+
 **F043 section storage increment (schema 28, 2026-09-09).**
 *Phase 13 (the 2026-09-24 trust model) retires the small-state root, its binding into the
 manifest root, the migration's root verification and the seal chain described here; the per-section
@@ -4298,6 +4308,8 @@ CREATE TABLE edge_pairs  (target INTEGER NOT NULL, page INTEGER NOT NULL,
 CREATE INDEX edge_pairs_by_page ON edge_pairs (page);
 CREATE TABLE small_sections (id INTEGER PRIMARY KEY, bytes BLOB NOT NULL,
                              hash BLOB NOT NULL); -- the section digest
+-- Optional physical extension on a qualifying array write
+ALTER TABLE small_sections ADD COLUMN reserve BLOB NOT NULL DEFAULT X'';
 ```
 
 - `PRAGMA journal_mode=WAL`; one connection, owned by the worker's

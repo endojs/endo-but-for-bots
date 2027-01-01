@@ -21,6 +21,13 @@ test('Android legacy Web IDL constructors retain brands without breaking lockdow
         if (['arguments', 'caller', 'prototype', 'name', 'length'].includes(String(key))) continue;
         Object.defineProperty(Legacy, key, Object.getOwnPropertyDescriptor(Native, key));
       }
+      // V8 14 (Node.js 26) no longer gives sloppy functions their own
+      // caller and arguments, so add the legacy shape explicitly.
+      for (const key of ['arguments', 'caller']) {
+        if (!Object.hasOwn(Legacy, key)) {
+          Object.defineProperty(Legacy, key, { value: null, writable: false, enumerable: false, configurable: false });
+        }
+      }
       Legacy.prototype = Native.prototype;
       Object.defineProperty(Native.prototype, 'constructor', { value: Legacy, configurable: true, writable: true });
       globalThis[name] = Legacy;

@@ -2,6 +2,7 @@ test/Compartment/constructor/modules-types.js
 test/Compartment/import-hook/module-source-evaluate.js
 test/Compartment/import-now-hook/record-and-specifier-descriptor.js
 test/Compartment/import-now-hook/redirect-record.js
+test/Compartment/prototype/globalThis/intl-locale-methods-bigint.js
 test/freeze/monadic.js
 test/modules/module-source-reflection/ses-legacy/duplicate-import.js
 test/modules/module-source-reflection/ses-legacy/export-all-from.js

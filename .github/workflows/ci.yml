@@ -36,7 +36,7 @@ concurrency:
 
 jobs:
   changes:
-    uses: $/.github/workflows/ci-changes.yml
+    uses: ./.github/workflows/ci-changes.yml
 
   lint:
     env:
@@ -63,7 +63,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: yarn
@@ -94,21 +94,20 @@ jobs:
         if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['package-uniformity']) }}
         run: yarn test:package-uniformity && node scripts/check-package-uniformity.mjs
 
-      # Keep declaration generation below: only overlap checks that do not
-      # emit declarations.
-      - parallel:
-          - name: Run yarn lint
-            run: yarn lint
+      # Keep declaration generation below: run checks that do not emit
+      # declarations first.
+      - name: Run yarn lint
+        run: yarn lint
 
-          # build the API docs to verify it works
-          - name: build API docs
-            run: yarn docs
+      # build the API docs to verify it works
+      - name: build API docs
+        run: yarn docs
 
-          - name: Check the root TypeScript program
-            run: corepack yarn tsc -p tsconfig.json --noEmit
+      - name: Check the root TypeScript program
+        run: corepack yarn tsc -p tsconfig.json --noEmit
 
-          - name: Check workspace TypeScript programs
-            run: python3 scripts/run-ci-task.py lint:types
+      - name: Check workspace TypeScript programs
+        run: python3 scripts/run-ci-task.py lint:types
 
       - name: Build composite TypeScript declarations
         run: corepack yarn build:types
@@ -152,7 +151,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.x
           cache: yarn
@@ -176,7 +175,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22.x, 24.x]
+        node-version: [22.x, 24.x, 26.x]
         platform: [ubuntu-latest, macos-15]
         # windows-latest exhibited flakey tests that are not yet worth the
         # trouble to investigate, and blocked us from upgrading yarn from 1 to
@@ -196,7 +195,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: yarn
@@ -278,7 +277,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js 22.x
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.x
           cache: yarn
@@ -327,9 +326,11 @@ jobs:
           # '20.6' not viable due to https://github.com/nodejs/node/issues/49497
           # '20.7' first SES-viable version of Node 20
           # '20.9' first LTS of Node 20
-          # '22' is the post-promise-fast-path lane on a current LTS
-          # (the SES-viable promise-hook lane the Node-20 entry was guarding).
+          # '22' is the post-promise-fast-path lane the Node-20 entry was
+          # guarding. Keep the oldest supported LTS and the latest release in
+          # this promise-hook compatibility matrix.
           - '22'
+          - '26'
         platform:
           - ubuntu-latest
 
@@ -349,7 +350,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: yarn
@@ -379,7 +380,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22.x, 24.x]
+        node-version: [22.x, 24.x, 26.x]
         platform: [ubuntu-latest]
 
     steps:
@@ -396,7 +397,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: yarn
@@ -432,7 +433,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: yarn
@@ -469,7 +470,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: yarn
@@ -491,7 +492,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22.x, 24.x]
+        node-version: [22.x, 24.x, 26.x]
         platform: [ubuntu-latest]
 
     steps:
@@ -508,7 +509,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: yarn
@@ -570,7 +571,7 @@ jobs:
 
       # The tests run on the XS engine; Node is just driving the harness.
       - name: Use Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: endo/.node-version
           cache: yarn
@@ -645,7 +646,7 @@ jobs:
       # against the same baseline plus `baseline-overlays/node26`, which
       # records the tuples whose outcome is specific to that major.
       - name: Use Node.js 26
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.x
 
@@ -676,7 +677,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: yarn
@@ -833,7 +834,7 @@ jobs:
           persist-credentials: false
       - run: corepack enable
       - name: Use Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: yarn
@@ -1083,7 +1084,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: yarn
@@ -1226,9 +1227,10 @@ jobs:
           --repeat 3 --expectations ironhorse-262/expectations/ironhorse.txt
           ../../packages/test262-runner/test262/test/ironhorse
 
-  # The language/ gate has its own job because `test-ironhorse-oracle` already
-  # spends about 24 of its 30 minutes before its last corpus gate. Same change
-  # filter as that job: it reads the same engine, oracle and corpus inputs.
+  # The language/ and annexB/ gates have their own job because
+  # `test-ironhorse-oracle` already spends about 24 of its 30 minutes before
+  # its last corpus gate. The job keeps its original name. Same change filter
+  # as that job: it reads the same engine, oracle and corpus inputs.
   # It needs no Node toolchain and no debug build, only the XS sources, the
   # test262 corpus and the release runner `full-run.sh` builds.
   test-ironhorse-language-gate:
@@ -1313,6 +1315,22 @@ jobs:
           --subtree language --jobs "$(nproc)" --case-timeout 60
           --expectations-dir rust/engine/ironhorse-262/expectations/whole-tree
           --output "$RUNNER_TEMP/language-gate"
+
+      - name: Gate annexB/ against the committed whole-tree expectations
+        # The same subset gate for the 79 annexB/ batches, whose pass rows
+        # (legacy RegExp accessors, `getYear`, `escape`, `substr`, ...) were
+        # otherwise checked only by the nightly sweep. Measured at 7cadb1537c
+        # on a 32-core host at `--jobs 4`: 1,086 cases in about 6 seconds
+        # after the build the step above already did. Its own output
+        # directory keeps the two reports apart.
+        env:
+          RUST_MIN_STACK: '33554432'
+        run: >-
+          bash rust/engine/ironhorse-262/scripts/full-run.sh
+          --test262-dir "$GITHUB_WORKSPACE/test262-src"
+          --subtree annexB --jobs "$(nproc)" --case-timeout 60
+          --expectations-dir rust/engine/ironhorse-262/expectations/whole-tree
+          --output "$RUNNER_TEMP/annexb-gate"
   fuzz-ironhorse:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['fuzz-ironhorse']) }}
@@ -1534,7 +1552,7 @@ jobs:
 
       - name: Set up Node
         # The lane scripts' tests run node/run.cjs when Node is present.
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.x
 
@@ -1588,7 +1606,7 @@ jobs:
         working-directory: endo
 
       - name: Use Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: endo/.node-version
           cache: yarn
@@ -1731,7 +1749,7 @@ jobs:
 
       - name: Set up Node
         # test-snapshot-wasi.py runs its test binary through node:wasi.
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.x
 

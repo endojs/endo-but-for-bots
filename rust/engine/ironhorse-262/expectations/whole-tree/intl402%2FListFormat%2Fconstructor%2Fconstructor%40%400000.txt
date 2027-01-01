@@ -1,8 +1,8 @@
 # engine=ironhorse features=default corpus=intl402/ListFormat/constructor/constructor tip=be13516fb6441b950ba8a3df97eb34062c186972
 intl402/ListFormat/constructor/constructor/locales-invalid.js sloppy skip:oracle-host-missing-global:Intl
 intl402/ListFormat/constructor/constructor/locales-invalid.js strict skip:oracle-host-missing-global:Intl
-intl402/ListFormat/constructor/constructor/locales-valid.js sloppy skip:oracle-host-missing-global:Intl
-intl402/ListFormat/constructor/constructor/locales-valid.js strict skip:oracle-host-missing-global:Intl
+intl402/ListFormat/constructor/constructor/locales-valid.js sloppy skip:oracle-host-missing-intl
+intl402/ListFormat/constructor/constructor/locales-valid.js strict skip:oracle-host-missing-intl
 intl402/ListFormat/constructor/constructor/newtarget-undefined.js sloppy skip:oracle-host-missing-intl
 intl402/ListFormat/constructor/constructor/newtarget-undefined.js strict skip:oracle-host-missing-intl
 intl402/ListFormat/constructor/constructor/options-getoptionsobject.js sloppy skip:oracle-host-missing-global:Intl

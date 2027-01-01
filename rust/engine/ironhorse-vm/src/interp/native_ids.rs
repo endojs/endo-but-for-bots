@@ -103,6 +103,10 @@ pub enum NativeMethod {
     LocaleToString,
     LocaleMaximize,
     LocaleMinimize,
+    /// `get Intl.Locale.prototype.<name>`, the index into `LOCALE_GETTERS`.
+    LocaleGetter(u8),
+    /// Index into the locale information methods, in boot order.
+    LocaleInfo(u8),
     CollatorResolvedOptions,
     CollatorCompare,
     ListFormatFormat,
@@ -882,6 +886,17 @@ pub enum NativeMethod {
     /// `ArrayBuffer.prototype.transfer` / `transferToFixedLength`.
     ArrayBufferTransfer,
     ArrayBufferTransferToFixedLength,
+    /// `ArrayBuffer.prototype.transferToImmutable([newLength])`
+    /// (`fx_ArrayBuffer_prototype_transferToImmutable`): copy and detach into
+    /// a fresh immutable buffer.
+    ArrayBufferTransferToImmutable,
+    /// `ArrayBuffer.prototype.sliceToImmutable(start, end)`
+    /// (`fx_ArrayBuffer_prototype_sliceToImmutable`): a fresh immutable
+    /// buffer holding the byte range, with no species lookup.
+    ArrayBufferSliceToImmutable,
+    /// `get ArrayBuffer.prototype.immutable`
+    /// (`fx_ArrayBuffer_prototype_get_immutable`).
+    ArrayBufferImmutableGetter,
     /// `ArrayBuffer.prototype.concat` (XS extension) —
     /// recognized-but-unimplemented.
     ArrayBufferConcat,
@@ -904,6 +919,10 @@ pub enum NativeMethod {
     DataViewSet(u8),
     /// Reflective DataView prototype accessors: buffer, byteLength, byteOffset.
     DataViewAccessor(u8),
+    /// The `%RegExp.prototype%` accessor getters (`fx_RegExp_prototype_get_*`):
+    /// `source`, `flags` and the per-flag booleans, indexed by the payload into
+    /// `REGEXP_ACCESSOR_NAMES`.
+    RegExpAccessor(u8),
     /// `Promise.prototype.then(onFulfilled, onRejected)`
     /// (`fx_Promise_prototype_then`): register the reaction pair on the
     /// receiver promise and return a fresh derived promise the reaction's
@@ -941,6 +960,11 @@ pub enum NativeMethod {
     AsyncGeneratorNext,
     AsyncGeneratorReturn,
     AsyncGeneratorThrow,
+    /// `%AsyncFromSyncIteratorPrototype%.next`, `.return` and `.throw`: the
+    /// wrapper a `for await` or an async `yield*` puts around a sync iterator.
+    AsyncFromSyncIteratorNext,
+    AsyncFromSyncIteratorReturn,
+    AsyncFromSyncIteratorThrow,
     AsyncIteratorIdentity,
     /// `%IteratorPrototype%[@@dispose]()`: call the receiver's `return`
     /// method, when it has one, and answer `undefined`.
@@ -1067,6 +1091,8 @@ pub enum NativeMethod {
     /// brand check even though both advance the shared `IterState` layout.
     MapIteratorNext,
     SetIteratorNext,
+    /// `%StringIteratorPrototype%.next()`: advances a String iterator alone.
+    StringIteratorNext,
     IteratorFrom,
     /// `Iterator.concat(...items)` (`fx_Iterator_concat`): an Iterator
     /// Helper yielding each item's iteration in turn.

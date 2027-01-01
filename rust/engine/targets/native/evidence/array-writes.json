@@ -1,0 +1,2174 @@
+{
+  "suite": "arrays",
+  "machine": "virt / virtio-blk-pci / cache=writeback / guest flushes enabled",
+  "host": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "qemu": "QEMU emulator version 11.1.2",
+  "accel": "hvf",
+  "sha256": {
+    "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
+    "system": "30c94a365e80b6ab614adf20da6551b462d8dcb3f25b8f60d776b75d12858cb4",
+    "worker": "853c800807765a738f44481941916d6e635e137acbe855575873362e2a4e17b0",
+    "controller": "c2339117706307b706c5678acb62585bf54d20f87758c1ea0351b396dd535f61",
+    "init": "4b3d78b5d2499846ecc4bff70d0de9e610e2d8f814b5b2a692746fbcc49a40d0",
+    "driver": "ba32b16259c9a8a8d91e8f3fdfbf3299af08a0e4e5a88e2274c1c80028bbe11d",
+    "sampler": "34085b05a13bc3c6e5102975a98b4f1eb1d04d940d00558be1fd908f373b5e74",
+    "oracle": "89e311cae7467e8acac7b4a3cfb00ae1479d16623bb6af2d9db7c9d0dde379ca",
+    "boot": "56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82",
+    "peer": "8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd",
+    "baseline_worker": "04ce45186409bba8881c0291440b5467b782d516a23ff41d56bc1417500b308c",
+    "device_writes": "3fd3ed66c8b1af39322a539c126863253132e132bed4f4fee71cf9e4c9ea0573",
+    "array_results": "48767e0c2277e6c17cae9a51843ba3a7ee10c573b211f1273ef46953d0d17e03"
+  },
+  "boots": [
+    {
+      "action": "arrays-baseline",
+      "termination": "unmounted"
+    },
+    {
+      "action": "arrays-reserved",
+      "termination": "unmounted"
+    }
+  ],
+  "checks": {
+    "baseline": {
+      "control": {
+        "bytesWritten": 0,
+        "writesCompleted": 1,
+        "flushesCompleted": 1,
+        "elapsedMs": 0.005207999999996105
+      },
+      "workloads": {
+        "empty": {
+          "cycles": [
+            {
+              "frames": 0,
+              "arraySizeDelta": -48,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": null,
+              "walBytes": 2735712,
+              "bytesWritten": 5816320,
+              "writesCompleted": 72,
+              "flushesCompleted": 23,
+              "elapsedMs": 169.8025829999999
+            },
+            {
+              "frames": 0,
+              "arraySizeDelta": 0,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": null,
+              "walBytes": 251352,
+              "bytesWritten": 872448,
+              "writesCompleted": 61,
+              "flushesCompleted": 23,
+              "elapsedMs": 176.3911250000001
+            },
+            {
+              "frames": 0,
+              "arraySizeDelta": 0,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": null,
+              "walBytes": 210152,
+              "bytesWritten": 774144,
+              "writesCompleted": 61,
+              "flushesCompleted": 23,
+              "elapsedMs": 181.74416600000018
+            },
+            {
+              "frames": 0,
+              "arraySizeDelta": 0,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": null,
+              "walBytes": 94792,
+              "bytesWritten": 561152,
+              "writesCompleted": 53,
+              "flushesCompleted": 23,
+              "elapsedMs": 156.07687600000008
+            }
+          ],
+          "first": {
+            "bytesWritten": 5816320,
+            "writesCompleted": 72,
+            "flushesCompleted": 23,
+            "elapsedMs": 169.8025829999999,
+            "walBytes": 2735712
+          },
+          "remaining": {
+            "bytesWritten": 2207744,
+            "writesCompleted": 175,
+            "flushesCompleted": 69,
+            "elapsedMs": 514.2121670000004,
+            "walBytes": 556296
+          },
+          "total": {
+            "bytesWritten": 8024064,
+            "writesCompleted": 247,
+            "flushesCompleted": 92,
+            "elapsedMs": 684.0147500000003,
+            "walBytes": 3292008
+          }
+        },
+        "populated": {
+          "cycles": [
+            {
+              "frames": 3,
+              "arraySizeDelta": 24,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": null,
+              "walBytes": 2949952,
+              "bytesWritten": 6238208,
+              "writesCompleted": 70,
+              "flushesCompleted": 23,
+              "elapsedMs": 161.530084
+            },
+            {
+              "frames": 3,
+              "arraySizeDelta": 0,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": null,
+              "walBytes": 453232,
+              "bytesWritten": 1249280,
+              "writesCompleted": 62,
+              "flushesCompleted": 23,
+              "elapsedMs": 158.55183300000044
+            },
+            {
+              "frames": 3,
+              "arraySizeDelta": 0,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": null,
+              "walBytes": 420272,
+              "bytesWritten": 1183744,
+              "writesCompleted": 65,
+              "flushesCompleted": 23,
+              "elapsedMs": 156.2631250000004
+            },
+            {
+              "frames": 3,
+              "arraySizeDelta": 0,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": null,
+              "walBytes": 164832,
+              "bytesWritten": 675840,
+              "writesCompleted": 66,
+              "flushesCompleted": 23,
+              "elapsedMs": 154.66287499999999
+            }
+          ],
+          "first": {
+            "bytesWritten": 6238208,
+            "writesCompleted": 70,
+            "flushesCompleted": 23,
+            "elapsedMs": 161.530084,
+            "walBytes": 2949952
+          },
+          "remaining": {
+            "bytesWritten": 3108864,
+            "writesCompleted": 193,
+            "flushesCompleted": 69,
+            "elapsedMs": 469.4778330000008,
+            "walBytes": 1038336
+          },
+          "total": {
+            "bytesWritten": 9347072,
+            "writesCompleted": 263,
+            "flushesCompleted": 92,
+            "elapsedMs": 631.0079170000008,
+            "walBytes": 3988288
+          }
+        },
+        "alternating": {
+          "cycles": [
+            {
+              "frames": 0,
+              "arraySizeDelta": -48,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": null,
+              "walBytes": 2735712,
+              "bytesWritten": 5816320,
+              "writesCompleted": 73,
+              "flushesCompleted": 23,
+              "elapsedMs": 150.51416700000027
+            },
+            {
+              "frames": 3,
+              "arraySizeDelta": 72,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": null,
+              "walBytes": 2937592,
+              "bytesWritten": 6238208,
+              "writesCompleted": 72,
+              "flushesCompleted": 23,
+              "elapsedMs": 162.2770419999997
+            },
+            {
+              "frames": 0,
+              "arraySizeDelta": -72,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": null,
+              "walBytes": 2657432,
+              "bytesWritten": 5652480,
+              "writesCompleted": 71,
+              "flushesCompleted": 23,
+              "elapsedMs": 147.41075
+            },
+            {
+              "frames": 3,
+              "arraySizeDelta": 72,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": null,
+              "walBytes": 2879912,
+              "bytesWritten": 6115328,
+              "writesCompleted": 77,
+              "flushesCompleted": 23,
+              "elapsedMs": 163.11362499999996
+            }
+          ],
+          "first": {
+            "bytesWritten": 5816320,
+            "writesCompleted": 73,
+            "flushesCompleted": 23,
+            "elapsedMs": 150.51416700000027,
+            "walBytes": 2735712
+          },
+          "remaining": {
+            "bytesWritten": 18006016,
+            "writesCompleted": 220,
+            "flushesCompleted": 69,
+            "elapsedMs": 472.8014169999997,
+            "walBytes": 8474936
+          },
+          "total": {
+            "bytesWritten": 23822336,
+            "writesCompleted": 293,
+            "flushesCompleted": 92,
+            "elapsedMs": 623.315584,
+            "walBytes": 11210648
+          }
+        },
+        "shifted": {
+          "cycles": [
+            {
+              "frames": 0,
+              "arraySizeDelta": -24,
+              "retainedOffsetDelta": 24,
+              "reserveBytes": null,
+              "walBytes": 2735712,
+              "bytesWritten": 5816320,
+              "writesCompleted": 73,
+              "flushesCompleted": 24,
+              "elapsedMs": 149.40729199999987
+            },
+            {
+              "frames": 3,
+              "arraySizeDelta": 48,
+              "retainedOffsetDelta": -24,
+              "reserveBytes": null,
+              "walBytes": 2937592,
+              "bytesWritten": 6238208,
+              "writesCompleted": 72,
+              "flushesCompleted": 23,
+              "elapsedMs": 177.23808400000053
+            },
+            {
+              "frames": 0,
+              "arraySizeDelta": -48,
+              "retainedOffsetDelta": 24,
+              "reserveBytes": null,
+              "walBytes": 2657432,
+              "bytesWritten": 5652480,
+              "writesCompleted": 70,
+              "flushesCompleted": 23,
+              "elapsedMs": 164.6566669999993
+            },
+            {
+              "frames": 3,
+              "arraySizeDelta": 48,
+              "retainedOffsetDelta": -24,
+              "reserveBytes": null,
+              "walBytes": 2879912,
+              "bytesWritten": 6115328,
+              "writesCompleted": 77,
+              "flushesCompleted": 23,
+              "elapsedMs": 177.1280000000006
+            }
+          ],
+          "first": {
+            "bytesWritten": 5816320,
+            "writesCompleted": 73,
+            "flushesCompleted": 24,
+            "elapsedMs": 149.40729199999987,
+            "walBytes": 2735712
+          },
+          "remaining": {
+            "bytesWritten": 18006016,
+            "writesCompleted": 219,
+            "flushesCompleted": 69,
+            "elapsedMs": 519.0227510000004,
+            "walBytes": 8474936
+          },
+          "total": {
+            "bytesWritten": 23822336,
+            "writesCompleted": 292,
+            "flushesCompleted": 93,
+            "elapsedMs": 668.4300430000003,
+            "walBytes": 11210648
+          }
+        }
+      }
+    },
+    "reserved": {
+      "control": {
+        "bytesWritten": 0,
+        "writesCompleted": 1,
+        "flushesCompleted": 1,
+        "elapsedMs": 0.005540999999993801
+      },
+      "workloads": {
+        "empty": {
+          "cycles": [
+            {
+              "frames": 0,
+              "arraySizeDelta": -48,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": 4144,
+              "walBytes": 267832,
+              "bytesWritten": 888832,
+              "writesCompleted": 67,
+              "flushesCompleted": 23,
+              "elapsedMs": 155.278417
+            },
+            {
+              "frames": 0,
+              "arraySizeDelta": 0,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": 4144,
+              "walBytes": 251352,
+              "bytesWritten": 872448,
+              "writesCompleted": 61,
+              "flushesCompleted": 23,
+              "elapsedMs": 145.9620420000001
+            },
+            {
+              "frames": 0,
+              "arraySizeDelta": 0,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": 4144,
+              "walBytes": 210152,
+              "bytesWritten": 774144,
+              "writesCompleted": 61,
+              "flushesCompleted": 23,
+              "elapsedMs": 148.89466700000003
+            },
+            {
+              "frames": 0,
+              "arraySizeDelta": 0,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": 4144,
+              "walBytes": 94792,
+              "bytesWritten": 561152,
+              "writesCompleted": 53,
+              "flushesCompleted": 23,
+              "elapsedMs": 148.4962919999998
+            }
+          ],
+          "first": {
+            "bytesWritten": 888832,
+            "writesCompleted": 67,
+            "flushesCompleted": 23,
+            "elapsedMs": 155.278417,
+            "walBytes": 267832
+          },
+          "remaining": {
+            "bytesWritten": 2207744,
+            "writesCompleted": 175,
+            "flushesCompleted": 69,
+            "elapsedMs": 443.35300099999995,
+            "walBytes": 556296
+          },
+          "total": {
+            "bytesWritten": 3096576,
+            "writesCompleted": 242,
+            "flushesCompleted": 92,
+            "elapsedMs": 598.6314179999999,
+            "walBytes": 824128
+          }
+        },
+        "populated": {
+          "cycles": [
+            {
+              "frames": 3,
+              "arraySizeDelta": 24,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": 4072,
+              "walBytes": 482072,
+              "bytesWritten": 1306624,
+              "writesCompleted": 65,
+              "flushesCompleted": 23,
+              "elapsedMs": 172.1820419999999
+            },
+            {
+              "frames": 3,
+              "arraySizeDelta": 0,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": 4072,
+              "walBytes": 453232,
+              "bytesWritten": 1249280,
+              "writesCompleted": 62,
+              "flushesCompleted": 23,
+              "elapsedMs": 168.13366700000006
+            },
+            {
+              "frames": 3,
+              "arraySizeDelta": 0,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": 4072,
+              "walBytes": 420272,
+              "bytesWritten": 1183744,
+              "writesCompleted": 65,
+              "flushesCompleted": 23,
+              "elapsedMs": 169.79391700000087
+            },
+            {
+              "frames": 3,
+              "arraySizeDelta": 0,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": 4072,
+              "walBytes": 164832,
+              "bytesWritten": 675840,
+              "writesCompleted": 66,
+              "flushesCompleted": 23,
+              "elapsedMs": 192.4449999999997
+            }
+          ],
+          "first": {
+            "bytesWritten": 1306624,
+            "writesCompleted": 65,
+            "flushesCompleted": 23,
+            "elapsedMs": 172.1820419999999,
+            "walBytes": 482072
+          },
+          "remaining": {
+            "bytesWritten": 3108864,
+            "writesCompleted": 193,
+            "flushesCompleted": 69,
+            "elapsedMs": 530.3725840000006,
+            "walBytes": 1038336
+          },
+          "total": {
+            "bytesWritten": 4415488,
+            "writesCompleted": 258,
+            "flushesCompleted": 92,
+            "elapsedMs": 702.5546260000006,
+            "walBytes": 1520408
+          }
+        },
+        "alternating": {
+          "cycles": [
+            {
+              "frames": 0,
+              "arraySizeDelta": -48,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": 4144,
+              "walBytes": 267832,
+              "bytesWritten": 888832,
+              "writesCompleted": 67,
+              "flushesCompleted": 23,
+              "elapsedMs": 151.94733300000007
+            },
+            {
+              "frames": 3,
+              "arraySizeDelta": 72,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": 4072,
+              "walBytes": 473832,
+              "bytesWritten": 1323008,
+              "writesCompleted": 66,
+              "flushesCompleted": 23,
+              "elapsedMs": 162.10391600000003
+            },
+            {
+              "frames": 0,
+              "arraySizeDelta": -72,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": 4144,
+              "walBytes": 189552,
+              "bytesWritten": 733184,
+              "writesCompleted": 63,
+              "flushesCompleted": 23,
+              "elapsedMs": 149.47104200000012
+            },
+            {
+              "frames": 3,
+              "arraySizeDelta": 72,
+              "retainedOffsetDelta": 0,
+              "reserveBytes": 4072,
+              "walBytes": 412032,
+              "bytesWritten": 1191936,
+              "writesCompleted": 69,
+              "flushesCompleted": 23,
+              "elapsedMs": 161.7940010000002
+            }
+          ],
+          "first": {
+            "bytesWritten": 888832,
+            "writesCompleted": 67,
+            "flushesCompleted": 23,
+            "elapsedMs": 151.94733300000007,
+            "walBytes": 267832
+          },
+          "remaining": {
+            "bytesWritten": 3248128,
+            "writesCompleted": 198,
+            "flushesCompleted": 69,
+            "elapsedMs": 473.36895900000036,
+            "walBytes": 1075416
+          },
+          "total": {
+            "bytesWritten": 4136960,
+            "writesCompleted": 265,
+            "flushesCompleted": 92,
+            "elapsedMs": 625.3162920000004,
+            "walBytes": 1343248
+          }
+        },
+        "shifted": {
+          "cycles": [
+            {
+              "frames": 0,
+              "arraySizeDelta": -24,
+              "retainedOffsetDelta": 24,
+              "reserveBytes": 4120,
+              "walBytes": 2682152,
+              "bytesWritten": 5701632,
+              "writesCompleted": 72,
+              "flushesCompleted": 23,
+              "elapsedMs": 155.06970899999942
+            },
+            {
+              "frames": 3,
+              "arraySizeDelta": 48,
+              "retainedOffsetDelta": -24,
+              "reserveBytes": 4072,
+              "walBytes": 2888152,
+              "bytesWritten": 6139904,
+              "writesCompleted": 72,
+              "flushesCompleted": 23,
+              "elapsedMs": 162.9596249999995
+            },
+            {
+              "frames": 0,
+              "arraySizeDelta": -48,
+              "retainedOffsetDelta": 24,
+              "reserveBytes": 4120,
+              "walBytes": 2603872,
+              "bytesWritten": 5545984,
+              "writesCompleted": 68,
+              "flushesCompleted": 23,
+              "elapsedMs": 149.43670900000143
+            },
+            {
+              "frames": 3,
+              "arraySizeDelta": 48,
+              "retainedOffsetDelta": -24,
+              "reserveBytes": 4072,
+              "walBytes": 2826352,
+              "bytesWritten": 6008832,
+              "writesCompleted": 75,
+              "flushesCompleted": 23,
+              "elapsedMs": 162.66949999999997
+            }
+          ],
+          "first": {
+            "bytesWritten": 5701632,
+            "writesCompleted": 72,
+            "flushesCompleted": 23,
+            "elapsedMs": 155.06970899999942,
+            "walBytes": 2682152
+          },
+          "remaining": {
+            "bytesWritten": 17694720,
+            "writesCompleted": 215,
+            "flushesCompleted": 69,
+            "elapsedMs": 475.0658340000009,
+            "walBytes": 8318376
+          },
+          "total": {
+            "bytesWritten": 23396352,
+            "writesCompleted": 287,
+            "flushesCompleted": 92,
+            "elapsedMs": 630.1355430000003,
+            "walBytes": 11000528
+          }
+        }
+      }
+    }
+  },
+  "observations": {
+    "baseline": {
+      "workerSha256": "04ce45186409bba8881c0291440b5467b782d516a23ff41d56bc1417500b308c",
+      "bootSha256": [
+        "56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82",
+        "8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd"
+      ],
+      "retainedEntries": 100000,
+      "limits": {
+        "crankBudget": "100000000",
+        "bootstrapBudget": "1000000000",
+        "slotCeiling": 1000000,
+        "chunkCeiling": 268435456,
+        "requestTimeoutMs": 60000
+      },
+      "control": {
+        "sectorsBefore": 8,
+        "sectorsAfter": 8,
+        "writesBefore": 2,
+        "writesAfter": 3,
+        "flushesBefore": 2,
+        "flushesAfter": 3,
+        "elapsedMs": 0.005207999999996105
+      },
+      "workloads": [
+        {
+          "name": "empty",
+          "workerProfile": "6eb2481af0cf1f9c0427d916346dee48c8385f4a931ebb03818bdc4ad80edb16",
+          "seed": {
+            "token": "a455ea91cb75db9e57d3c1790c3f24bb",
+            "cut": 2,
+            "outboundBase": 4,
+            "meterHex": "0000012f4b0268500000000003e800000000012f4e6e47c00000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+            "arrayBytes": 2447260,
+            "arraySha256": "474f8e86b4da2f693952a06d878b14d04722b089c439b1c16be31f9e0570d5fc",
+            "retainedOwner": 162890,
+            "retainedOffset": 47056,
+            "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+            "reserveBytes": null,
+            "ref": "56c5f9da443ff91d7d1eb3e0067af8c79237d1f2d5700e5caee74eff4fb3d2d1"
+          },
+          "cycles": [
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "5d78f1756509198bae24b57883b73746",
+                "cut": 3,
+                "outboundBase": 4,
+                "walBytes": 2735712,
+                "meterHex": "0000012fe3b04ab00000000003e800000000012fe72af1680000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447212,
+                "arraySha256": "358413953f025160da1f867e2523ccbe947fa13dd3f8bff141694490fbd029ff",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "56c5f9da443ff91d7d1eb3e0067af8c79237d1f2d5700e5caee74eff4fb3d2d1"
+              },
+              "sample": {
+                "sectorsBefore": 93784,
+                "sectorsAfter": 105144,
+                "writesBefore": 155,
+                "writesAfter": 227,
+                "flushesBefore": 82,
+                "flushesAfter": 105,
+                "elapsedMs": 169.8025829999999
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "7079eaf6ad4c771c934321d4120975fb",
+                "cut": 4,
+                "outboundBase": 4,
+                "walBytes": 251352,
+                "meterHex": "000001307c5e2d100000000003e80000000001307fd8d3c80000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447212,
+                "arraySha256": "358413953f025160da1f867e2523ccbe947fa13dd3f8bff141694490fbd029ff",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "56c5f9da443ff91d7d1eb3e0067af8c79237d1f2d5700e5caee74eff4fb3d2d1"
+              },
+              "sample": {
+                "sectorsBefore": 105144,
+                "sectorsAfter": 106848,
+                "writesBefore": 228,
+                "writesAfter": 289,
+                "flushesBefore": 106,
+                "flushesAfter": 129,
+                "elapsedMs": 176.3911250000001
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "183b1a06aefc4da06be02421be08bcc6",
+                "cut": 5,
+                "outboundBase": 4,
+                "walBytes": 210152,
+                "meterHex": "00000131150c0f700000000003e80000000001311886b6280000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447212,
+                "arraySha256": "358413953f025160da1f867e2523ccbe947fa13dd3f8bff141694490fbd029ff",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "56c5f9da443ff91d7d1eb3e0067af8c79237d1f2d5700e5caee74eff4fb3d2d1"
+              },
+              "sample": {
+                "sectorsBefore": 106848,
+                "sectorsAfter": 108360,
+                "writesBefore": 290,
+                "writesAfter": 351,
+                "flushesBefore": 130,
+                "flushesAfter": 153,
+                "elapsedMs": 181.74416600000018
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "0f47b1523a5c0f81373f4d45c1fb1d2f",
+                "cut": 6,
+                "outboundBase": 4,
+                "walBytes": 94792,
+                "meterHex": "00000131adb9f1d00000000003e8000000000131b13498880000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447212,
+                "arraySha256": "358413953f025160da1f867e2523ccbe947fa13dd3f8bff141694490fbd029ff",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "56c5f9da443ff91d7d1eb3e0067af8c79237d1f2d5700e5caee74eff4fb3d2d1"
+              },
+              "sample": {
+                "sectorsBefore": 108360,
+                "sectorsAfter": 109456,
+                "writesBefore": 352,
+                "writesAfter": 405,
+                "flushesBefore": 154,
+                "flushesAfter": 177,
+                "elapsedMs": 156.07687600000008
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            }
+          ],
+          "recovered": {
+            "counter": 4,
+            "retainedEntries": 100000
+          }
+        },
+        {
+          "name": "populated",
+          "workerProfile": "6eb2481af0cf1f9c0427d916346dee48c8385f4a931ebb03818bdc4ad80edb16",
+          "seed": {
+            "token": "6ca896c031d471baac0a7369409d279a",
+            "cut": 2,
+            "outboundBase": 4,
+            "meterHex": "0000012f4b0468700000000003e800000000012f4e7047e00000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+            "arrayBytes": 2447260,
+            "arraySha256": "2291438c84c2631f5af10bc5d67000079c47e0aacbc1fd0c88c56628e0cb4c87",
+            "retainedOwner": 162890,
+            "retainedOffset": 47056,
+            "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+            "reserveBytes": null,
+            "ref": "5012076d9bf2b3c40da6a2778c9734c8cde3f77968036cc01d2157fcfb056a5e"
+          },
+          "cycles": [
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jRD/wAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 5
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEP/AAAAAAAABdZmY+",
+                    "sequenceNumber": 6
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREP/AAAAAAAABdZmY+",
+                    "sequenceNumber": 7
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "d35ee86bf65d4edc3cf2b8351ea021ea",
+                "cut": 3,
+                "outboundBase": 7,
+                "walBytes": 2949952,
+                "meterHex": "000001317de3ad300000000003e8000000000131814848d80000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "70fa275a1d0d59a584c25250236bf7a26f41679c28092b154d54c0ee9c458128",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "5012076d9bf2b3c40da6a2778c9734c8cde3f77968036cc01d2157fcfb056a5e"
+              },
+              "sample": {
+                "sectorsBefore": 203376,
+                "sectorsAfter": 215560,
+                "writesBefore": 561,
+                "writesAfter": 631,
+                "flushesBefore": 260,
+                "flushesAfter": 283,
+                "elapsedMs": 161.530084
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jREAAAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 8
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEQAAAAAAAAABdZmY+",
+                    "sequenceNumber": 9
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREQAAAAAAAAABdZmY+",
+                    "sequenceNumber": 10
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "5119a91abd5933133051814870aa2876",
+                "cut": 4,
+                "outboundBase": 10,
+                "walBytes": 453232,
+                "meterHex": "00000133b0c2f1f00000000003e8000000000133b4278d980000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "968ea4f2423d85f0bd383ced08496a26d9b8246cd14d4a0aa02fd6cf359fe57b",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "5012076d9bf2b3c40da6a2778c9734c8cde3f77968036cc01d2157fcfb056a5e"
+              },
+              "sample": {
+                "sectorsBefore": 215560,
+                "sectorsAfter": 218000,
+                "writesBefore": 632,
+                "writesAfter": 694,
+                "flushesBefore": 284,
+                "flushesAfter": 307,
+                "elapsedMs": 158.55183300000044
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jREAIAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 11
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEQAgAAAAAAABdZmY+",
+                    "sequenceNumber": 12
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREQAgAAAAAAABdZmY+",
+                    "sequenceNumber": 13
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "f7a00cdb51c25aad161c7c630624befd",
+                "cut": 5,
+                "outboundBase": 13,
+                "walBytes": 420272,
+                "meterHex": "00000135e3a236b00000000003e8000000000135e706d2580000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "f690d208614c822c7b6dbc59fe6e062f69c3226a4d8dcf5d5af21ffffa7f0f9f",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "5012076d9bf2b3c40da6a2778c9734c8cde3f77968036cc01d2157fcfb056a5e"
+              },
+              "sample": {
+                "sectorsBefore": 218000,
+                "sectorsAfter": 220312,
+                "writesBefore": 695,
+                "writesAfter": 760,
+                "flushesBefore": 308,
+                "flushesAfter": 331,
+                "elapsedMs": 156.2631250000004
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jREAQAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 14
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEQBAAAAAAAABdZmY+",
+                    "sequenceNumber": 15
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREQBAAAAAAAABdZmY+",
+                    "sequenceNumber": 16
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "e0a7c70dfc7b7e8c75c7cac8e51140ff",
+                "cut": 6,
+                "outboundBase": 16,
+                "walBytes": 164832,
+                "meterHex": "0000013816817b700000000003e800000000013819e617180000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "968ea4f2423d85f0bd383ced08496a26d9b8246cd14d4a0aa02fd6cf359fe57b",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "5012076d9bf2b3c40da6a2778c9734c8cde3f77968036cc01d2157fcfb056a5e"
+              },
+              "sample": {
+                "sectorsBefore": 220312,
+                "sectorsAfter": 221632,
+                "writesBefore": 761,
+                "writesAfter": 827,
+                "flushesBefore": 332,
+                "flushesAfter": 355,
+                "elapsedMs": 154.66287499999999
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            }
+          ],
+          "recovered": {
+            "counter": 4,
+            "retainedEntries": 100000
+          }
+        },
+        {
+          "name": "alternating",
+          "workerProfile": "6eb2481af0cf1f9c0427d916346dee48c8385f4a931ebb03818bdc4ad80edb16",
+          "seed": {
+            "token": "9a01f8e4f4273bb44cd4255da852a4a7",
+            "cut": 2,
+            "outboundBase": 4,
+            "meterHex": "0000012f4b0568700000000003e800000000012f4e7147e00000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+            "arrayBytes": 2447260,
+            "arraySha256": "560ab3e2c20871d3f869fc9992f84f207e78003badf4c6269ba21b5d56fedddb",
+            "retainedOwner": 162890,
+            "retainedOffset": 47056,
+            "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+            "reserveBytes": null,
+            "ref": "f814979b7f2884a6c6999bcff6ae193ea7fa11ad3bcd8190ddf59c4313f2a545"
+          },
+          "cycles": [
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "b95b8be6556f29a6432df242df319aca",
+                "cut": 3,
+                "outboundBase": 4,
+                "walBytes": 2735712,
+                "meterHex": "0000012fe3b34ad00000000003e800000000012fe72df1880000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447212,
+                "arraySha256": "9f2dd1f1303abef71f0cda74d389ed0dd062b822056093b1ba64e22f2fc9542b",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "f814979b7f2884a6c6999bcff6ae193ea7fa11ad3bcd8190ddf59c4313f2a545"
+              },
+              "sample": {
+                "sectorsBefore": 315552,
+                "sectorsAfter": 326912,
+                "writesBefore": 1008,
+                "writesAfter": 1081,
+                "flushesBefore": 438,
+                "flushesAfter": 461,
+                "elapsedMs": 150.51416700000027
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jREAAAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 5
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEQAAAAAAAAABdZmY+",
+                    "sequenceNumber": 6
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREQAAAAAAAAABdZmY+",
+                    "sequenceNumber": 7
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "4f7e2ecc41a5714520fdc6fd8fa09e4a",
+                "cut": 4,
+                "outboundBase": 7,
+                "walBytes": 2937592,
+                "meterHex": "0000013216928f900000000003e800000000013219f72b380000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "4afdf8d97da51185a6b7f1e279e77609e8f51819840ff93db3d314d8b69a8068",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "f814979b7f2884a6c6999bcff6ae193ea7fa11ad3bcd8190ddf59c4313f2a545"
+              },
+              "sample": {
+                "sectorsBefore": 326912,
+                "sectorsAfter": 339096,
+                "writesBefore": 1082,
+                "writesAfter": 1154,
+                "flushesBefore": 462,
+                "flushesAfter": 485,
+                "elapsedMs": 162.2770419999997
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "61b5d6f7066294756a76773fa0bf891d",
+                "cut": 5,
+                "outboundBase": 7,
+                "walBytes": 2657432,
+                "meterHex": "00000132af4071f00000000003e8000000000132b2bb18a80000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447212,
+                "arraySha256": "9f2dd1f1303abef71f0cda74d389ed0dd062b822056093b1ba64e22f2fc9542b",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "f814979b7f2884a6c6999bcff6ae193ea7fa11ad3bcd8190ddf59c4313f2a545"
+              },
+              "sample": {
+                "sectorsBefore": 339096,
+                "sectorsAfter": 350136,
+                "writesBefore": 1155,
+                "writesAfter": 1226,
+                "flushesBefore": 486,
+                "flushesAfter": 509,
+                "elapsedMs": 147.41075
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jREAQAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 8
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEQBAAAAAAAABdZmY+",
+                    "sequenceNumber": 9
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREQBAAAAAAAABdZmY+",
+                    "sequenceNumber": 10
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "e0c31261119bcc20534c017461334f5c",
+                "cut": 6,
+                "outboundBase": 10,
+                "walBytes": 2879912,
+                "meterHex": "00000134e21fb6b00000000003e8000000000134e58452580000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "b92bd80d45188bfbc1fb91c03c075e2ce5d4b1dfb3c6b280840e3cbac41af8db",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "f814979b7f2884a6c6999bcff6ae193ea7fa11ad3bcd8190ddf59c4313f2a545"
+              },
+              "sample": {
+                "sectorsBefore": 350136,
+                "sectorsAfter": 362080,
+                "writesBefore": 1227,
+                "writesAfter": 1304,
+                "flushesBefore": 510,
+                "flushesAfter": 533,
+                "elapsedMs": 163.11362499999996
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            }
+          ],
+          "recovered": {
+            "counter": 4,
+            "retainedEntries": 100000
+          }
+        },
+        {
+          "name": "shifted",
+          "workerProfile": "6eb2481af0cf1f9c0427d916346dee48c8385f4a931ebb03818bdc4ad80edb16",
+          "seed": {
+            "token": "80f8c5e00be12912157409e11853bff5",
+            "cut": 2,
+            "outboundBase": 4,
+            "meterHex": "0000012f4b0368600000000003e800000000012f4e6f47d00000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+            "arrayBytes": 2447260,
+            "arraySha256": "4eaece8aa8147b0a671b4d60f1bf535aa7fe304f1652d1e8df1fa01065b29ddb",
+            "retainedOwner": 162890,
+            "retainedOffset": 47056,
+            "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+            "reserveBytes": null,
+            "ref": "f276a3b5d40d89584809213c9122abef51e58b9fea5af548aec3ff5a3dbcfff7"
+          },
+          "cycles": [
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAdF1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "dad5d1985d877f4216b9a202c1807bb5",
+                "cut": 3,
+                "outboundBase": 4,
+                "walBytes": 2735712,
+                "meterHex": "0000012fe3cd4b800000000003e800000000012fe747f2380000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447236,
+                "arraySha256": "e0ebb0102ecba195cba07d744536524ee865c8f68861d89598161dc5ab92826a",
+                "retainedOwner": 162890,
+                "retainedOffset": 47080,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "f276a3b5d40d89584809213c9122abef51e58b9fea5af548aec3ff5a3dbcfff7"
+              },
+              "sample": {
+                "sectorsBefore": 455984,
+                "sectorsAfter": 467344,
+                "writesBefore": 1488,
+                "writesAfter": 1561,
+                "flushesBefore": 616,
+                "flushesAfter": 640,
+                "elapsedMs": 149.40729199999987
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAdF1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jREAAAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 5
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEQAAAAAAAAABdZmY+",
+                    "sequenceNumber": 6
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREQAAAAAAAAABdZmY+",
+                    "sequenceNumber": 7
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "6d88f714674310be1ec5b452969ec8e4",
+                "cut": 4,
+                "outboundBase": 7,
+                "walBytes": 2937592,
+                "meterHex": "0000013216cb10e00000000003e80000000001321a2fac880000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "f941360e289bedaf8c8aa0f5879bec33ba403ca96ee16d24006f60e2ce18a3a2",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "f276a3b5d40d89584809213c9122abef51e58b9fea5af548aec3ff5a3dbcfff7"
+              },
+              "sample": {
+                "sectorsBefore": 467344,
+                "sectorsAfter": 479528,
+                "writesBefore": 1562,
+                "writesAfter": 1634,
+                "flushesBefore": 641,
+                "flushesAfter": 664,
+                "elapsedMs": 177.23808400000053
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAdF1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "36c8519828146b3b2465f662904ffbbe",
+                "cut": 5,
+                "outboundBase": 7,
+                "walBytes": 2657432,
+                "meterHex": "00000132af94f4000000000003e8000000000132b30f9ab80000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447236,
+                "arraySha256": "e0ebb0102ecba195cba07d744536524ee865c8f68861d89598161dc5ab92826a",
+                "retainedOwner": 162890,
+                "retainedOffset": 47080,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "f276a3b5d40d89584809213c9122abef51e58b9fea5af548aec3ff5a3dbcfff7"
+              },
+              "sample": {
+                "sectorsBefore": 479528,
+                "sectorsAfter": 490568,
+                "writesBefore": 1635,
+                "writesAfter": 1705,
+                "flushesBefore": 665,
+                "flushesAfter": 688,
+                "elapsedMs": 164.6566669999993
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAdF1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jREAQAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 8
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEQBAAAAAAAABdZmY+",
+                    "sequenceNumber": 9
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREQBAAAAAAAABdZmY+",
+                    "sequenceNumber": 10
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "b277f42af43b455b41e47293fbc525d0",
+                "cut": 6,
+                "outboundBase": 10,
+                "walBytes": 2879912,
+                "meterHex": "00000134e292b9600000000003e8000000000134e5f755080000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "e27092b91e6e4f6af1dc5525ce1a88e05aebec96a3b84aeb2ddd46e7e0cdda15",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": null,
+                "ref": "f276a3b5d40d89584809213c9122abef51e58b9fea5af548aec3ff5a3dbcfff7"
+              },
+              "sample": {
+                "sectorsBefore": 490568,
+                "sectorsAfter": 502512,
+                "writesBefore": 1706,
+                "writesAfter": 1783,
+                "flushesBefore": 689,
+                "flushesAfter": 712,
+                "elapsedMs": 177.1280000000006
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            }
+          ],
+          "recovered": {
+            "counter": 4,
+            "retainedEntries": 100000
+          }
+        }
+      ]
+    },
+    "reserved": {
+      "workerSha256": "853c800807765a738f44481941916d6e635e137acbe855575873362e2a4e17b0",
+      "bootSha256": [
+        "56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82",
+        "8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd"
+      ],
+      "retainedEntries": 100000,
+      "limits": {
+        "crankBudget": "100000000",
+        "bootstrapBudget": "1000000000",
+        "slotCeiling": 1000000,
+        "chunkCeiling": 268435456,
+        "requestTimeoutMs": 60000
+      },
+      "control": {
+        "sectorsBefore": 8,
+        "sectorsAfter": 8,
+        "writesBefore": 2,
+        "writesAfter": 3,
+        "flushesBefore": 2,
+        "flushesAfter": 3,
+        "elapsedMs": 0.005540999999993801
+      },
+      "workloads": [
+        {
+          "name": "empty",
+          "workerProfile": "447b2652cb280fb4c00fb0dfe50d31936d6b84253b8339dea1cf1495ec7e8195",
+          "seed": {
+            "token": "bc82d4f4246f8be8bc2d349ac69f684d",
+            "cut": 2,
+            "outboundBase": 4,
+            "meterHex": "0000012f4b0268500000000003e800000000012f4e6e47c00000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+            "arrayBytes": 2447260,
+            "arraySha256": "474f8e86b4da2f693952a06d878b14d04722b089c439b1c16be31f9e0570d5fc",
+            "retainedOwner": 162890,
+            "retainedOffset": 47056,
+            "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+            "reserveBytes": 4096,
+            "ref": "ed6ec6c2080c77dd3ace8041b28b781c93d03b8d041960d8e87c3445e4d5e1af"
+          },
+          "cycles": [
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "2e27c629e0761d10f97848306afd0532",
+                "cut": 3,
+                "outboundBase": 4,
+                "walBytes": 267832,
+                "meterHex": "0000012fe3b04ab00000000003e800000000012fe72af1680000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447212,
+                "arraySha256": "358413953f025160da1f867e2523ccbe947fa13dd3f8bff141694490fbd029ff",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4144,
+                "ref": "ed6ec6c2080c77dd3ace8041b28b781c93d03b8d041960d8e87c3445e4d5e1af"
+              },
+              "sample": {
+                "sectorsBefore": 93856,
+                "sectorsAfter": 95592,
+                "writesBefore": 161,
+                "writesAfter": 228,
+                "flushesBefore": 84,
+                "flushesAfter": 107,
+                "elapsedMs": 155.278417
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "e6e395ba6f83b75a76e19209fddf1da5",
+                "cut": 4,
+                "outboundBase": 4,
+                "walBytes": 251352,
+                "meterHex": "000001307c5e2d100000000003e80000000001307fd8d3c80000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447212,
+                "arraySha256": "358413953f025160da1f867e2523ccbe947fa13dd3f8bff141694490fbd029ff",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4144,
+                "ref": "ed6ec6c2080c77dd3ace8041b28b781c93d03b8d041960d8e87c3445e4d5e1af"
+              },
+              "sample": {
+                "sectorsBefore": 95592,
+                "sectorsAfter": 97296,
+                "writesBefore": 229,
+                "writesAfter": 290,
+                "flushesBefore": 108,
+                "flushesAfter": 131,
+                "elapsedMs": 145.9620420000001
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "74d9ed124c61503424c20e08722238ef",
+                "cut": 5,
+                "outboundBase": 4,
+                "walBytes": 210152,
+                "meterHex": "00000131150c0f700000000003e80000000001311886b6280000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447212,
+                "arraySha256": "358413953f025160da1f867e2523ccbe947fa13dd3f8bff141694490fbd029ff",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4144,
+                "ref": "ed6ec6c2080c77dd3ace8041b28b781c93d03b8d041960d8e87c3445e4d5e1af"
+              },
+              "sample": {
+                "sectorsBefore": 97296,
+                "sectorsAfter": 98808,
+                "writesBefore": 291,
+                "writesAfter": 352,
+                "flushesBefore": 132,
+                "flushesAfter": 155,
+                "elapsedMs": 148.89466700000003
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "09402f79db6f18a103da305de78903a5",
+                "cut": 6,
+                "outboundBase": 4,
+                "walBytes": 94792,
+                "meterHex": "00000131adb9f1d00000000003e8000000000131b13498880000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447212,
+                "arraySha256": "358413953f025160da1f867e2523ccbe947fa13dd3f8bff141694490fbd029ff",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4144,
+                "ref": "ed6ec6c2080c77dd3ace8041b28b781c93d03b8d041960d8e87c3445e4d5e1af"
+              },
+              "sample": {
+                "sectorsBefore": 98808,
+                "sectorsAfter": 99904,
+                "writesBefore": 353,
+                "writesAfter": 406,
+                "flushesBefore": 156,
+                "flushesAfter": 179,
+                "elapsedMs": 148.4962919999998
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            }
+          ],
+          "recovered": {
+            "counter": 4,
+            "retainedEntries": 100000
+          }
+        },
+        {
+          "name": "populated",
+          "workerProfile": "447b2652cb280fb4c00fb0dfe50d31936d6b84253b8339dea1cf1495ec7e8195",
+          "seed": {
+            "token": "37b0bafa1aee91e52b5242380628950b",
+            "cut": 2,
+            "outboundBase": 4,
+            "meterHex": "0000012f4b0468700000000003e800000000012f4e7047e00000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+            "arrayBytes": 2447260,
+            "arraySha256": "2291438c84c2631f5af10bc5d67000079c47e0aacbc1fd0c88c56628e0cb4c87",
+            "retainedOwner": 162890,
+            "retainedOffset": 47056,
+            "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+            "reserveBytes": 4096,
+            "ref": "50b85ca044d6964d9db89042185f7ab0b14764aa11c4446dff30471e3e0c40ec"
+          },
+          "cycles": [
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jRD/wAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 5
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEP/AAAAAAAABdZmY+",
+                    "sequenceNumber": 6
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREP/AAAAAAAABdZmY+",
+                    "sequenceNumber": 7
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "b98f4e687b561a839f207f8d27a67e58",
+                "cut": 3,
+                "outboundBase": 7,
+                "walBytes": 482072,
+                "meterHex": "000001317de3ad300000000003e8000000000131814848d80000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "70fa275a1d0d59a584c25250236bf7a26f41679c28092b154d54c0ee9c458128",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4072,
+                "ref": "50b85ca044d6964d9db89042185f7ab0b14764aa11c4446dff30471e3e0c40ec"
+              },
+              "sample": {
+                "sectorsBefore": 193888,
+                "sectorsAfter": 196440,
+                "writesBefore": 583,
+                "writesAfter": 648,
+                "flushesBefore": 263,
+                "flushesAfter": 286,
+                "elapsedMs": 172.1820419999999
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jREAAAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 8
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEQAAAAAAAAABdZmY+",
+                    "sequenceNumber": 9
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREQAAAAAAAAABdZmY+",
+                    "sequenceNumber": 10
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "c367e8bf5a82d8a0c60c7ddea8288816",
+                "cut": 4,
+                "outboundBase": 10,
+                "walBytes": 453232,
+                "meterHex": "00000133b0c2f1f00000000003e8000000000133b4278d980000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "968ea4f2423d85f0bd383ced08496a26d9b8246cd14d4a0aa02fd6cf359fe57b",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4072,
+                "ref": "50b85ca044d6964d9db89042185f7ab0b14764aa11c4446dff30471e3e0c40ec"
+              },
+              "sample": {
+                "sectorsBefore": 196440,
+                "sectorsAfter": 198880,
+                "writesBefore": 649,
+                "writesAfter": 711,
+                "flushesBefore": 287,
+                "flushesAfter": 310,
+                "elapsedMs": 168.13366700000006
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jREAIAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 11
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEQAgAAAAAAABdZmY+",
+                    "sequenceNumber": 12
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREQAgAAAAAAABdZmY+",
+                    "sequenceNumber": 13
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "0eb805f8f2ba37915286ae95cf1e38b7",
+                "cut": 5,
+                "outboundBase": 13,
+                "walBytes": 420272,
+                "meterHex": "00000135e3a236b00000000003e8000000000135e706d2580000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "f690d208614c822c7b6dbc59fe6e062f69c3226a4d8dcf5d5af21ffffa7f0f9f",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4072,
+                "ref": "50b85ca044d6964d9db89042185f7ab0b14764aa11c4446dff30471e3e0c40ec"
+              },
+              "sample": {
+                "sectorsBefore": 198880,
+                "sectorsAfter": 201192,
+                "writesBefore": 712,
+                "writesAfter": 777,
+                "flushesBefore": 311,
+                "flushesAfter": 334,
+                "elapsedMs": 169.79391700000087
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jREAQAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 14
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEQBAAAAAAAABdZmY+",
+                    "sequenceNumber": 15
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREQBAAAAAAAABdZmY+",
+                    "sequenceNumber": 16
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "e3d642184baed455a8635fa5be0365f2",
+                "cut": 6,
+                "outboundBase": 16,
+                "walBytes": 164832,
+                "meterHex": "0000013816817b700000000003e800000000013819e617180000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "968ea4f2423d85f0bd383ced08496a26d9b8246cd14d4a0aa02fd6cf359fe57b",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4072,
+                "ref": "50b85ca044d6964d9db89042185f7ab0b14764aa11c4446dff30471e3e0c40ec"
+              },
+              "sample": {
+                "sectorsBefore": 201192,
+                "sectorsAfter": 202512,
+                "writesBefore": 778,
+                "writesAfter": 844,
+                "flushesBefore": 335,
+                "flushesAfter": 358,
+                "elapsedMs": 192.4449999999997
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            }
+          ],
+          "recovered": {
+            "counter": 4,
+            "retainedEntries": 100000
+          }
+        },
+        {
+          "name": "alternating",
+          "workerProfile": "447b2652cb280fb4c00fb0dfe50d31936d6b84253b8339dea1cf1495ec7e8195",
+          "seed": {
+            "token": "2431f575b31a9be209c163ed83986056",
+            "cut": 2,
+            "outboundBase": 4,
+            "meterHex": "0000012f4b0568700000000003e800000000012f4e7147e00000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+            "arrayBytes": 2447260,
+            "arraySha256": "560ab3e2c20871d3f869fc9992f84f207e78003badf4c6269ba21b5d56fedddb",
+            "retainedOwner": 162890,
+            "retainedOffset": 47056,
+            "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+            "reserveBytes": 4096,
+            "ref": "34f5a23212224d03b7eaa97a2bad80f68d1f2f47929ec8d14a2892fc2b3a9331"
+          },
+          "cycles": [
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "d97c0ab95a9db09b3adea567f9727615",
+                "cut": 3,
+                "outboundBase": 4,
+                "walBytes": 267832,
+                "meterHex": "0000012fe3b34ad00000000003e800000000012fe72df1880000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447212,
+                "arraySha256": "9f2dd1f1303abef71f0cda74d389ed0dd062b822056093b1ba64e22f2fc9542b",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4144,
+                "ref": "34f5a23212224d03b7eaa97a2bad80f68d1f2f47929ec8d14a2892fc2b3a9331"
+              },
+              "sample": {
+                "sectorsBefore": 296488,
+                "sectorsAfter": 298224,
+                "writesBefore": 1026,
+                "writesAfter": 1093,
+                "flushesBefore": 442,
+                "flushesAfter": 465,
+                "elapsedMs": 151.94733300000007
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jREAAAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 5
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEQAAAAAAAAABdZmY+",
+                    "sequenceNumber": 6
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREQAAAAAAAAABdZmY+",
+                    "sequenceNumber": 7
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "16eb386075b1ac80557ec9f9d89ef88b",
+                "cut": 4,
+                "outboundBase": 7,
+                "walBytes": 473832,
+                "meterHex": "0000013216928f900000000003e800000000013219f72b380000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "4afdf8d97da51185a6b7f1e279e77609e8f51819840ff93db3d314d8b69a8068",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4072,
+                "ref": "34f5a23212224d03b7eaa97a2bad80f68d1f2f47929ec8d14a2892fc2b3a9331"
+              },
+              "sample": {
+                "sectorsBefore": 298224,
+                "sectorsAfter": 300808,
+                "writesBefore": 1094,
+                "writesAfter": 1160,
+                "flushesBefore": 466,
+                "flushesAfter": 489,
+                "elapsedMs": 162.10391600000003
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "09baa8ae1453652b5538764070994f8a",
+                "cut": 5,
+                "outboundBase": 7,
+                "walBytes": 189552,
+                "meterHex": "00000132af4071f00000000003e8000000000132b2bb18a80000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447212,
+                "arraySha256": "9f2dd1f1303abef71f0cda74d389ed0dd062b822056093b1ba64e22f2fc9542b",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4144,
+                "ref": "34f5a23212224d03b7eaa97a2bad80f68d1f2f47929ec8d14a2892fc2b3a9331"
+              },
+              "sample": {
+                "sectorsBefore": 300808,
+                "sectorsAfter": 302240,
+                "writesBefore": 1161,
+                "writesAfter": 1224,
+                "flushesBefore": 490,
+                "flushesAfter": 513,
+                "elapsedMs": 149.47104200000012
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAZl1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jREAQAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 8
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEQBAAAAAAAABdZmY+",
+                    "sequenceNumber": 9
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREQBAAAAAAAABdZmY+",
+                    "sequenceNumber": 10
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "c0e7fd20e324f79f4267740008a7321c",
+                "cut": 6,
+                "outboundBase": 10,
+                "walBytes": 412032,
+                "meterHex": "00000134e21fb6b00000000003e8000000000134e58452580000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "b92bd80d45188bfbc1fb91c03c075e2ce5d4b1dfb3c6b280840e3cbac41af8db",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4072,
+                "ref": "34f5a23212224d03b7eaa97a2bad80f68d1f2f47929ec8d14a2892fc2b3a9331"
+              },
+              "sample": {
+                "sectorsBefore": 302240,
+                "sectorsAfter": 304568,
+                "writesBefore": 1225,
+                "writesAfter": 1294,
+                "flushesBefore": 514,
+                "flushesAfter": 537,
+                "elapsedMs": 161.7940010000002
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            }
+          ],
+          "recovered": {
+            "counter": 4,
+            "retainedEntries": 100000
+          }
+        },
+        {
+          "name": "shifted",
+          "workerProfile": "447b2652cb280fb4c00fb0dfe50d31936d6b84253b8339dea1cf1495ec7e8195",
+          "seed": {
+            "token": "fbfb1c605e83bcb661e0693293e63bb5",
+            "cut": 2,
+            "outboundBase": 4,
+            "meterHex": "0000012f4b0368600000000003e800000000012f4e6f47d00000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+            "arrayBytes": 2447260,
+            "arraySha256": "4eaece8aa8147b0a671b4d60f1bf535aa7fe304f1652d1e8df1fa01065b29ddb",
+            "retainedOwner": 162890,
+            "retainedOffset": 47056,
+            "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+            "reserveBytes": 4096,
+            "ref": "40bfb7be72a3dd69aa65cc1b13da0c2ed612363eeab37bc8d8ef8215dc9fbca7"
+          },
+          "cycles": [
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAdF1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "5cecda6bd20f9f82b6c05ed72f592b00",
+                "cut": 3,
+                "outboundBase": 4,
+                "walBytes": 2682152,
+                "meterHex": "0000012fe3cd4b800000000003e800000000012fe747f2380000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447236,
+                "arraySha256": "e0ebb0102ecba195cba07d744536524ee865c8f68861d89598161dc5ab92826a",
+                "retainedOwner": 162890,
+                "retainedOffset": 47080,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4120,
+                "ref": "40bfb7be72a3dd69aa65cc1b13da0c2ed612363eeab37bc8d8ef8215dc9fbca7"
+              },
+              "sample": {
+                "sectorsBefore": 398496,
+                "sectorsAfter": 409632,
+                "writesBefore": 1468,
+                "writesAfter": 1540,
+                "flushesBefore": 620,
+                "flushesAfter": 643,
+                "elapsedMs": 155.06970899999942
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAdF1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jREAAAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 5
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEQAAAAAAAAABdZmY+",
+                    "sequenceNumber": 6
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREQAAAAAAAAABdZmY+",
+                    "sequenceNumber": 7
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "5df51d233634f752d23ebca131cdb07d",
+                "cut": 4,
+                "outboundBase": 7,
+                "walBytes": 2888152,
+                "meterHex": "0000013216cb10e00000000003e80000000001321a2fac880000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "f941360e289bedaf8c8aa0f5879bec33ba403ca96ee16d24006f60e2ce18a3a2",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4072,
+                "ref": "40bfb7be72a3dd69aa65cc1b13da0c2ed612363eeab37bc8d8ef8215dc9fbca7"
+              },
+              "sample": {
+                "sectorsBefore": 409632,
+                "sectorsAfter": 421624,
+                "writesBefore": 1541,
+                "writesAfter": 1613,
+                "flushesBefore": 644,
+                "flushesAfter": 667,
+                "elapsedMs": 162.9596249999995
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 0,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwRAAAAAAAAAAAdF1mZj4="
+              },
+              "live": {
+                "outbound": []
+              },
+              "checkpoint": {
+                "token": "e02fc6da4ee87b19403247607f45c508",
+                "cut": 5,
+                "outboundBase": 7,
+                "walBytes": 2603872,
+                "meterHex": "00000132af94f4000000000003e8000000000132b30f9ab80000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447236,
+                "arraySha256": "e0ebb0102ecba195cba07d744536524ee865c8f68861d89598161dc5ab92826a",
+                "retainedOwner": 162890,
+                "retainedOffset": 47080,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4120,
+                "ref": "40bfb7be72a3dd69aa65cc1b13da0c2ed612363eeab37bc8d8ef8215dc9fbca7"
+              },
+              "sample": {
+                "sectorsBefore": 421624,
+                "sectorsAfter": 432456,
+                "writesBefore": 1614,
+                "writesAfter": 1682,
+                "flushesBefore": 668,
+                "flushesAfter": 691,
+                "elapsedMs": 149.43670900000143
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            },
+            {
+              "expectedFrames": 3,
+              "inbound": {
+                "t": "f",
+                "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdzdGVwREAIAAAAAAAAdF1mZj4="
+              },
+              "live": {
+                "outbound": [
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNCJzeW5jREAQAAAAAAAAXWZmPg==",
+                    "sequenceNumber": 8
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrMyJqb2JEQBAAAAAAAABdZmY+",
+                    "sequenceNumber": 9
+                  },
+                  {
+                    "b64": "PDEwJ29wOmRlbGl2ZXI8MTEnZGVzYzpleHBvcnQyKz5bNCdtYXJrNiJuZXN0ZWREQBAAAAAAAABdZmY+",
+                    "sequenceNumber": 10
+                  }
+                ]
+              },
+              "checkpoint": {
+                "token": "d11adf50b8a4098d73ce24731bda5ea2",
+                "cut": 6,
+                "outboundBase": 10,
+                "walBytes": 2826352,
+                "meterHex": "00000134e292b9600000000003e8000000000134e5f755080000001269726f6e686f7273652d6d657465722d55314d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+                "arrayBytes": 2447284,
+                "arraySha256": "e27092b91e6e4f6af1dc5525ce1a88e05aebec96a3b84aeb2ddd46e7e0cdda15",
+                "retainedOwner": 162890,
+                "retainedOffset": 47056,
+                "retainedSha256": "9d2aa2cd9ff1e8e24e558982d52f979b788748e39949784501fe7941913c7dff",
+                "reserveBytes": 4072,
+                "ref": "40bfb7be72a3dd69aa65cc1b13da0c2ed612363eeab37bc8d8ef8215dc9fbca7"
+              },
+              "sample": {
+                "sectorsBefore": 432456,
+                "sectorsAfter": 444192,
+                "writesBefore": 1683,
+                "writesAfter": 1758,
+                "flushesBefore": 692,
+                "flushesAfter": 715,
+                "elapsedMs": 162.66949999999997
+              },
+              "workerStarts": 1,
+              "deliveryAttempts": 1
+            }
+          ],
+          "recovered": {
+            "counter": 4,
+            "retainedEntries": 100000
+          }
+        }
+      ]
+    }
+  },
+  "stack": "7.0.14-linuxkit v22.23.4 /dev/vda /state ext4 rw,noatime,data=ordered 0 0 write back",
+  "regressions": []
+}
