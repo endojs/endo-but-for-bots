@@ -158,6 +158,12 @@ impl DeliveryRuntime {
         self.gross_raw += raw;
     }
 
+    /// The delivery-relative dispatch count from which
+    /// [`Self::check_dispatch_limit`] refuses, if the delivery has one.
+    pub(super) fn dispatch_limit(&self) -> Option<u64> {
+        self.control.max_dispatches
+    }
+
     pub(super) fn check_dispatch_limit(&mut self, dispatched: u64) -> bool {
         if self
             .control
