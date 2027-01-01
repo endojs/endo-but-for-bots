@@ -1088,6 +1088,11 @@ export const makeReplyTool = powers => {
       if (messageNumber === undefined) {
         throw new Error('messageNumber is required');
       }
+      if (!strings.some(text => text.trim().length > 0) && !edgeNames.length) {
+        throw new Error(
+          'strings must include at least one non-empty reply part',
+        );
+      }
       await E(powers).reply(
         BigInt(messageNumber),
         strings,
@@ -1356,7 +1361,7 @@ export const makeAdoptToolTool = host => {
       description:
         'Adopt a capability from a mail message and install it as a tool. ' +
         'The adopted capability must implement the FaeTool interface (schema, execute, help). ' +
-        'Once adopted, the tool is immediately available — use it right away.',
+        'Use its advertised function name from the next tool list.',
       parameters: {
         type: 'object',
         properties: {
@@ -1393,7 +1398,11 @@ export const makeAdoptToolTool = host => {
         throw new Error('messageNumber, edgeName, and toolName are required');
       }
       await E(host).adopt(BigInt(messageNumber), edgeName, ['tools', toolName]);
-      return `Adopted tool "${toolName}" from message #${messageNumber}. It is now available — use it immediately.`;
+      return (
+        `Adopted tool from message #${messageNumber} under tools/${toolName}. ` +
+        'Call it by the function name advertised in the next tool list. ' +
+        'A built-in or conflicting name can prevent installation.'
+      );
     },
     help() {
       return 'Adopt a capability from a mail message and install it as a tool.';
@@ -1588,6 +1597,8 @@ export const makeExecTool = powers => {
           'await E(member).post(["Hello from fae!"], [], []);\n' +
           'return "Posted to channel";\n' +
           '```',
+        'For an adopted tool, use const tool = await E(powers).lookup(["tools", "<petname>"]); ' +
+          'return await E(tool).execute(args);',
         mailLifecycleGuidance,
       ].join('\n\n'),
       parameters: {

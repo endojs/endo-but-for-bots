@@ -1,0 +1,41 @@
+{
+  "recordedAt": "2026-05-20",
+  "provider": "openrouter",
+  "models": [
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+  ],
+  "mode": "port",
+  "comment": "Scores and run metadata are historical floors from the 2026-05-20 evaluation before the port. Hashes identify the ported prompt and schema-based corpus. Re-evaluate before reporting a score for this version.",
+  "evaluateExamples": 20,
+  "withinLimits": 6,
+  "minimumScore": -16,
+  "trainingScore": 1.5875,
+  "modelScores": {
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": 1.5875
+  },
+  "systemPromptSha256": "94a88ec49801a3ec6ca170b80b8e1a8b315616cd0a52770c398bb56f458bde49",
+  "repairMessagesSha256": "bd24a5d33f860ccc48bd238c13de3b0a12f215dd4e6c760b2ff0f59b14d6c27f",
+  "examplesSha256": "6d8d29c56a3c8c345048e7d3fa9249a2f87df96352b5e599a952f33e0b8143d6",
+  "exampleIds": [
+    "basic-chat",
+    "reply-tool",
+    "reply-over-send",
+    "timestamp",
+    "timestamp-adopt-before-commentary",
+    "timestamp-wrong-petname",
+    "math",
+    "math-rephrase",
+    "math-adopt-before-commentary",
+    "math-word-problem",
+    "math-wrong-petname",
+    "read-file",
+    "read-file-rephrase",
+    "read-file-wrong-petname",
+    "timestamp-and-math",
+    "math-and-timestamp",
+    "read-file-and-math",
+    "math-chain",
+    "timestamp-direct-order",
+    "read-file-direct-order"
+  ]
+}

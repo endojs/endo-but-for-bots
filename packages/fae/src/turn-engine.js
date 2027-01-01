@@ -11,8 +11,8 @@ harden(DEFAULT_MAX_TOOL_ROUNDS);
  *
  * Persistence, wire encoding, streaming, and inbox policy stay in the caller.
  * This engine owns the invariant that each model response is followed by all
- * of its tool results before another model call, and that exactly one toolless
- * response ends the logical turn.
+ * of its tool results before another model call, and that a toolless response ends
+ * the turn unless the caller commits a repair within the same round budget.
  *
  * @param {object} options
  * @param {string} options.leafId
@@ -24,7 +24,8 @@ harden(DEFAULT_MAX_TOOL_ROUNDS);
  * @param {(message: any) => readonly any[]} options.getToolCalls
  * @param {(calls: readonly any[], tools: any, round: number) => Promise<any>} options.runTools
  * @param {(leafId: string, message: any, results: any) => Promise<string>} options.commitStep
- * @param {(leafId: string, message: any) => Promise<string>} options.commitFinal
+ * @param {(message: any) => string | undefined} [options.getRepair]
+ * @param {(leafId: string, message: any, repair?: string) => Promise<string>} options.commitFinal
  */
 export const runAgenticTurn = async ({
   leafId,
@@ -36,6 +37,7 @@ export const runAgenticTurn = async ({
   getToolCalls,
   runTools,
   commitStep,
+  getRepair,
   commitFinal,
 }) => {
   (Number.isInteger(maxRounds) && maxRounds > 0) ||
@@ -63,19 +65,23 @@ export const runAgenticTurn = async ({
     }
     const calls = getToolCalls(outcome.message);
     if (calls.length === 0) {
+      const repair = getRepair?.(outcome.message);
       // eslint-disable-next-line no-await-in-loop
-      currentLeafId = await commitFinal(currentLeafId, outcome.message);
-      return harden({
-        answered: true,
-        exhausted: false,
-        leafId: currentLeafId,
-        message: outcome.message,
-      });
+      currentLeafId = await commitFinal(currentLeafId, outcome.message, repair);
+      if (!repair) {
+        return harden({
+          answered: true,
+          exhausted: false,
+          leafId: currentLeafId,
+          message: outcome.message,
+        });
+      }
+    } else {
+      // eslint-disable-next-line no-await-in-loop
+      const results = await runTools(calls, tools, round);
+      // eslint-disable-next-line no-await-in-loop
+      currentLeafId = await commitStep(currentLeafId, outcome.message, results);
     }
-    // eslint-disable-next-line no-await-in-loop
-    const results = await runTools(calls, tools, round);
-    // eslint-disable-next-line no-await-in-loop
-    currentLeafId = await commitStep(currentLeafId, outcome.message, results);
   }
   return harden({
     answered: false,

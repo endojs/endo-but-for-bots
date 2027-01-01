@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@ax-llm/ax": "21.0.14"
+  }
+}

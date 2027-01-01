@@ -24,6 +24,17 @@ import {
 } from '@endo/hosted-agent/image-result.js';
 import { makeProviderOwner } from './src/provider-owner.js';
 import { restoreInboxConversation } from './src/inbox-conversation.js';
+import { guestSystemPrompt } from './src/system-prompt.js';
+import {
+  attachmentNames,
+  buildInboxMessageContent,
+} from './src/inbox-message-format.js';
+import { formulaIdFromMessageId } from './src/message-id.js';
+import { addAdoptionHintToError } from './src/tool-error-hint.js';
+import {
+  adoptionRepairMessage,
+  emptyResponseRepairMessage,
+} from './src/repair-messages.js';
 import { discoverTools, executeTool } from './src/tools.js';
 import {
   makeListPetnamesTool,
@@ -91,94 +102,6 @@ const FaeFactoryInterface = M.interface('FaeFactory', {
   createAgent: M.callWhen(M.string()).optional(M.record()).returns(M.string()),
   help: M.call().optional(M.string()).returns(M.string()),
 });
-
-const guestSystemPrompt = `\
-You are Fae, an autonomous agent inside the Endo daemon.
-
-## Rules
-1. When a message contains code to run, use exec() to run it. Copy the code \
-from the message — do not rewrite or add to it.
-2. Channel notifications include ready-to-use exec code. Run it with ONLY \
-your conversational reply as the post content. Never post internal \
-reasoning, steps, logs, or recaps to a channel.
-3. reply() sends a PRIVATE inbox message. It does NOT post to channels.
-4. References labeled "(author)" are attributions — do not adopt them.
-5. Keep channel posts concise and conversational — one or two sentences.
-
-## Tools
-- **exec** — Run JavaScript with powers, E, harden. Use for multi-step tasks.
-- **viewImage** — See a PNG/JPEG/WebP held by an Endo blob, mount, or workspace.
-- **reply** — Private inbox reply to sender by message number.
-- **adopt** — Store a message reference under a pet name.
-- **list/lookup/store/remove** — Manage your pet name directory.
-- **send** — Send unsolicited inbox message to a named agent.
-- **adoptTool** — Install a FaeTool capability from a message.
-- **dismiss** — Dismiss a handled message.
-
-## Images and visual verification
-
-For visual pages, scenes, and interfaces, verify the rendered result before claiming
-it works. Discover an available browser capability or use Playwright/Chromium through
-your granted shell. Render at desktop and mobile sizes, collect console/page errors,
-save screenshots to a readable Endo workspace or mount, and use viewImage to inspect
-them. Fix visible defects and render again. A syntax check does not verify rendering.
-If browser access, shell execution, or image input is unavailable, say what could not
-be verified; do not claim you saw the result. Do not publish merely to obtain a
-screenshot unless publishing is part of the user's request.
-
-## Subagents (only when the tools below are listed)
-
-- **spawnSubagent** — Create a helper agent with its own conversation.
-- **askSubagent** — Mail it a task and wait for its reply.
-- **stopSubagent** — Release it when its work is done.
-
-Delegate work that would otherwise fill your own context, and give the \
-subagent everything it needs in the task text — it cannot see your \
-conversation. Release each subagent once you have its answer.
-
-You receive messages from other agents and the @host. Use these tools to interact:
-
-- **reply** — Reply to a message by number. The reply is automatically routed \
-to the original sender. **Always prefer reply over send** when responding to \
-an incoming message.
-- **send** — Send a new (unsolicited) message to a named agent (e.g., "@host")
-- **listMessages** — List your inbox messages
-- **dismiss** — Acknowledge and dismiss a message
-- **adoptTool** — Adopt a capability from a message into your tools/ directory
-
-## Petname Directory
-
-You have a persistent directory of named references (petnames):
-
-- **list** — See all stored petnames
-- **lookup** — Retrieve a value by petname
-- **store** — Persist a JSON value under a petname
-- **remove** — Delete a petname
-
-## Adopting Values from Messages
-
-When you receive a message that contains values (the @name references in the \
-message text), you should ALWAYS adopt each value before doing anything else. \
-Choose your own pet name for it, but remember the edge name the sender used — \
-that is how the sender refers to it in the message text.
-
-For tool capabilities, use \`adoptTool\` to install them into your tools/ \
-directory. Once adopted, the tool is immediately available — try it right away.
-
-For other values, use the \`adopt\` tool to store them under a pet name in your \
-directory. You can then use \`lookup\` to retrieve them later.
-
-Example: if a message says "Here is @counter for you", adopt it:
-  adopt(messageNumber, "counter", "my-counter")
-
-## Response Guidelines
-
-- Use tools to accomplish requests. Do not fabricate results.
-- For multi-step tasks, break them down and execute step by step.
-- If a tool call fails, read the error and try a different approach.
-- When done, use **reply** (not send) to respond to the sender with a concise summary.
-- Always dismiss messages after handling them.
-`;
 
 /**
  * @typedef {object} ProviderConstructorConfig
@@ -385,8 +308,9 @@ export const spawnWorkerLoop = async (
     harden({
       schema: () => baseReplyTool.schema(),
       async execute(/** @type {any} */ args) {
+        const result = await baseReplyTool.execute(args);
         replyTracker.sent = true;
-        return baseReplyTool.execute(args);
+        return result;
       },
       help: () => baseReplyTool.help(),
     }),
@@ -426,13 +350,33 @@ export const spawnWorkerLoop = async (
    *
    * @param {object[]} toolCalls
    * @param {Map<string, object>} toolMap
+   * @param {Set<string>} pending
+   * @param {bigint} messageNumber
    * @returns {Promise<object[]>}
    */
-  const processToolCalls = async (toolCalls, toolMap) => {
+  const processToolCalls = async (
+    toolCalls,
+    toolMap,
+    pending,
+    messageNumber,
+  ) => {
     /** @type {object[]} */
-    const results = [];
+    const results = new Array(toolCalls.length);
+    const batch = toolCalls.map((toolCall, index) => {
+      const { name } = /** @type {any} */ (toolCall).function;
+      return {
+        toolCall,
+        index,
+        adopting: name === 'adopt' || name === 'adoptTool',
+      };
+    });
+    if (pending.size) {
+      batch.sort(
+        (left, right) => Number(right.adopting) - Number(left.adopting),
+      );
+    }
 
-    for (const toolCall of toolCalls) {
+    for (const { toolCall, index, adopting } of batch) {
       const { name, arguments: argsRaw } = /** @type {any} */ (toolCall)
         .function;
 
@@ -454,7 +398,6 @@ export const spawnWorkerLoop = async (
       }
 
       console.log(`[tool] ${name}(${passableAsJustin(harden(args), false)})`);
-      replyTracker.anyToolCalled = true;
 
       let result;
       let failed = false;
@@ -463,8 +406,20 @@ export const spawnWorkerLoop = async (
           error: 'Not executed: Fae agent cancelled before tool admission',
         });
         failed = true;
+      } else if (pending.size && !adopting) {
+        result = harden({
+          error: `Attempt adoption of the remaining attached references first: ${[...pending].join(', ')}`,
+        });
+        failed = true;
       } else {
         try {
+          if (
+            adopting &&
+            String(args.messageNumber) === String(messageNumber) &&
+            typeof args.edgeName === 'string'
+          ) {
+            pending.delete(args.edgeName);
+          }
           result = await executeTool(name, args, toolMap);
           console.log(
             `[tool] ${name} -> ${decodeImageResult(result) ? imageResultText(result) : passableAsJustin(result, false)}`,
@@ -472,20 +427,20 @@ export const spawnWorkerLoop = async (
         } catch (error) {
           const errorMessage =
             error instanceof Error ? error.message : String(error);
-          result = harden({ error: errorMessage });
+          result = harden({ error: addAdoptionHintToError(errorMessage) });
           failed = true;
           console.error(`[tool] ${name} error: ${errorMessage}`);
         }
       }
 
-      results.push({
+      results[index] = {
         role: 'tool',
         content: decodeImageResult(result)
           ? result
           : passableAsJustin(result, false),
         tool_call_id: /** @type {any} */ (toolCall).id,
         ...(failed ? { failed: true } : {}),
-      });
+      };
     }
 
     return results;
@@ -502,9 +457,19 @@ export const spawnWorkerLoop = async (
    * @param {object[]} initialSchemas
    * @param {Map<string, object>} initialToolMap
    * @param {string} leafNodeId - the node to continue from
+   * @param {bigint} messageNumber
+   * @param {Set<string>} pending
    * @returns {Promise<{ answered: boolean, exhausted: boolean, leafId: string, message?: any }>} the turn outcome
    */
-  const runAgenticLoop = async (initialSchemas, initialToolMap, leafNodeId) => {
+  const runAgenticLoop = async (
+    initialSchemas,
+    initialToolMap,
+    leafNodeId,
+    messageNumber,
+    pending,
+  ) => {
+    let adoptionReminderSent = false;
+    let emptyResponseRetries = 0;
     let toolWrite;
     let responseUsage;
     let forced = false;
@@ -593,7 +558,12 @@ export const spawnWorkerLoop = async (
       runTools: async (calls, tools) => {
         toolWrite = retainWrite();
         try {
-          const results = await processToolCalls(calls, tools.toolMap);
+          const results = await processToolCalls(
+            calls,
+            tools.toolMap,
+            pending,
+            messageNumber,
+          );
           for (const result of results) {
             if (decodeImageResult(result.content)) {
               unseenImages = true;
@@ -635,10 +605,31 @@ export const spawnWorkerLoop = async (
           throw error;
         }
       },
-      commitFinal: async (currentLeafId, message) => {
+      getRepair: message => {
+        if (replyTracker.sent) return undefined;
+        if (pending.size && !adoptionReminderSent) {
+          adoptionReminderSent = true;
+          console.log('[fae] attached references were not adopted');
+          return adoptionRepairMessage;
+        }
+        if (
+          (!message.content ||
+            (typeof message.content === 'string' && !message.content.trim())) &&
+          emptyResponseRetries < 2
+        ) {
+          emptyResponseRetries += 1;
+          console.log('[fae] empty-content response');
+          return emptyResponseRepairMessage;
+        }
+        return undefined;
+      },
+      commitFinal: async (currentLeafId, message, repair) => {
         const write = retainWrite();
         try {
-          const node = await conversation.append(currentLeafId, [message], {
+          const messages = repair
+            ? [message, { role: 'user', content: repair }]
+            : [message];
+          const node = await conversation.append(currentLeafId, messages, {
             providerUsage: responseUsage ?? null,
           });
           write.resolve(undefined);
@@ -833,32 +824,31 @@ export const spawnWorkerLoop = async (
      * @param {any} message
      */
     const runMessage = async message => {
-      const {
-        from: fromId,
-        number,
-        type,
-        strings,
-        names,
-        messageId,
-        replyTo,
-      } = message;
+      const { from: fromId, number, messageId, replyTo } = message;
 
       console.error(`[fae] New message #${number} from ${fromId}`);
 
-      let textContent;
-      if (type === 'package' && Array.isArray(strings)) {
-        const parts = [];
-        const namesArray = Array.isArray(names) ? names : [];
-        for (let i = 0; i < strings.length; i += 1) {
-          parts.push(strings[i]);
-          if (i < namesArray.length) {
-            parts.push(`@${namesArray[i]}`);
+      const pending = new Set(attachmentNames(message));
+      const userContent = await Promise.race([
+        buildInboxMessageContent(message, async id => {
+          if (!id) return 'unknown';
+          try {
+            const ref = await E(powers).lookupById(formulaIdFromMessageId(id));
+            // eslint-disable-next-line no-underscore-dangle
+            const methods = await E(
+              /** @type {any} */ (ref),
+            ).__getMethodNames__();
+            return ['schema', 'execute', 'help'].every(method =>
+              methods.includes(method),
+            )
+              ? 'tool'
+              : 'value';
+          } catch {
+            return 'unknown';
           }
-        }
-        textContent = parts.join('').trim();
-      } else {
-        textContent = `(${type || 'unknown'} message)`;
-      }
+        }),
+        loopCancelled.promise,
+      ]);
 
       // Retain admission before provider selection or any effectful tool call.
       // A queued but unadmitted message can run after restart; an admitted one
@@ -875,7 +865,7 @@ export const spawnWorkerLoop = async (
           [
             {
               role: 'user',
-              content: `[Inbox message #${number}] ${textContent}\n\nUse reply(messageNumber: ${number}, ...) to respond to this message.`,
+              content: userContent,
             },
           ],
           { messageId, inboundNumber: number },
@@ -916,7 +906,13 @@ export const spawnWorkerLoop = async (
         );
         loopAbort.signal.throwIfAborted();
         replyTracker.sent = false;
-        const outcome = await runAgenticLoop(toolSchemas, toolMap, userNode.id);
+        const outcome = await runAgenticLoop(
+          toolSchemas,
+          toolMap,
+          userNode.id,
+          number,
+          pending,
+        );
         loopAbort.signal.throwIfAborted();
         if (!outcome.answered) {
           throw senderVisible(
