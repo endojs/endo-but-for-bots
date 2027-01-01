@@ -124,6 +124,9 @@ impl Interp {
         // slot. ironhorse holds the wrapped primitive in the side table, so
         // the slot's cost is metered here explicitly.
         self.meter.tick_slot_alloc();
+        // Wrapper metadata is read through shared borrows by the exotic
+        // index and descriptor paths. Keep its backing string flat.
+        let prim = self.flat_slot(prim);
         self.wrapper_data.insert(inst, prim);
         if self.strict {
             self.slots.get_mut(inst).flag |= XS_DONT_PATCH_FLAG;
@@ -157,6 +160,9 @@ impl Interp {
         {
             self.slots.get_mut(inst).value = Payload::Reference(proto);
         }
+        // Wrapper metadata is read through shared borrows by the exotic
+        // index and descriptor paths. Keep its backing string flat.
+        let prim = self.flat_slot(prim);
         self.wrapper_data.insert(inst, prim);
         Slot::of(Kind::Reference, Payload::Reference(inst))
     }
@@ -188,9 +194,6 @@ impl Interp {
         if primitive.kind == Kind::Symbol {
             return Err(self.catchable_type_error_msg("cannot coerce symbol to string".into()));
         }
-        if let Payload::String(off) = primitive.value {
-            return Ok(self.str_units(off));
-        }
         Ok(self.to_string_units_metered(primitive))
     }
 
@@ -212,21 +215,26 @@ impl Interp {
     /// Symbol slot, or a String slot) rather than an interned id, so the bucket
     /// preserves the key for a later `CreateDataPropertyOrThrow`.
     pub(super) fn to_property_key_slot(&mut self, code: &[u8], key: Slot) -> Result<Slot, Step> {
-        if key.kind == Kind::Symbol {
-            return Ok(key);
-        }
-        let prim = self.to_primitive(code, key, true)?;
-        if prim.kind == Kind::Symbol {
-            return Ok(prim);
-        }
-        Ok(self.to_string_slot_metered(prim))
+        self.to_property_key(code, key)
     }
 
     /// Strict equality (`===`) with chunk-aware string comparison: two heap
     /// strings are equal iff their UTF-16BE content matches (the free
     /// [`strict_equals`] compares only primitive/reference kinds and treats
     /// two strings as unequal because it cannot see the chunk arena).
-    pub(super) fn strict_equal(&self, a: &Slot, b: &Slot) -> bool {
+    pub(super) fn strict_equal(&mut self, a: &Slot, b: &Slot) -> bool {
+        if a.kind == Kind::String && b.kind == Kind::String {
+            if self.str_slot_len(a) != self.str_slot_len(b) {
+                return false;
+            }
+            let (a, b) = (self.flat_slot(*a), self.flat_slot(*b));
+            return self.strict_equal_flat(&a, &b);
+        }
+        self.strict_equal_flat(a, b)
+    }
+
+    /// Collection keys are already flat when compared under the index borrow.
+    pub(super) fn strict_equal_flat(&self, a: &Slot, b: &Slot) -> bool {
         match (a.value, b.value) {
             (Payload::String(x), Payload::String(y)) => {
                 // Two-chunk read: only through the arena's guarded
@@ -247,7 +255,7 @@ impl Interp {
 
     /// SameValueZero (`includes`): strict equality except `NaN` equals `NaN`
     /// (and `+0`/`-0` are equal, which strict equality already gives).
-    pub(super) fn same_value_zero(&self, a: &Slot, b: &Slot) -> bool {
+    pub(super) fn same_value_zero(&mut self, a: &Slot, b: &Slot) -> bool {
         if let (Some(x), Some(y)) = (numeric_of(a), numeric_of(b)) {
             if x.is_nan() && y.is_nan() {
                 return true;
@@ -423,7 +431,7 @@ impl Interp {
     #[inline]
     pub(super) fn truthy(&self, s: &Slot) -> bool {
         match s.value {
-            Payload::String(off) => !self.str_content(off).is_empty(),
+            Payload::String(_) | Payload::Rope(_) => self.str_slot_len(s) != Some(0),
             // ToBoolean(bigint): `0n` is falsy, every other BigInt truthy.
             Payload::BigInt(off) => {
                 let (_, mag) = self.read_bigint(off);
@@ -567,6 +575,7 @@ impl Interp {
             b_value
         };
         self.stack.truncate(n - 2);
+        let (a, b) = (self.flat_slot(a), self.flat_slot(b));
         if a.kind == Kind::String && b.kind == Kind::String {
             if let (Payload::String(x), Payload::String(y)) = (a.value, b.value) {
                 let r = {
@@ -664,13 +673,14 @@ impl Interp {
     /// the string is read with `StringToBigInt`, and one that is not an
     /// integer literal is never equal. Like the relational comparison, the
     /// exact values are compared without allocating the parsed BigInt.
-    fn bigint_string_loose_eq(&self, a: Slot, b: Slot) -> bool {
+    fn bigint_string_loose_eq(&mut self, a: Slot, b: Slot) -> bool {
         let (big, string) = if a.kind == Kind::BigInt {
             (a, b)
         } else {
             (b, a)
         };
-        let (Payload::BigInt(x), Payload::String(y)) = (big.value, string.value) else {
+        let (Payload::BigInt(x), Payload::String(y)) = (big.value, self.flat_slot(string).value)
+        else {
             return false;
         };
         let text = self.str_scalar_text(y);
@@ -712,14 +722,7 @@ impl Interp {
             }
         }
         let eq = match (a.kind, b.kind) {
-            (Kind::String, Kind::String) => match (a.value, b.value) {
-                (Payload::String(x), Payload::String(y)) => {
-                    // Two-chunk read: only through the arena's guarded
-                    // comparison (lazy-heap borrow discipline).
-                    self.chunks.compare_payloads(x, y) == std::cmp::Ordering::Equal
-                }
-                _ => false,
-            },
+            (Kind::String, Kind::String) => self.strict_equal(&a, &b),
             // A string is never `==`/`===` to null/undefined.
             (Kind::String, Kind::Null)
             | (Kind::String, Kind::Undefined)
@@ -729,7 +732,7 @@ impl Interp {
                 if strict {
                     false
                 } else {
-                    let x = match a.value {
+                    let x = match self.flat_slot(a).value {
                         Payload::String(off) => self.str_number(off),
                         _ => f64::NAN,
                     };
@@ -742,7 +745,7 @@ impl Interp {
                     false
                 } else {
                     let x = to_number(&a);
-                    let y = match b.value {
+                    let y = match self.flat_slot(b).value {
                         Payload::String(off) => self.str_number(off),
                         _ => f64::NAN,
                     };
@@ -994,7 +997,7 @@ impl Interp {
         let primitive = self.to_primitive(code, value, false)?;
         match primitive.kind {
             Kind::Integer | Kind::Number => Ok(primitive),
-            Kind::String => match primitive.value {
+            Kind::String => match self.flat_slot(primitive).value {
                 Payload::String(off) => Ok(math_to_integer(self.str_number(off))),
                 _ => unreachable!(),
             },

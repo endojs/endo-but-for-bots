@@ -124,7 +124,7 @@ daemon discovers it as an active transport.
 
 ```bash
 # Store the listen address so the network module can find it
-yarn exec endo store --text "127.0.0.1:8940" --name tcp-listen-addr
+yarn exec endo store --text --literal "127.0.0.1:8940" --name tcp-listen-addr
 
 # Install the network as an unconfined module (needs Node.js access for `net`)
 yarn exec endo make --UNCONFINED packages/daemon/src/networks/tcp-netstring.js --powers @agent --name network-service
@@ -227,7 +227,7 @@ By default the transport binds an ephemeral local TCP port. To pin a
 listen address, store it under `ocapn-listen-addr` before installing:
 
 ```bash
-yarn exec endo store --text "127.0.0.1:8950" --name ocapn-listen-addr
+yarn exec endo store --text --literal "127.0.0.1:8950" --name ocapn-listen-addr
 ```
 
 After this step, each daemon advertises an `ocapn+noise+tcp://`

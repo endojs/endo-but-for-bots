@@ -184,7 +184,14 @@ pub fn collect_full(
         while let Some(idx) = worklist.pop() {
             // Collect edges first (immutable borrow), then mark (mutable).
             let mut edges: Vec<SlotIndex> = Vec::new();
-            slots.get(idx).each_ref_slot(|e| edges.push(e));
+            let slot = slots.get(idx);
+            // A rope's children are chunk-to-chunk edges this roster cannot
+            // see and the compactor cannot rewrite; the crank-end walk
+            // flattens every rope before a collection is admitted
+            // (designs/ironhorse-string-ropes.md § Invariants the arena
+            // imposes).
+            debug_assert!(!slot.is_rope(), "gc: rope string in slot {idx:?}");
+            slot.each_ref_slot(|e| edges.push(e));
             hooks.extra_edges(idx, &mut |e| edges.push(e));
             for e in edges {
                 if slots.mark(e) {

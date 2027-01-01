@@ -1151,13 +1151,11 @@ impl Interp {
     pub(in crate::interp) fn string_property_get(
         &mut self,
         code: &[u8],
-        off: crate::value::ChunkOffset,
         id: u16,
         receiver: Slot,
     ) -> Result<Slot, Step> {
         if Some(id) == self.length_id {
-            // `length` is O(1) over UTF-16 storage: half the stored byte payload.
-            return Ok(Slot::integer(self.str_len(off) as i32));
+            return Ok(Slot::integer(self.str_slot_len(&receiver).unwrap() as i32));
         }
         let proto = self.string_proto;
         if proto.is_null() {

@@ -6,7 +6,7 @@ impl Interp {
     /// boxed `String` wrapper. Returns `None` for other receivers;
     /// `string_this_units` rejects nullish receivers and performs observable
     /// ToString conversion for the others.
-    pub(in crate::interp) fn string_receiver_units(&self, this: Slot) -> Option<Vec<u16>> {
+    pub(in crate::interp) fn string_receiver_units(&mut self, this: Slot) -> Option<Vec<u16>> {
         self.string_receiver_offset(this)
             .map(|off| self.str_units(off))
     }
@@ -14,8 +14,8 @@ impl Interp {
     /// Retain an immutable string's arena address rather than materializing it.
     /// Primitive and boxed-string receivers follow the same branding path as
     /// `string_receiver_units`; other receivers still use its ToString path.
-    fn string_receiver_offset(&self, this: Slot) -> Option<crate::value::ChunkOffset> {
-        match this.value {
+    fn string_receiver_offset(&mut self, this: Slot) -> Option<crate::value::ChunkOffset> {
+        match self.flat_slot(this).value {
             Payload::String(off) => Some(off),
             Payload::Reference(r) => match self.wrapper_data.get(&r).map(|s| s.value) {
                 Some(Payload::String(off)) => Some(off),
@@ -243,7 +243,7 @@ impl Interp {
         } else {
             this
         };
-        let offset = branded.or(match primitive.value {
+        let offset = branded.or_else(|| match self.flat_slot(primitive).value {
             Payload::String(off) => Some(off),
             _ => None,
         });

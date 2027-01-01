@@ -22,7 +22,7 @@ impl Interp {
                 "Intl: locale must be a string or string-convertible object".into(),
             ));
         }
-        match primitive.value {
+        match self.flat_slot(primitive).value {
             Payload::String(off) => self.str_scalar_text(off).ok_or_else(|| {
                 self.catchable_range_error_msg("Intl: locale contains an unpaired surrogate".into())
             }),
@@ -814,7 +814,7 @@ impl Interp {
     /// list of many references to one long string exhaust host memory before
     /// a later non-String element threw.
     fn list_element_string(&mut self, value: Slot) -> Result<crate::value::ChunkOffset, Step> {
-        match value.value {
+        match self.flat_slot(value).value {
             Payload::String(off) if value.kind == Kind::String => Ok(off),
             _ => Err(self
                 .catchable_type_error_msg("Intl.ListFormat: list elements must be strings".into())),
@@ -835,7 +835,7 @@ impl Interp {
             return Ok(StringList::Values(Vec::new()));
         }
         if iterable.kind == Kind::String {
-            if let Payload::String(off) = iterable.value {
+            if let Payload::String(off) = self.flat_slot(iterable).value {
                 // Each code point is one element; they are read in order from
                 // this one copy rather than kept as a vector apiece.
                 return Ok(StringList::CodePoints(self.str_units(off)));
@@ -959,7 +959,7 @@ impl Interp {
                     "Intl.ListFormat: list elements must be strings".into(),
                 ));
             }
-            let s = match value.value {
+            let s = match self.flat_slot(value).value {
                 Payload::String(off) => off,
                 _ => {
                     return Err(self.catchable_type_error_msg(

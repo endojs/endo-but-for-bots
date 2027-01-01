@@ -889,7 +889,7 @@ impl Interp {
                 None => self.mop_get(code, target, name_id, target_slot)?,
             }
         };
-        let name_chunk = match target_name.value {
+        let name_chunk = match self.flat_slot(target_name).value {
             Payload::String(off) if target_name.kind == Kind::String => Some(off),
             _ => None,
         };
@@ -1022,7 +1022,7 @@ impl Interp {
             DefinedKey::Index(index) => units.extend(index.to_string().encode_utf16()),
             DefinedKey::Id(id) => match self.symbol_key_ids.descriptor(id) {
                 Some(descriptor) => {
-                    if let Payload::String(off) = self.slots.get(descriptor).value {
+                    if let Payload::String(off) = self.flat_slot(self.slots.get(descriptor)).value {
                         units.push(u16::from(b'['));
                         units.extend(self.str_units(off));
                         units.push(u16::from(b']'));

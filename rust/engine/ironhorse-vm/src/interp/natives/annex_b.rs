@@ -185,7 +185,7 @@ impl Interp {
         };
         self.charge_and_check(0)?;
         let string = self.to_string_slot(code, value)?;
-        let Payload::String(off) = string.value else {
+        let Payload::String(off) = self.flat_slot(string).value else {
             unreachable!("ToString returned a non-string slot");
         };
         let len = self.str_len(off);

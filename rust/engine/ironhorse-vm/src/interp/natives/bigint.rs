@@ -19,7 +19,7 @@ impl Interp {
                 .expect("a BigInt primitive reduces to its low 64 bits")),
             Kind::Boolean => Ok(matches!(primitive.value, Payload::Boolean(true)) as u64),
             Kind::String => {
-                let text = match primitive.value {
+                let text = match self.flat_slot(primitive).value {
                     Payload::String(off) => self
                         .str_scalar_text(off)
                         .ok_or_else(|| self.catchable_syntax_error())?,
@@ -196,7 +196,7 @@ impl Interp {
                 vec![u32::from(matches!(primitive.value, Payload::Boolean(true)))],
             )),
             Kind::String => {
-                let text = match primitive.value {
+                let text = match self.flat_slot(primitive).value {
                     Payload::String(off) => self
                         .str_scalar_text(off)
                         .ok_or_else(|| self.catchable_syntax_error())?,
