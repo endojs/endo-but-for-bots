@@ -31,8 +31,8 @@ intl402/NumberFormat/constructor-options-roundingMode-invalid.js sloppy skip:ora
 intl402/NumberFormat/constructor-options-roundingMode-invalid.js strict skip:oracle-host-missing-global:Intl
 intl402/NumberFormat/constructor-options-throwing-getters.js sloppy skip:oracle-host-missing-global:Intl
 intl402/NumberFormat/constructor-options-throwing-getters.js strict skip:oracle-host-missing-global:Intl
-intl402/NumberFormat/constructor-options-toobject.js sloppy skip:oracle-host-missing-global:Intl
-intl402/NumberFormat/constructor-options-toobject.js strict skip:oracle-host-missing-global:Intl
+intl402/NumberFormat/constructor-options-toobject.js sloppy skip:oracle-host-missing-intl
+intl402/NumberFormat/constructor-options-toobject.js strict skip:oracle-host-missing-intl
 intl402/NumberFormat/constructor-order.js sloppy skip:oracle-host-missing-global:Intl
 intl402/NumberFormat/constructor-order.js strict skip:oracle-host-missing-global:Intl
 intl402/NumberFormat/constructor-roundingIncrement-invalid.js sloppy skip:oracle-host-missing-global:Intl

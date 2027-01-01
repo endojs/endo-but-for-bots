@@ -222,7 +222,7 @@ impl Interp {
                         .unwrap_or_else(|| "false".to_string()),
                     ignore_punctuation: false,
                 };
-                if let Payload::Reference(options) = options_arg.value {
+                if let Some(options) = self.intl_coerce_options_to_object(options_arg)? {
                     self.apply_collator_options(code, options, &mut data)?;
                 }
                 let inst = self
@@ -296,7 +296,7 @@ impl Interp {
                 let proto =
                     self.derived_construct_prototype(code, new_target, derived_native_construct)?;
                 let resolved = self.intl_resolve_locale(code, locale_arg)?;
-                let options = self.intl_get_options_object(options_arg)?;
+                let options = self.intl_coerce_options_to_object(options_arg)?;
                 if let Some(opts) = options {
                     self.intl_get_option_enum(
                         code,
@@ -2720,6 +2720,26 @@ impl Interp {
             }
             NativeMethod::IntlSupportedLocalesOf => {
                 let locales = self.intl_locale_list(code, arg0)?;
+                // ECMA-402 9.2.10 SupportedLocales: CoerceOptionsToObject,
+                // then GetOption(localeMatcher), after the locale list. Lookup
+                // and best fit agree on the frozen data profile.
+                let options_arg = if argc > 1 {
+                    self.stack
+                        .get(base + 5)
+                        .copied()
+                        .unwrap_or_else(Slot::undefined)
+                } else {
+                    Slot::undefined()
+                };
+                if let Some(opts) = self.intl_coerce_options_to_object(options_arg)? {
+                    self.intl_get_option_enum(
+                        code,
+                        opts,
+                        "localeMatcher",
+                        &["lookup", "best fit"],
+                        "best fit",
+                    )?;
+                }
                 let values = locales
                     .iter()
                     .filter(|locale| locale_is_supported(locale))

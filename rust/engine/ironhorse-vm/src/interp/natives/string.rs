@@ -662,7 +662,7 @@ impl Interp {
                     ignore_punctuation: false,
                 };
                 if let Some(options) =
-                    self.intl_get_options_object(argn(2).unwrap_or_else(Slot::undefined))?
+                    self.intl_coerce_options_to_object(argn(2).unwrap_or_else(Slot::undefined))?
                 {
                     self.apply_collator_options(code, options, &mut data)?;
                 }

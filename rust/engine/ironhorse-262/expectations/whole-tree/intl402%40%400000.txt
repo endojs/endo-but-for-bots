@@ -37,8 +37,8 @@ intl402/supportedLocalesOf-taint-Array-2.js sloppy skip:oracle-host-missing-intl
 intl402/supportedLocalesOf-taint-Array-2.js strict skip:oracle-host-missing-intl
 intl402/supportedLocalesOf-taint-Array.js sloppy skip:oracle-host-missing-intl
 intl402/supportedLocalesOf-taint-Array.js strict skip:oracle-host-missing-intl
-intl402/supportedLocalesOf-test-option-localeMatcher.js sloppy skip:oracle-host-missing-global:Intl
-intl402/supportedLocalesOf-test-option-localeMatcher.js strict skip:oracle-host-missing-global:Intl
+intl402/supportedLocalesOf-test-option-localeMatcher.js sloppy skip:oracle-host-missing-intl
+intl402/supportedLocalesOf-test-option-localeMatcher.js strict skip:oracle-host-missing-intl
 intl402/supportedLocalesOf-throws-if-element-not-string-or-object.js sloppy skip:oracle-host-missing-intl
 intl402/supportedLocalesOf-throws-if-element-not-string-or-object.js strict skip:oracle-host-missing-intl
 intl402/supportedLocalesOf-unicode-extensions-ignored.js sloppy skip:oracle-host-missing-intl
