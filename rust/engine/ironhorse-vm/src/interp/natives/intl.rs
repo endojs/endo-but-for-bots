@@ -176,35 +176,56 @@ impl Interp {
             }
             locale.region = Some(region.to_ascii_uppercase());
         }
-        for (option, key, allowed) in [
-            ("calendar", "ca", &[][..]),
-            ("collation", "co", &[][..]),
-            ("hourCycle", "hc", &["h11", "h12", "h23", "h24"][..]),
-            ("caseFirst", "kf", &["upper", "lower", "false"][..]),
-            ("numberingSystem", "nu", &[][..]),
-            (
-                "firstDayOfWeek",
-                "fw",
-                &["mon", "tue", "wed", "thu", "fri", "sat", "sun"][..],
-            ),
-        ] {
-            if let Some(value) = self.intl_option_string(code, options, option)? {
-                let value = value.to_ascii_lowercase();
-                if !valid_unicode_type(&value)
-                    || (!allowed.is_empty() && !allowed.contains(&value.as_str()))
-                {
-                    return Err(self.catchable_range_error_msg(format!(
-                        "Intl.Locale: invalid {option} option"
-                    )));
-                }
-                locale.unicode.insert(key.to_string(), value);
-            }
+        if let Some(variants) = self.intl_option_string(code, options, "variants")? {
+            locale.variants = locale::locale_variants(&variants).ok_or_else(|| {
+                self.catchable_range_error_msg("Intl.Locale: invalid variants option".into())
+            })?;
         }
-        if let Some(numeric) = self.intl_option_bool(code, options, "numeric")? {
-            locale.unicode.insert(
-                "kn".to_string(),
-                if numeric { "true" } else { "false" }.to_string(),
-            );
+        locale::canonicalize_base(locale);
+
+        // GetOption can run user code. Validate each value before reading
+        // the next, including numeric between caseFirst and numberingSystem.
+        for (option, key) in [
+            ("calendar", "ca"),
+            ("collation", "co"),
+            ("firstDayOfWeek", "fw"),
+            ("hourCycle", "hc"),
+            ("caseFirst", "kf"),
+            ("numeric", "kn"),
+            ("numberingSystem", "nu"),
+        ] {
+            let value = if key == "kn" {
+                self.intl_option_bool(code, options, option)?
+                    .map(|v| v.to_string())
+            } else {
+                self.intl_option_string(code, options, option)?
+            };
+            let Some(value) = value else { continue };
+            // WeekdayToString maps the numeric spellings. Other values
+            // need only be well-formed Unicode types.
+            let value = match (key, value.as_str()) {
+                ("fw", "0" | "7") => "sun",
+                ("fw", "1") => "mon",
+                ("fw", "2") => "tue",
+                ("fw", "3") => "wed",
+                ("fw", "4") => "thu",
+                ("fw", "5") => "fri",
+                ("fw", "6") => "sat",
+                (_, text) => text,
+            };
+            let valid = match key {
+                "hc" => matches!(value, "h11" | "h12" | "h23" | "h24"),
+                "kf" => matches!(value, "upper" | "lower" | "false"),
+                _ => valid_unicode_type(value),
+            };
+            if !valid {
+                return Err(
+                    self.catchable_range_error_msg(format!("Intl.Locale: invalid {option} option"))
+                );
+            }
+            locale
+                .unicode
+                .insert(key.to_string(), locale::canonical_unicode_type(key, value));
         }
         Ok(())
     }

@@ -153,6 +153,13 @@ impl Interp {
                 let proto =
                     self.derived_construct_prototype(code, new_target, derived_native_construct)?;
                 let text = self.intl_locale_argument(code, source)?;
+                // Intl.Locale applies ToObject to a supplied options value
+                // before validating the tag. This also boxes primitives.
+                let options = if options_arg.kind == Kind::Undefined {
+                    None
+                } else {
+                    Some(self.array_to_object(options_arg)?)
+                };
                 let mut locale = match canonicalize_locale(&text) {
                     Some(locale) => locale,
                     None => {
@@ -161,7 +168,11 @@ impl Interp {
                         )
                     }
                 };
-                if let Payload::Reference(options) = options_arg.value {
+                if let Some(Slot {
+                    value: Payload::Reference(options),
+                    ..
+                }) = options
+                {
                     self.apply_locale_options(code, options, &mut locale)?;
                 }
                 locale.tag = locale_to_tag(&locale);
@@ -179,7 +190,7 @@ impl Interp {
                 let locale = self
                     .intl_first_locale(code, locale_arg)?
                     .unwrap_or_else(|| "en".to_string());
-                let locale = match canonicalize_locale(&locale) {
+                let mut locale = match canonicalize_locale(&locale) {
                     Some(locale) => locale,
                     None => {
                         return Err(
@@ -187,8 +198,15 @@ impl Interp {
                         )
                     }
                 };
+                // ResolveLocale inserts only the Collator's relevant Unicode
+                // keys. Attributes, other extensions and private use belong
+                // to the requested tag, not to the resolved locale.
+                locale.tag.clear();
+                locale
+                    .unicode
+                    .retain(|key, _| matches!(key.as_str(), "co" | "kf" | "kn"));
                 let mut data = CollatorData {
-                    locale: supported_locale(&locale.tag),
+                    locale: supported_locale(&locale_to_tag(&locale)),
                     usage: "sort".to_string(),
                     sensitivity: "variant".to_string(),
                     collation: locale

@@ -62,3 +62,48 @@ fn an_invalid_locale_matcher_or_compact_display_is_a_range_error() {
         "search"
     );
 }
+
+#[test]
+fn locale_reads_the_language_id_before_the_extension_options() {
+    assert_eq!(
+        reads("new Intl.Locale('en', options)"),
+        "language,script,region,variants,calendar,collation,firstDayOfWeek,hourCycle,caseFirst,numeric,numberingSystem"
+    );
+}
+
+#[test]
+fn locale_replaces_the_variant_sequence_and_maps_weekdays() {
+    assert_eq!(
+        run("new Intl.Locale('en-fonipa-u-fw-fri', { variants: 'Rozaj-1994', firstDayOfWeek: 0 }).toString()"),
+        "en-1994-rozaj-u-fw-sun"
+    );
+    assert_eq!(
+        run("new Intl.Locale('de', { firstDayOfWeek: 'abc-def' }).firstDayOfWeek"),
+        "abc-def"
+    );
+}
+
+#[test]
+fn locale_rejects_malformed_overrides_before_reading_later_options() {
+    for option in [
+        "language: 'root'",
+        "variants: '1996-1996'",
+        "variants: 'Latn'",
+        "hourCycle: 'H12'",
+        "caseFirst: 'Upper'",
+    ] {
+        let source = format!(
+            "try {{ new Intl.Locale('en', {{ {option}, get numeric() {{ throw 'late'; }} }}); 'ok' }}
+             catch (e) {{ e.name }}"
+        );
+        assert_eq!(run(&source), "RangeError", "{option}");
+    }
+}
+
+#[test]
+fn locale_rejects_null_options_before_validating_the_tag() {
+    assert_eq!(
+        run("try { new Intl.Locale('bad_tag', null); } catch (e) { e.name }"),
+        "TypeError"
+    );
+}
