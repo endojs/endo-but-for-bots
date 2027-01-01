@@ -2101,6 +2101,23 @@ impl Interp {
             let f = self.alloc_named_method(method, name, arity);
             self.proto_methods.push((locale_proto, name, f));
         }
+        // ECMA-402 14.3.3 to 14.3.14: each component is an accessor of the
+        // prototype, `get <name>` with no setter, not a property the instance
+        // reads specially, so reflection and a guest redefinition see it.
+        for (index, name) in LOCALE_GETTERS.iter().enumerate() {
+            let getter = self.alloc_named_method(
+                NativeMethod::LocaleGetter(index as u8),
+                &format!("get {name}"),
+                0,
+            );
+            self.proto_accessors.push((
+                locale_proto,
+                ProtoAccessorKey::String(name),
+                getter,
+                None,
+                "Locale",
+            ));
+        }
         let resolved =
             self.alloc_named_method(NativeMethod::CollatorResolvedOptions, "resolvedOptions", 0);
         self.proto_methods

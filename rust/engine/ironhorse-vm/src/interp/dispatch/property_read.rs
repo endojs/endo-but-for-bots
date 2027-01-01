@@ -254,41 +254,6 @@ impl Interp {
                 }
             }
             Payload::Reference(inst)
-                if (obj.kind == Kind::Reference && self.locales.contains_key(&inst)) =>
-            {
-                let name = self
-                    .symbol_names
-                    .get(id.saturating_sub(1) as usize)
-                    .cloned()
-                    .unwrap_or_default();
-                let locale = self.locales[&inst].clone();
-                if name == "numeric" {
-                    Slot::boolean(locale.unicode.get("kn").map_or(false, |v| v == "true"))
-                } else {
-                    let (recognized, text) = match name.as_str().unwrap_or("") {
-                        "baseName" => (true, Some(locale_base_name(&locale))),
-                        "language" => (true, Some(locale.language)),
-                        "script" => (true, locale.script),
-                        "region" => (true, locale.region),
-                        "variants" => (true, Some(locale.variants.join("-"))),
-                        "calendar" => (true, locale.unicode.get("ca").cloned()),
-                        "caseFirst" => (true, locale.unicode.get("kf").cloned()),
-                        "collation" => (true, locale.unicode.get("co").cloned()),
-                        "firstDayOfWeek" => (true, locale.unicode.get("fw").cloned()),
-                        "hourCycle" => (true, locale.unicode.get("hc").cloned()),
-                        "numberingSystem" => (true, locale.unicode.get("nu").cloned()),
-                        _ => (false, None),
-                    };
-                    if let Some(text) = text {
-                        self.intl_string(&text)
-                    } else if recognized {
-                        Slot::undefined()
-                    } else {
-                        self.mop_get(code, inst, id, obj)?
-                    }
-                }
-            }
-            Payload::Reference(inst)
                 if (obj.kind == Kind::Reference && self.collators.contains_key(&inst))
                     && self.symbol_ids.get("compare") == Some(&id) =>
             {

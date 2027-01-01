@@ -103,6 +103,8 @@ pub enum NativeMethod {
     LocaleToString,
     LocaleMaximize,
     LocaleMinimize,
+    /// `get Intl.Locale.prototype.<name>`, the index into `LOCALE_GETTERS`.
+    LocaleGetter(u8),
     CollatorResolvedOptions,
     CollatorCompare,
     ListFormatFormat,

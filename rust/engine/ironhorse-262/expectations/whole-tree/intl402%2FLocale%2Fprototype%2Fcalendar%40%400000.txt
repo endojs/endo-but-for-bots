@@ -3,7 +3,7 @@ intl402/Locale/prototype/calendar/branding.js sloppy skip:oracle-host-missing-in
 intl402/Locale/prototype/calendar/branding.js strict skip:oracle-host-missing-intl
 intl402/Locale/prototype/calendar/canonicalize.js sloppy skip:oracle-host-missing-global:Intl
 intl402/Locale/prototype/calendar/canonicalize.js strict skip:oracle-host-missing-global:Intl
-intl402/Locale/prototype/calendar/name.js sloppy skip:oracle-host-missing-global:Intl
-intl402/Locale/prototype/calendar/name.js strict skip:oracle-host-missing-global:Intl
-intl402/Locale/prototype/calendar/prop-desc.js sloppy skip:oracle-host-missing-global:Intl
-intl402/Locale/prototype/calendar/prop-desc.js strict skip:oracle-host-missing-global:Intl
+intl402/Locale/prototype/calendar/name.js sloppy skip:oracle-host-missing-intl
+intl402/Locale/prototype/calendar/name.js strict skip:oracle-host-missing-intl
+intl402/Locale/prototype/calendar/prop-desc.js sloppy skip:oracle-host-missing-intl
+intl402/Locale/prototype/calendar/prop-desc.js strict skip:oracle-host-missing-intl

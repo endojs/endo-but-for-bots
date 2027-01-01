@@ -294,6 +294,52 @@ pub(super) fn canonicalize_locale(input: &str) -> Option<LocaleData> {
     Some(locale)
 }
 
+/// The component accessors of `%Intl.Locale.prototype%`, in boot order.
+pub(super) const LOCALE_GETTERS: [&str; 12] = [
+    "baseName",
+    "calendar",
+    "caseFirst",
+    "collation",
+    "firstDayOfWeek",
+    "hourCycle",
+    "language",
+    "numberingSystem",
+    "numeric",
+    "region",
+    "script",
+    "variants",
+];
+
+/// What `get Intl.Locale.prototype.<LOCALE_GETTERS[index]>` returns: a
+/// string, `undefined` (`None`), or for `numeric` a boolean.
+pub(super) enum LocaleComponent {
+    Text(Option<String>),
+    Boolean(bool),
+}
+
+pub(super) fn locale_component(locale: &LocaleData, index: u8) -> LocaleComponent {
+    let unicode = |key: &str| locale.unicode.get(key).cloned();
+    LocaleComponent::Text(match LOCALE_GETTERS[index as usize] {
+        "baseName" => Some(locale_base_name(locale)),
+        "calendar" => unicode("ca"),
+        "caseFirst" => unicode("kf"),
+        "collation" => unicode("co"),
+        "firstDayOfWeek" => unicode("fw"),
+        "hourCycle" => unicode("hc"),
+        "language" => Some(locale.language.clone()),
+        "numberingSystem" => unicode("nu"),
+        "numeric" => {
+            return LocaleComponent::Boolean(
+                locale.unicode.get("kn").map_or(false, |v| v == "true"),
+            )
+        }
+        "region" => locale.region.clone(),
+        "script" => locale.script.clone(),
+        // GetLocaleVariants: undefined when the tag has no variant subtag.
+        _ => (!locale.variants.is_empty()).then(|| locale.variants.join("-")),
+    })
+}
+
 pub(super) fn locale_base_name(locale: &LocaleData) -> String {
     let mut parts = vec![locale.language.clone()];
     parts.extend(locale.script.clone());

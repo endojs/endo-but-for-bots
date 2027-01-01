@@ -2216,6 +2216,7 @@ impl Interp {
             | NativeMethod::LocaleToString
             | NativeMethod::LocaleMaximize
             | NativeMethod::LocaleMinimize
+            | NativeMethod::LocaleGetter(..)
             | NativeMethod::CollatorResolvedOptions
             | NativeMethod::CollatorCompare
             | NativeMethod::ListFormatFormat
@@ -2817,6 +2818,20 @@ impl Interp {
                 };
                 let tag = self.locales[&inst].tag.clone();
                 self.intl_string(&tag)
+            }
+            NativeMethod::LocaleGetter(index) => {
+                let inst = match this.value {
+                    Payload::Reference(r) if self.locales.contains_key(&r) => r,
+                    _ => {
+                        return Err(self
+                            .catchable_type_error_msg("Intl.Locale: incompatible receiver".into()))
+                    }
+                };
+                match locale_component(&self.locales[&inst], index) {
+                    LocaleComponent::Boolean(b) => Slot::boolean(b),
+                    LocaleComponent::Text(Some(text)) => self.intl_string(&text),
+                    LocaleComponent::Text(None) => Slot::undefined(),
+                }
             }
             NativeMethod::LocaleMaximize | NativeMethod::LocaleMinimize => {
                 let inst = match this.value {
