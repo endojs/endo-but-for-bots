@@ -3,7 +3,10 @@ use ironhorse_vm::{
     Compartment, Halt, HostCallContext, HostCallError, HostCallable, HostCallableId, HostResult,
     Machine, Slot,
 };
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 fn evaluate(c: &Compartment, source: &str) -> ironhorse_vm::RunOutcome {
     let (code, symbols) = ironhorse_compile::compile_atoms(source).unwrap();
@@ -470,4 +473,80 @@ fn heap_exhaustion_in_a_callback_under_in_place_frames_leaves_the_ceilings() {
         assert!(renders().is_some(), "{bottom}: a charge outlived the crank");
         assert_eq!(ceiling(&c), before, "{bottom}");
     }
+}
+
+/// What `Typed` read from its arguments: `as_integer`, `as_number` and
+/// `as_boolean` of the first, and `is_undefined` of the second.
+type Reading = (Option<i32>, Option<f64>, Option<bool>, bool);
+struct Typed {
+    readings: Rc<RefCell<Vec<Reading>>>,
+}
+impl HostCallable for Typed {
+    fn call<'s>(&self, cx: &mut HostCallContext<'s>) -> HostResult<'s> {
+        let value = cx.argument(0);
+        self.readings.borrow_mut().push((
+            value.as_integer(),
+            value.as_number(),
+            value.as_boolean(),
+            cx.argument(1).is_undefined(),
+        ));
+        Ok(match value.as_boolean() {
+            Some(_) => cx.boolean(false),
+            None => cx.number(2.5),
+        })
+    }
+}
+#[test]
+fn typed_accessors_read_each_kind_and_scalar_constructors_reach_the_guest() {
+    let m = Machine::new();
+    let mut c = m.new_compartment();
+    let readings = Rc::new(RefCell::new(Vec::new()));
+    install(
+        &m,
+        &mut c,
+        Rc::new(Typed {
+            readings: readings.clone(),
+        }),
+    );
+    for (source, reading, result) in [
+        ("host(8)", (Some(8), Some(8.0), None, true), "number:2.5"),
+        ("host(1.5)", (None, Some(1.5), None, true), "number:2.5"),
+        (
+            "host(true)",
+            (None, None, Some(true), true),
+            "boolean:false",
+        ),
+        (
+            "host(false)",
+            (None, None, Some(false), true),
+            "boolean:false",
+        ),
+        ("host(1)", (Some(1), Some(1.0), None, true), "number:2.5"),
+        ("host('8')", (None, None, None, true), "number:2.5"),
+        ("host(null)", (None, None, None, true), "number:2.5"),
+        (
+            "host(8, undefined)",
+            (Some(8), Some(8.0), None, true),
+            "number:2.5",
+        ),
+        (
+            "host(8, null)",
+            (Some(8), Some(8.0), None, false),
+            "number:2.5",
+        ),
+        (
+            "host(8, 0)",
+            (Some(8), Some(8.0), None, false),
+            "number:2.5",
+        ),
+    ] {
+        readings.borrow_mut().clear();
+        assert_eq!(
+            eval(&c, &format!("var r = {source}; typeof r + ':' + r")),
+            result,
+            "{source}"
+        );
+        assert_eq!(*readings.borrow(), [reading], "{source}");
+    }
+    assert_eq!(eval(&c, "host(8) === 2.5 && host(true) === false"), "true");
 }
