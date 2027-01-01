@@ -1424,3 +1424,28 @@ fn a_dead_compartment_instance_does_not_open_the_persist_gate() {
         }
     }
 }
+
+#[test]
+fn rope_crank_snapshots_and_collects_flat_strings_including_side_tables() {
+    let mut vm = Interp::new();
+    let (code, names) = compile(
+        "var s=''; for(var i=0;i<65536;i++) s+='x'; \
+         var a=[s+'a']; var m=new Map(); m.set(1,s+'m'); s.length",
+    );
+    let code = vm.relink_crank(&code, &names).unwrap();
+    let outcome = vm.run(&code);
+    assert!(outcome.completed, "{:?}", outcome.halt);
+    assert_eq!(outcome.result, "65536");
+    assert!(vm.is_quiescent());
+    // The slot codec cannot encode a rope. Round trip before GC, while
+    // unreachable chunks from this crank are still in the byte arena.
+    let bytes = vm.write_snapshot(&sig()).unwrap();
+    let mut twin = from_snapshot_bytes(&bytes, &sig()).unwrap();
+    assert!(bytes == twin.write_snapshot(&sig()).unwrap());
+    for machine in [&mut vm, &mut twin] {
+        machine.collect_garbage().unwrap();
+        let (code, names) = compile("[s.length,a[0].slice(-2),m.get(1).slice(-2)].join('|')");
+        let code = machine.relink_crank(&code, &names).unwrap();
+        assert_eq!(machine.run(&code).result, "65536|xa|xm");
+    }
+}

@@ -1437,6 +1437,7 @@ enum Req {
 /// against the real visitor bodies, so it cannot be a dead note.
 const REGISTRY: &[(&str, &[Req], &str)] = &[
     // --- the heap ---
+    ("chunks", &[Req::BehavioralTwin("rope_chunks_are_flat_before_collection")], "cached rope offsets live only until the crank boundary. Both collectors refuse a pending flatten walk"),
     ("slots", &[Req::Arena], "the slot heap both collectors mark and sweep"),
     ("meter", &[Req::BehavioralTwin("delivery_error_in_meter_is_outside_collection_and_snapshot")], "an in-flight native delivery may hold a Halt with a slot; collection refuses the active delivery, and only the counter projection serializes"),
     // --- roots: registers, frames, boot anchors, identity tables ---
@@ -1636,6 +1637,7 @@ const TWIN_SOURCES: &[&str] = &[
     include_str!("../src/interp/tests.rs"),
     include_str!("../src/interp/tests/gc_consumer_schedules.rs"),
     include_str!("../src/interp/delivery.rs"),
+    include_str!("../src/interp/strings.rs"),
 ];
 
 /// A booted, linked machine that has just completed a full collection —

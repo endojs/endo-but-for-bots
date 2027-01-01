@@ -198,8 +198,15 @@ impl<'scope> HostCallContext<'scope> {
         let held = self.interp.held_total;
         let jumps = self.interp.jumps.clone();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.interp
-                .run_callback_catching_throw(self.code, callee.slot, this.slot, &args)
+            let result = self.interp.run_callback_catching_throw(
+                self.code,
+                callee.slot,
+                this.slot,
+                &args,
+            )?;
+            Ok(result
+                .map(|slot| self.interp.flat_slot(slot))
+                .map_err(|slot| self.interp.flat_slot(slot)))
         }));
         let outcome = match outcome {
             Ok(outcome) => outcome,
@@ -264,14 +271,20 @@ impl Interp {
             .get(&data.id)
             .cloned()
             .ok_or(Step::Host(Halt::Refused("host:missing-service")))?;
-        let args = self.frame_arguments(base, argc)?;
-        let this = self.stack[base];
+        // HostValue inspection only borrows the machine. Normalize on
+        // transfer, including values returned or thrown by guest reentry.
+        let mut args = self.frame_arguments(base, argc)?;
+        let mut captures = data.captures;
+        for slot in args.iter_mut().chain(&mut captures) {
+            *slot = self.flat_slot(*slot);
+        }
+        let this = self.flat_slot(self.stack[base]);
         let mut context = HostCallContext {
             interp: self,
             code,
             args,
             this,
-            captures: data.captures,
+            captures,
             stopped: None,
         };
         let result = callback

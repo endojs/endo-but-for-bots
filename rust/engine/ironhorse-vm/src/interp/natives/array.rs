@@ -829,7 +829,7 @@ impl Interp {
                 Err(e) => return self.from_async_reject(id, e),
             }
         } else if string_sync {
-            match items.value {
+            match self.flat_slot(items).value {
                 Payload::String(off) => {
                     let bytes = self.str_content(off).to_vec();
                     (Some(self.make_string_iterator(bytes)), false)
@@ -1761,7 +1761,10 @@ impl Interp {
     /// their live parameter cells, objects and Symbols require the general
     /// `ToString` machinery, and a string containing surrogate code units must
     /// avoid the fast path's UTF-8 text round-trip.
-    pub(in crate::interp) fn array_join_fast_safe(&self, inst: crate::value::SlotIndex) -> bool {
+    pub(in crate::interp) fn array_join_fast_safe(
+        &mut self,
+        inst: crate::value::SlotIndex,
+    ) -> bool {
         if self.arguments_objects.contains(&inst) {
             return false;
         }
@@ -1775,13 +1778,16 @@ impl Interp {
                 | Kind::Integer
                 | Kind::Number
                 | Kind::BigInt => true,
-                Kind::String => match item.value {
-                    Payload::String(off) => !self
-                        .str_units(off)
-                        .iter()
-                        .any(|unit| (0xD800..=0xDFFF).contains(unit)),
-                    _ => false,
-                },
+                Kind::String => {
+                    let mut string = *item;
+                    let off = self.chunks.str_flat(&mut string);
+                    // UTF-16BE: a surrogate has a high byte in D8..DF.
+                    !self
+                        .chunks
+                        .payload(off)
+                        .chunks_exact(2)
+                        .any(|unit| (0xD8..=0xDF).contains(&unit[0]))
+                }
                 _ => false,
             })
     }
@@ -1806,14 +1812,14 @@ impl Interp {
     /// generic code-unit path; non-String values are converted by that path
     /// inside the dense arm already.
     pub(in crate::interp) fn array_join_separator_fast_safe(
-        &self,
+        &mut self,
         separator: Slot,
         argc: usize,
     ) -> bool {
         if argc == 0 || separator.kind == Kind::Undefined || separator.kind != Kind::String {
             return true;
         }
-        match separator.value {
+        match self.flat_slot(separator).value {
             Payload::String(off) => !self
                 .str_units(off)
                 .iter()

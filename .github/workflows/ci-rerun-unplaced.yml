@@ -1,0 +1,114 @@
+name: CI rerun of unplaced macOS rows
+
+# GitHub's hosted macOS arm64 pool (`macos-15`, `macos-latest`) has been
+# short of machines since November 2026. A CI job that GitHub cannot place
+# waits about 15 minutes and is then cancelled with no runner and no steps,
+# annotated "The job was not acquired by Runner of type hosted even after
+# multiple attempts". From 2026-12-15 to 2026-12-31, 148 of 459 macOS CI rows
+# here ended that way (2 of 54 in endojs/endo), 142 of the 150 while the
+# organization never had all 5 of its concurrent macOS jobs running, so the
+# shortage is GitHub's, not a queue of our own. A rerun placed 44 of 81.
+#
+# When a CI run ends in failure and its only failures are such unplaced
+# rows (and the jobs that fail because one of them never ran), rerun its
+# failed jobs once. An unplaced row still fails its run: this only asks for a
+# machine again. A row that ran and failed is never rerun here, and neither
+# is a run that a newer CI run for the same branch has superseded, since
+# rerunning it would cancel the newer run through CI's concurrency group.
+#
+# `workflow_run` runs this file from the default branch with a token that
+# can rerun jobs. It reads only run and job metadata from the API; it checks
+# out nothing and runs no code from the triggering run.
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] no checkout, no artifacts; only run IDs are read
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun-unplaced:
+    name: rerun unplaced macOS rows
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write # read the run's jobs and rerun its failed jobs
+      checks: read # read each cancelled job's annotations
+    steps:
+      - name: Rerun the run's failed jobs if every failure is an unplaced row
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          # A job that fails because the named unplaced job never ran.
+          COLLATERAL: '{"compare-ironhorse-math": ["test-ironhorse-macos"]}'
+        run: |
+          set -euo pipefail
+          summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
+          say() { printf '%s\n' "$*" | tee -a "$summary"; }
+
+          jobs="$(gh api --paginate \
+            "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[]' | jq -s .)"
+
+          # Cancelled before any runner took it: no runner, no steps.
+          unplaced='[]'
+          while IFS=$'\t' read -r id name; do
+            [ -n "$id" ] || continue
+            if gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message' |
+              grep -q 'was not acquired by Runner'; then
+              unplaced="$(jq -c --arg n "$name" --argjson i "$id" \
+                '. + [{id: $i, name: $n}]' <<<"$unplaced")"
+            fi
+          done < <(jq -r '.[]
+            | select(.conclusion == "cancelled" and (.steps | length) == 0
+                and ((.runner_name // "") == ""))
+            | [.id, .name] | @tsv' <<<"$jobs")
+
+          if [ "$(jq length <<<"$unplaced")" -eq 0 ]; then
+            say "Run $RUN_ID attempt $RUN_ATTEMPT has no unplaced rows; nothing to do."
+            exit 0
+          fi
+          say "Run $RUN_ID attempt $RUN_ATTEMPT at $HEAD_SHA: GitHub never placed"
+          jq -r '.[] | "- \(.name) (job \(.id))"' <<<"$unplaced" | tee -a "$summary"
+
+          # Every other job that did not pass must be collateral of an
+          # unplaced job; a row that ran and failed is a real failure.
+          others="$(jq -r --argjson u "$unplaced" --argjson c "$COLLATERAL" '
+            ($u | map(.id)) as $ids | ($u | map(.name)) as $names
+            | .[]
+            | select(.conclusion != null
+                and (.conclusion | IN("success", "skipped", "neutral") | not))
+            | select(.id as $i | $ids | index($i) | not)
+            | select((($c[.name] // []) - $names | length)
+                == ($c[.name] // [] | length))
+            | "- \(.name): \(.conclusion)"' <<<"$jobs")"
+          if [ -n "$others" ]; then
+            say "Not rerunning: other jobs did not pass, which an unplaced row does not explain:"
+            printf '%s\n' "$others" | tee -a "$summary"
+            exit 0
+          fi
+
+          latest="$(gh api \
+            "repos/$REPO/actions/workflows/$WORKFLOW_ID/runs?branch=$(jq -rn --arg b "$HEAD_BRANCH" '$b | @uri')&event=$EVENT&per_page=1" \
+            --jq '.workflow_runs[0].id')"
+          if [ "$latest" != "$RUN_ID" ]; then
+            say "Not rerunning: run $latest supersedes run $RUN_ID on $HEAD_BRANCH."
+            exit 0
+          fi
+
+          gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs" >/dev/null
+          say "Requested attempt $((RUN_ATTEMPT + 1)) of run $RUN_ID for its failed jobs, once."

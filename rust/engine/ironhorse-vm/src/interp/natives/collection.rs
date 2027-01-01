@@ -707,7 +707,7 @@ impl Interp {
             Payload::Reference(inst) if value.kind == Kind::Reference => {
                 self.mop_get(code, inst, iterator_id, value)?
             }
-            Payload::String(_) if value.kind == Kind::String => {
+            _ if value.kind == Kind::String => {
                 self.mop_get(code, self.string_proto, iterator_id, value)?
             }
             _ => unreachable!("Iterator.from accepted only objects and strings"),
@@ -2578,13 +2578,13 @@ impl Interp {
 
     /// Canonicalize a set element key (`CanonicalizeKeyedCollectionKey`): only
     /// `-0` normalizes to `+0`, matching [`Self::normalize_coll_key`].
-    fn canonicalize_set_key(&self, key: Slot) -> Slot {
+    fn canonicalize_set_key(&mut self, key: Slot) -> Slot {
         self.normalize_coll_key(key)
     }
 
     /// Whether `keys` (a working list built by a set method) already contains
     /// `key` by SameValueZero.
-    fn key_list_contains(&self, keys: &[Slot], key: &Slot) -> bool {
+    fn key_list_contains(&mut self, keys: &[Slot], key: &Slot) -> bool {
         keys.iter().any(|k| self.same_value_zero(k, key))
     }
 
@@ -2750,6 +2750,7 @@ impl Interp {
                 }
                 let (iter, next) = self.get_keys_iterator(code, obj, keys)?;
                 while let Some(v) = self.set_keys_iterator_step(code, iter, next)? {
+                    let v = self.canonicalize_set_key(v);
                     if self.collection_find(inst, &v).is_none() {
                         self.set_keys_iterator_close(code, iter)?;
                         return Ok(Slot::boolean(false));
@@ -2775,6 +2776,7 @@ impl Interp {
                 } else {
                     let (iter, next) = self.get_keys_iterator(code, obj, keys)?;
                     while let Some(v) = self.set_keys_iterator_step(code, iter, next)? {
+                        let v = self.canonicalize_set_key(v);
                         if self.collection_find(inst, &v).is_some() {
                             self.set_keys_iterator_close(code, iter)?;
                             return Ok(Slot::boolean(false));
@@ -3022,7 +3024,7 @@ impl Interp {
         let holder = match items.value {
             Payload::Reference(_) if items.kind == Kind::Symbol => self.symbol_proto,
             Payload::Reference(obj) => obj,
-            Payload::String(_) if items.kind == Kind::String => self.string_proto,
+            _ if items.kind == Kind::String => self.string_proto,
             Payload::Integer(_) | Payload::Number(_) => self.number_proto,
             Payload::BigInt(_) => self.bigint_proto,
             _ if items.kind == Kind::Boolean => self.boolean_proto,
@@ -3319,10 +3321,10 @@ impl Interp {
     /// `fxCheckMapKey`: normalize a collection key so `-0` is stored/compared
     /// as `+0` (every other value is unchanged; SameValueZero already unifies
     /// `NaN`).
-    fn normalize_coll_key(&self, key: Slot) -> Slot {
+    fn normalize_coll_key(&mut self, key: Slot) -> Slot {
         match key.value {
             Payload::Number(n) if n == 0.0 => Slot::number(0.0),
-            _ => key,
+            _ => self.flat_slot(key),
         }
     }
 
@@ -3345,6 +3347,9 @@ impl Interp {
                 CollKey::String(CollKey::content_hash(&*self.chunks.payload(off)))
             }
             Payload::BigInt(off) => CollKey::BigInt(CollKey::content_hash(self.read_bigint(off))),
+            // A key is coerced flat before it reaches a collection
+            // (`Interp::str_flat`); a rope here is a missed flattening site.
+            Payload::Rope(_) => unreachable!("rope string as a collection key"),
             Payload::Reference(reference) => CollKey::Reference(reference),
             Payload::At(..) => unreachable!("internal property key in a collection"),
         }
@@ -3356,7 +3361,7 @@ impl Interp {
         data.find(
             &self.coll_index_key(key),
             |stored| self.coll_index_key(stored),
-            |stored| self.strict_equal(stored, key),
+            |stored| self.strict_equal_flat(stored, key),
         )
     }
 
