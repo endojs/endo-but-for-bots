@@ -72,6 +72,12 @@ export const makeDaemonicGoControlPowers = (
   /** @type {Map<number, { resolve: (env: import('./envelope.js').Envelope) => void }>} */
   const pendingSpawns = new Map();
 
+  // The supervisor answers "list" with a "workers" envelope that carries
+  // no nonce, and answers each sender in order, so pending list requests
+  // are kept in order and each answer goes to the oldest.
+  /** @type {Array<(workers: Array<Record<string, unknown>>) => void>} */
+  const pendingLists = [];
+
   /** @type {Map<number, { writer: import('@endo/stream').Writer<Uint8Array> }>} */
   const workerWriters = new Map();
 
@@ -124,6 +130,18 @@ export const makeDaemonicGoControlPowers = (
             // Deliver the CapTP frame to the per-worker reader.
             // The payload is the raw netstring-framed CapTP bytes.
             void entry.writer.next(env.payload);
+          }
+        } else if (env.verb === 'workers' && env.handle === 0) {
+          // Answer to a "list" request: the supervisor's worker table.
+          const resolve = pendingLists.shift();
+          if (resolve) {
+            let workers = [];
+            try {
+              workers = decodeCborWorkerList(env.payload);
+            } catch (error) {
+              console.error('daemon-go: undecodable worker list:', error);
+            }
+            resolve(workers);
           }
         } else if (env.verb === 'exited') {
           // Worker exit notification from engo.
@@ -231,6 +249,26 @@ export const makeDaemonicGoControlPowers = (
 
     console.log(`Endo worker spawned for ${workerId} handle=${workerHandle}`);
 
+    // Record the worker's pid where the Node manager does
+    // (manager-node-powers.js), <ephemeral state>/worker/<id>/worker.pid,
+    // so that tools outside the daemon can find a worker's process. The
+    // spawn answer carries only the handle; the supervisor's worker table
+    // ("list") has the handle's pid.
+    const pidPath = filePowers.joinPath(workerEphemeralStatePath, 'worker.pid');
+    /** @type {Promise<Array<Record<string, unknown>>>} */
+    const listed = new Promise(resolve => {
+      pendingLists.push(resolve);
+    });
+    await sendEnvelope(0, 'list', new Uint8Array(0), 0);
+    const workerEntry = (await listed).find(w => w.handle === workerHandle);
+    const workerPid = workerEntry ? Number(workerEntry.pid) : 0;
+    if (Number.isSafeInteger(workerPid) && workerPid > 0) {
+      await filePowers.writeFileText(pidPath, `${workerPid}\n`);
+      console.log(
+        `Endo worker started PID ${workerPid} unique identifier ${workerId}`,
+      );
+    }
+
     // Set up CapTP session over the envelope protocol.
     // Create a pipe pair for the CapTP layer. The daemon side writes
     // CapTP frames that get wrapped in envelopes and sent to the worker
@@ -286,6 +324,9 @@ export const makeDaemonicGoControlPowers = (
     });
 
     const workerTerminated = Promise.race([workerClosed, capTpClosed]);
+    void workerTerminated.then(() =>
+      filePowers.removePath(pidPath).catch(() => {}),
+    );
 
     /** @type {ERef<WorkerDaemonFacet>} */
     const workerDaemonFacet = getBootstrap();
@@ -419,6 +460,68 @@ const encodeSpawnPayload = (command, args) => {
     for (let i = 0; i < argVal.length; i += 1) buf.push(argVal[i]);
   }
   return new Uint8Array(buf);
+};
+
+/**
+ * Decode the supervisor's worker list (codec.rs encode_worker_list): an
+ * array of maps from text to unsigned or negative integers, text, or
+ * arrays of text.
+ * @param {Uint8Array} data
+ * @returns {Array<Record<string, unknown>>}
+ */
+const decodeCborWorkerList = data => {
+  let pos = 0;
+  const head = () => {
+    if (pos >= data.length) throw new Error('CBOR: truncated');
+    const initial = data[pos];
+    pos += 1;
+    const major = initial >> 5;
+    const info = initial & 0x1f;
+    let value;
+    if (info < 24) value = info;
+    else if (info === 24) value = data[pos];
+    else if (info === 25) value = data[pos] * 0x100 + data[pos + 1];
+    else if (info === 26) {
+      value = 0;
+      for (let i = 0; i < 4; i += 1) value = value * 0x100 + data[pos + i];
+    } else if (info === 27) {
+      value = 0;
+      for (let i = 0; i < 8; i += 1) value = value * 0x100 + data[pos + i];
+    } else throw new Error(`CBOR: unsupported head info=${info}`);
+    pos += info < 24 ? 0 : 2 ** (info - 24);
+    if (pos > data.length) throw new Error('CBOR: truncated');
+    return { major, value };
+  };
+  /** @returns {unknown} */
+  const item = () => {
+    const { major, value } = head();
+    if (major === CBOR_UINT) return value;
+    if (major === 1) return -1 - value;
+    if (major === CBOR_TEXT) {
+      const text = decodeUtf8(data.subarray(pos, pos + value));
+      pos += value;
+      return text;
+    }
+    if (major === CBOR_ARRAY) {
+      const array = [];
+      for (let i = 0; i < value; i += 1) array.push(item());
+      return array;
+    }
+    if (major === CBOR_MAP) {
+      /** @type {Record<string, unknown>} */
+      const map = {};
+      for (let i = 0; i < value; i += 1) {
+        const key = item();
+        map[String(key)] = item();
+      }
+      return map;
+    }
+    throw new Error(`CBOR: unsupported major type ${major}`);
+  };
+  const list = item();
+  if (!Array.isArray(list))
+    throw new Error('CBOR: worker list is not an array');
+  return list;
 };
 
 /**

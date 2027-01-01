@@ -542,6 +542,7 @@ LLM-agent stack).*
 | [familiar-electron-shell](familiar-electron-shell.md) | 2026-02-14 | 2026-02-26 | **Complete** |
 | [familiar-gateway-migration](familiar-gateway-migration.md) | 2026-02-14 | 2026-02-26 | **Complete** |
 | [familiar-localhttp-protocol](familiar-localhttp-protocol.md) | 2026-02-24 | 2026-02-25 | In Progress (partially implemented) |
+| [familiar-telemetry-crash-reporting](familiar-telemetry-crash-reporting.md) | 2026-05-19 | 2026-12-30 | Proposed |
 | [familiar-unified-weblet-server](familiar-unified-weblet-server.md) | 2026-02-14 | 2026-05-06 | In Progress |
 | [formula-inspector](formula-inspector.md) | 2026-02-14 | 2026-06-13 | In Progress |
 | [gateway-bearer-token-auth](gateway-bearer-token-auth.md) | 2026-03-02 | 2026-03-06 | **Implemented** |
@@ -657,6 +658,8 @@ The 2026-10-14 pass adds [thixotrope-wasm-worker](thixotrope-wasm-worker.md) (**
 The rebase of PR #1220 adds [thixotrope/host-managed-resources](../packages/thixotrope/designs/host-managed-resources.md) (Proposed), bringing Proposed to 31 and the indexed records to 250 after the totals above.
 
 The same PR adds [thixotrope/production-cost-model](../packages/thixotrope/designs/production-cost-model.md) (Proposed), bringing Proposed to 32 and the indexed records to 251.
+
+PR #317 adds [familiar-telemetry-crash-reporting](familiar-telemetry-crash-reporting.md) (Proposed), bringing Proposed to 33 and the indexed records to 252.
 
 
 
@@ -801,6 +804,7 @@ flowchart TD
         dci[daemon-checkin-checkout<br/><i>COMPLETE</i>]
         dapp[daemon-weblet-application]
         exozip[exo-zip-package<br/><i>COMPLETE</i>]
+        ftel[familiar-telemetry-crash-reporting<br/><i>PROPOSED</i>]
         fbund --> fweb --> fchat
         fweb --> dapp
         fchat --> dapp
@@ -808,6 +812,8 @@ flowchart TD
         dci --> dapp
         exozip --> dci
         exozip --> dapp
+        efetch --> ftel
+        lalfp --> ftel
     end
 
     subgraph Remote Access
@@ -1582,6 +1588,7 @@ star.)
 | ~~chat-view-edit-commands~~ | **Complete** | `/view` (alias `/cat`) and `/edit` blob commands shipped in `packages/chat/command-registry.js` with the Monaco-backed viewer/editor at `packages/chat/blob-viewer.js`; landed via direct-to-`llm` commit `ae2b074ac` plus typography / language-mode refinements |
 | chat-edit-message-ui | In Progress | `/edit` slash command, `e` focus shortcut, hover pencil for editing previously sent messages; revision-history panel |
 | chat-inventory-create-menu | In Progress | `+` button at the top of the inventory; pop-over menu to create whole-cloth inventory items (mounts, scratch spaces, passable / structured values, agents); three-pane wizard for the new-agent flow (harness, inference source by name with Ollama-model discovery and download, endowments over the nine-row capability-bank roster); subsumes `endo-gateway-mcp`'s `+ Add agent` Chat-UI affordance; provisioning entry point migrates from the daemon into Chat via the root host agent pet store, the `@root` endowment, and a sibling encrypted-formula-store design |
+| familiar-telemetry-crash-reporting | Proposed | Three-pipeline (always-local logs / opt-in crash reports / opt-in usage telemetry deferred), preview-as-contract, `DiagnosticsUploader` exo after `endoclaw-network-fetch`'s allowlist pattern; closes [`familiar-release`](familiar-release.md) G13 |
 | lal-transcript-memory-management | In Progress | Durable transcript nodes outliving dismissed messages |
 | patterns-diagnostic-feedback | In Progress | Opt-in `@endo/patterns/explain-mismatch.js` submodule; non-throwing `explainMismatch({ specimen, pattern, format? })` (mirrors `matches`'s boolean shape) returns a rendered diagnostic string or `undefined`; compact line-per-mismatch default (sized for AI-agent token economy) or opt-in Rust-compiler-style expanded form; zero cost to the production matcher path (submodule appears nowhere on its import graph) |
 | namehub-interface-unification | **Complete** (consolidated into [fs-interface-consolidation](fs-interface-consolidation.md)) | Interface refactor so `EndoMount` and `NameHub` share a `ReadableNameHubInterface`; deferred companion to `filesystem-watchers` |
@@ -2072,6 +2079,7 @@ have been remapped: 0 -> 1, ½ -> 2, 1 -> 3, 2 -> 4, 3 -> 7, 4 -> 9,
 | ~~chat-view-edit-commands~~ | M | — | 9 | ✅ Complete (direct-to-`llm` commit `ae2b074ac` "Blob view and edit" + refinements; `/view` (alias `/cat`) and `/edit` shipped) |
 | chat-edit-message-ui | S-M | 3 days | 9 | `/edit` command, `e` focus shortcut, hover pencil; design merged (PR #88); daemon impl in PR #125 forwarded under bot |
 | chat-inventory-create-menu | M-L | 1.5 weeks | 9 | Inventory header `+`, pop-over menu, five item-type modals (mount, scratch, passable, structured, agent), three-pane new-agent wizard (harness / inference source / endowments); Phase 1-3 cover the simpler items, Phases 4-5 cover the agent wizard and endowment delivery, Phase 6 picks up OAuth providers when `endopi-provider-registry-and-oauth` § Phases 3-4 land |
+| familiar-telemetry-crash-reporting | M-L | 1.5 weeks | 9 | Phase 1 (crash capture + log relocation + rotation) S-M; Phase 2 (redactor + `DiagnosticLogReader` + bundle assembler + preview pane) M; Phase 3 (uploader exo + consent surface + receiving service stand-up) M-L; Phase 4 (usage telemetry) gated and optional |
 | lal-transcript-memory-management | S | 1 day | 9 | Durable message-to-node mapping, broken chain detection |
 | patterns-diagnostic-feedback | S-M | 2-3 days | 9 | New submodule `@endo/patterns/explain-mismatch.js`: internal tracing recursion (non-throwing, reuses `matchHelpers` in place) + dual-format renderer (compact default, expanded opt-in) folded into a single `explainMismatch({ specimen, pattern, format? })` returning a rendered string (~600 lines incl. tests). Single-PR deliverable. Production `@endo/patterns` matcher path unchanged. |
 | namehub-interface-unification | S | 1-2 days | 9 | Introduce `ReadableNameHubInterface`; refactor `MountInterface` and inventory-component dispatch; defers mount-entry locator question |
@@ -2125,7 +2133,7 @@ about one week for review and integration.
 | M6: MCP Bridge Hosting | Narrow bridge-hosting cut | about 2 weeks | Mid Feb to mid Mar 2027 |
 | M7: Weblets & Integrations | Several active weblet/integration rows | 5-7 weeks | Late Mar to late Apr 2027 |
 | M8: Peer App Sharing | Invitation/application-sharing cut | 2-3 weeks | Apr to May 2027 |
-| M9: UX & Tooling | Chat, inventory, and outliner work | 7-10 weeks | Jun to Jul 2027 |
+| M9: UX & Tooling | Chat, inventory, outliner, and Familiar diagnostics work | 8-12 weeks | Jun to Jul 2027 |
 | M10: Confinement & Ecosystem | Broad confinement/ecosystem program | 10-15 weeks | Sep to Nov 2027 |
 | M11: Rust Daemon (`endor`) | Large active parallel program | 12-18 weeks | Dec 2027 to Apr 2028 sequentially; already landing in parallel |
 
@@ -2168,7 +2176,7 @@ gantt
     Peer App Sharing              :m8, after m7, 3w
 
     section Milestone 9
-    UX & Tooling                  :m9, after m8, 10w
+    UX & Tooling                  :m9, after m8, 12w
 
     section Milestone 10
     Confinement & Ecosystem       :m10, after m9, 15w

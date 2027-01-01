@@ -339,8 +339,8 @@ impl Interp {
                 return Err(self.catchable_type_error_msg(cannot_coerce_to_object(obj.kind)))
             }
             // String wrapper index properties are non-configurable.
-            Payload::String(off) if numeric_index.is_some() => {
-                numeric_index.unwrap() as usize >= self.str_len(off)
+            _ if obj.kind == Kind::String && numeric_index.is_some() => {
+                numeric_index.unwrap() as usize >= self.str_slot_len(&obj).unwrap()
             }
             _ => true,
         };

@@ -534,7 +534,7 @@ pub fn slot_to_ecma_string(s: &Slot) -> String {
         Payload::Boolean(b) => if b { "true" } else { "false" }.to_string(),
         Payload::Integer(i) => i.to_string(),
         Payload::Number(n) => number_to_ecma_string(n),
-        Payload::String(_) => String::new(), // content requires the chunk arena
+        Payload::String(_) | Payload::Rope(_) => String::new(), // content requires the chunk arena
         Payload::Reference(_) => "[object Object]".into(),
         Payload::At(..) => String::new(), // a transient computed key, never rendered
         // A BigInt's decimal needs the digit chunk (arena-bound); the

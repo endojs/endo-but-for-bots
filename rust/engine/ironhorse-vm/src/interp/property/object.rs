@@ -346,8 +346,8 @@ impl Interp {
             // A String primitive's boxed wrapper exposes its canonical integer
             // indices `[0, length)` and `length` as own properties (the
             // String-exotic `[[GetOwnProperty]]`, ECMA-262 10.4.3.5).
-            Payload::String(off) if this.kind == Kind::String => {
-                let len = self.str_len(off);
+            _ if this.kind == Kind::String => {
+                let len = self.str_slot_len(&this).unwrap();
                 match key {
                     ReadKey::Id(id) => {
                         let name = self.scalar_key_text(id);

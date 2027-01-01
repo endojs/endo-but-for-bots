@@ -35,9 +35,11 @@ impl Interp {
         };
         // A primitive string indexed by number yields its one-unit character;
         // a named key boxes to `%String.prototype%` (methods / `.length`).
-        if let Payload::String(off) = obj.value {
+        if let Some(len) = self.str_slot_len(&obj) {
             if id == crate::value::XS_NO_ID {
-                if u64::from(index) < self.str_len(off) as u64 {
+                if (index as usize) < len {
+                    let mut string = obj;
+                    let off = self.str_flat(&mut string);
                     return Ok(self.string_index_get(off, index));
                 }
                 // Out of range is NOT `undefined`. `fxStringGetProperty`
@@ -59,7 +61,7 @@ impl Interp {
                     },
                 };
             }
-            return self.string_property_get(code, off, id, obj);
+            return self.string_property_get(code, id, obj);
         }
         // A primitive bigint, number, boolean or symbol boxes to its wrapper
         // prototype for a computed property read just as it does for the static
@@ -488,9 +490,8 @@ impl Interp {
     /// Whether `id` names one of a primitive string's own properties, its
     /// `length` or an index below it: read-only, so a write refuses.
     pub(in crate::interp) fn string_owns_key(&self, base: Slot, id: u16) -> bool {
-        match (base.value, self.scalar_key_text(id)) {
-            (Payload::String(off), Some(name)) => {
-                let length = self.str_content(off).len() / 2;
+        match (self.str_slot_len(&base), self.scalar_key_text(id)) {
+            (Some(length), Some(name)) => {
                 name == "length"
                     || string_to_index(&name).is_some_and(|index| (index as usize) < length)
             }

@@ -1116,6 +1116,15 @@ impl Interp {
 
     pub(crate) fn prepare_collection(&mut self) -> Result<(), Halt> {
         self.reap_environments()?;
+        // Shared collection may abandon a failed activation. Its surviving
+        // heap writes must reach the same flat boundary as a completed run.
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.flatten_crank_strings();
+        })) {
+            return Err(
+                resource_halt(&*payload).unwrap_or_else(|| std::panic::resume_unwind(payload))
+            );
+        }
         self.switch_environment(self.realm.global_object());
         Ok(())
     }

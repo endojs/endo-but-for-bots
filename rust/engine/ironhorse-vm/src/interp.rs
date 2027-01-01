@@ -3090,7 +3090,11 @@ impl Interp {
             true,
             parked.pump_jobs,
             parked.guest_thrown_rendering,
-            Some(parked),
+            // Boxed: an `Option<ParkedRun>` is passed through memory, and
+            // every caller of `run_operation`, the plain runs too, then
+            // reserves a frame slot for it on the native stack that the
+            // crank runs on (`benches/stack_height.py`).
+            Some(Box::new(parked)),
         ))
     }
 
@@ -3118,7 +3122,7 @@ impl Interp {
         execute_script: bool,
         pump_jobs: bool,
         guest_thrown_rendering: bool,
-        resume: Option<ParkedRun>,
+        resume: Option<Box<ParkedRun>>,
     ) -> RunOutcome {
         let start_raw = self.meter.raw();
         let start_dispatched = self.n_dispatched;
@@ -3141,7 +3145,7 @@ impl Interp {
         execute_script: bool,
         pump_jobs: bool,
         guest_thrown_rendering: bool,
-        resume: Option<ParkedRun>,
+        resume: Option<Box<ParkedRun>>,
     ) -> RunOutcome {
         if self.gc_failed {
             return RunOutcome {
@@ -3285,7 +3289,7 @@ impl Interp {
         execute_script: bool,
         pump_jobs: bool,
         guest_thrown_rendering: bool,
-        resume: Option<ParkedRun>,
+        resume: Option<Box<ParkedRun>>,
     ) -> RunOutcome {
         let code: &[u8] = &shared;
         if self.slots.capacity() > self.slots.ceiling() || !self.chunks.within_ceiling() {
@@ -3301,7 +3305,7 @@ impl Interp {
             }
             None => self.begin_crank(&shared, execute_script),
         };
-        if step == Step::Host(Halt::MeterPark) {
+        if matches!(step, Step::Host(Halt::MeterPark)) {
             return self.park_outcome(shared, pump_jobs, guest_thrown_rendering);
         }
         self.finish_crank(code, step, pump_jobs, guest_thrown_rendering)
@@ -3439,7 +3443,7 @@ impl Interp {
         // neither skip the register clear nor change this guest verdict;
         // snapshot `tests/persist_gates.rs` checks the resulting boundary.
         let completed = halt == Halt::Return;
-        let completion = self.result;
+        let mut completion = self.result;
         // Dispatch owns the lifecycle verdict. Clear activation roots before
         // either host coercion; rendering reads the captured value and cannot
         // execute guest code or collect the heap.
@@ -3465,6 +3469,8 @@ impl Interp {
             self.direct_eval_hoist = false;
             self.strict = false;
             self.top_level_code = None;
+            completion = self.flat_slot(completion);
+            self.flatten_crank_strings();
         }
 
         // The oracle shim coerces the completion with `String(result)`
@@ -3925,7 +3931,7 @@ fn to_boolean(s: &Slot) -> bool {
         Payload::Boolean(b) => b,
         Payload::Integer(i) => i != 0,
         Payload::Number(n) => !(n == 0.0 || n.is_nan()),
-        Payload::String(_) => true, // Interp::truthy handles string contents first
+        Payload::String(_) | Payload::Rope(_) => true, // Interp::truthy handles string contents first
         Payload::Reference(_) => true,
         Payload::At(..) => true, // a transient key is never ToBoolean'd
         // A BigInt's zero-ness needs the digit chunk; [`Interp::truthy`]

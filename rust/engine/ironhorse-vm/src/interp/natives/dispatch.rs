@@ -587,7 +587,7 @@ impl Interp {
                             } else {
                                 let primitive = self.to_primitive_default(code, value)?;
                                 if primitive.kind == Kind::String {
-                                    let text = match primitive.value {
+                                    let text = match self.flat_slot(primitive).value {
                                         Payload::String(o) => self.str_scalar_text(o),
                                         _ => None,
                                     };
@@ -599,7 +599,7 @@ impl Interp {
                                 }
                             }
                         } else if value.kind == Kind::String {
-                            let text = match value.value {
+                            let text = match self.flat_slot(value).value {
                                 Payload::String(o) => self.str_scalar_text(o),
                                 _ => None,
                             };
@@ -1361,7 +1361,7 @@ impl Interp {
         if source.kind != Kind::String {
             return Ok(source);
         }
-        let text = match source.value {
+        let text = match self.flat_slot(source).value {
             Payload::String(off) => self.str_units(off),
             _ => Vec::new(),
         };
@@ -1467,7 +1467,7 @@ impl Interp {
                     Kind::Boolean | Kind::Null | Kind::Undefined if argc >= 1 => {
                         Slot::number(to_number(&a))
                     }
-                    Kind::String if argc >= 1 => match a.value {
+                    Kind::String if argc >= 1 => match self.flat_slot(a).value {
                         Payload::String(off) => {
                             // `fx_Number` folds the ToNumber result to integer
                             // kind (`fx_Math_toInteger`) in the non-target case.
@@ -1619,7 +1619,7 @@ impl Interp {
                         }
                     },
                     Kind::String => {
-                        let text = match primitive.value {
+                        let text = match self.flat_slot(primitive).value {
                             Payload::String(off) => self
                                 .str_scalar_text(off)
                                 .ok_or_else(|| self.catchable_syntax_error())?,
@@ -1835,6 +1835,7 @@ impl Interp {
                 // constructor does for its elements.
                 desc.id = 0;
                 desc.next = crate::value::SlotIndex::NULL;
+                desc = self.flat_slot(desc);
                 let d = self.slots.alloc(desc);
                 self.meter.tick_raw(SYMBOL_CREATE_METERING);
                 Slot::of(Kind::Symbol, Payload::Reference(d))
@@ -3542,7 +3543,7 @@ impl Interp {
                 ) {
                     return Err(self.catchable_type_error_msg("invalid this".into()));
                 }
-                let hint = match arg0 {
+                let hint = match self.flat_slot(arg0) {
                     Slot {
                         kind: Kind::String,
                         value: Payload::String(offset),
@@ -4381,8 +4382,8 @@ impl Interp {
                 let mut found = -1i32;
                 for i in from..length {
                     self.charge_and_check(ARRAY_INDEXOF_PER_STEP)?;
-                    if let Some(item) = self.arrays[&inst].items().get(&i) {
-                        if self.strict_equal(item, &target) {
+                    if let Some(item) = self.arrays[&inst].items().get(&i).copied() {
+                        if self.strict_equal(&item, &target) {
                             found = i as i32;
                             break;
                         }
@@ -4446,8 +4447,8 @@ impl Interp {
                 let mut found = -1i32;
                 for i in (0..scanned).rev() {
                     self.charge_and_check(ARRAY_LASTINDEXOF_PER_STEP)?;
-                    if let Some(item) = self.arrays[&inst].items().get(&i) {
-                        if self.strict_equal(item, &target) {
+                    if let Some(item) = self.arrays[&inst].items().get(&i).copied() {
+                        if self.strict_equal(&item, &target) {
                             found = i as i32;
                             break;
                         }
@@ -5392,7 +5393,7 @@ impl Interp {
                 let sep: Vec<u16> = if argc == 0 || arg0.kind == Kind::Undefined {
                     vec![u16::from(b',')]
                 } else if arg0.kind == Kind::String {
-                    match arg0.value {
+                    match self.flat_slot(arg0).value {
                         Payload::String(off) => self.str_units(off),
                         _ => vec![u16::from(b',')],
                     }
@@ -7724,7 +7725,7 @@ impl Interp {
                     );
                 }
                 let string = self.to_string_slot_metered(primitive);
-                let key = match string.value {
+                let key = match self.flat_slot(string).value {
                     Payload::String(off) => self.str_content(off).to_vec(),
                     _ => unreachable!("ToString returns a String slot"),
                 };

@@ -241,7 +241,10 @@ impl Interp {
         self.park_eligible = true;
         let halt = self.dispatch_at_inner(code, start_pc, 0);
         self.park_eligible = false;
-        if halt == Step::Host(Halt::MeterPark) {
+        // `matches!`, not `==`: the comparison's out-of-line `PartialEq`
+        // call kept this loop entry from being inlined into the run, a
+        // frame more under every crank (`benches/stack_height.py`).
+        if matches!(halt, Step::Host(Halt::MeterPark)) {
             return halt;
         }
         if !self.call_stack.is_empty() {
@@ -1916,6 +1919,21 @@ impl Interp {
         dispatch_result_flow!(self.dispatch_for_of(code, op), self, return_depth, code);
         pc += size as usize;
         Flow::Next(pc)
+    }
+
+    /// `for await`'s fallback to GetIterator(obj, sync), wrapped in
+    /// CreateAsyncFromSyncIterator. Kept out of line and cold, so the
+    /// recursion back into `dispatch_for_of` stops here and the
+    /// `FOR_OF` arm's frame does not carry the fallback's locals.
+    #[cold]
+    #[inline(never)]
+    fn for_await_of_sync_fallback(&mut self, code: &[u8], iterable: Slot) -> Result<(), Step> {
+        self.push(iterable);
+        self.dispatch_for_of(code, Opcode::XS_CODE_FOR_OF)?;
+        let sync_iterator = self.pop_checked()?;
+        let wrapper = self.make_async_from_sync_iterator(code, sync_iterator)?;
+        self.push(wrapper);
+        Ok(())
     }
 
     // `for_in` (`XS_CODE_FOR_IN`): call the enumerator function on

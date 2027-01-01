@@ -331,7 +331,7 @@ impl Interp {
             // (XS's `fxCoerceToString`/string behavior): `.length`
             // is the UTF-16 code-unit count; any other name
             // resolves up the prototype chain.
-            Payload::String(off) => (self.string_property_get(code, off, id, obj))?,
+            _ if obj.kind == Kind::String => self.string_property_get(code, id, obj)?,
             // A primitive number boxes to `%Number.prototype%`
             // (`(42).toString(2)`): resolve the inherited method.
             Payload::Integer(_) | Payload::Number(_) if !self.number_proto.is_null() => {
