@@ -338,6 +338,22 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@ax-llm/ax@npm:^21.0.0":
+  version: 21.0.14
+  resolution: "@ax-llm/ax@npm:21.0.14"
+  dependencies:
+    "@opentelemetry/api": "npm:^1.9.0"
+  peerDependencies:
+    zod: ^3.24.0 || ^4.0.0
+  peerDependenciesMeta:
+    zod:
+      optional: true
+  bin:
+    ax: cli/index.mjs
+  checksum: 10c0/45f244d3febdb59fd7ab9a6f30eec07da1b659f0be1ddde17b4a63dd45633e66e734062192bec53c84f62006bff72330e15b0fd4d7dcc53fe44cf70c675af2d1
+  languageName: node
+  linkType: hard
+
 "@babel/code-frame@npm:^7.0.0, @babel/code-frame@npm:^7.27.1":
   version: 7.27.1
   resolution: "@babel/code-frame@npm:7.27.1"
@@ -1269,6 +1285,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@endo/agentry@workspace:packages/agentry"
   dependencies:
+    "@ax-llm/ax": "npm:^21.0.0"
     "@earendil-works/pi-agent-core": "npm:^0.87.1"
     "@earendil-works/pi-ai": "npm:^0.87.1"
     "@earendil-works/pi-coding-agent": "npm:^0.87.1"
@@ -5464,6 +5481,13 @@ __metadata:
   dependencies:
     "@octokit/openapi-types": "npm:^29.0.1"
   checksum: 10c0/d7336d2a4176684820388a6c6cf5bc8249672fad1f81f641c6ac30d2da123c0475fb752d3b16edf7cd3715e8fb01d3765c0e2f7ed724a6fbf7f84a1becd04bb5
+  languageName: node
+  linkType: hard
+
+"@opentelemetry/api@npm:^1.9.0":
+  version: 1.10.0
+  resolution: "@opentelemetry/api@npm:1.10.0"
+  checksum: 10c0/c666f89d882e2e3ea3780b4e419de3ba7e00a80bf334269c3c8507a5e2b4e453e2bc8368f6230f894d789b206c14dde313ea6f51fa7bc629f0eff8480b5d356b
   languageName: node
   linkType: hard
 
