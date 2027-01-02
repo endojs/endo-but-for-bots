@@ -487,6 +487,87 @@ fn materialized_page() -> Box<[Cell<Slot>]> {
         .collect()
 }
 
+/// A side table keyed by slot index, hashed with [`SlotHashState`].
+pub type SlotMap<V> = std::collections::HashMap<SlotIndex, V, SlotHashState>;
+
+/// A keyed integer mix for slot-index keys, in place of SipHash.
+///
+/// The full collector probes every slot-keyed side table once per marked
+/// slot (`gc_slot_table!`), so hashing a `u32` sits on its hottest loop.
+/// With the standard library's SipHash, each non-empty table cost several
+/// nanoseconds per slot; an empty table returns before hashing, which is
+/// why booting `%Boolean.prototype%`, `%Number.prototype%` and
+/// `%String.prototype%` into `wrapper_data` made steady collection about a
+/// fifth slower.
+///
+/// The key is drawn once per process from `RandomState`, as SipHash's keys
+/// were, so iteration order stays per-process (nothing may depend on it;
+/// see [`crate::Interp::gc_roots`]) and a program that can predict its slot
+/// indices cannot choose which of them share a bucket. The mix is
+/// SplitMix64's finalizer: a bijection, so distinct keys never hash alike,
+/// and it spreads keys a program allocates at a power-of-two stride across
+/// the low bits a table reads its bucket from, where a plain product would
+/// pile them into one bucket.
+#[derive(Clone, Copy, Debug)]
+pub struct SlotHashState {
+    key: u64,
+}
+
+impl Default for SlotHashState {
+    fn default() -> Self {
+        static KEY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+        let key = *KEY.get_or_init(|| {
+            use std::hash::BuildHasher;
+            std::collections::hash_map::RandomState::new().hash_one(0u64)
+        });
+        SlotHashState { key }
+    }
+}
+
+impl std::hash::BuildHasher for SlotHashState {
+    type Hasher = SlotHasher;
+    #[inline]
+    fn build_hasher(&self) -> SlotHasher {
+        SlotHasher { state: self.key }
+    }
+}
+
+/// The hasher [`SlotHashState`] builds.
+#[derive(Clone, Copy, Debug)]
+pub struct SlotHasher {
+    state: u64,
+}
+
+impl SlotHasher {
+    #[inline]
+    fn mix(z: u64) -> u64 {
+        let z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+}
+
+impl std::hash::Hasher for SlotHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.state
+    }
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.write_u64(u64::from(byte));
+        }
+    }
+    #[inline]
+    fn write_u32(&mut self, n: u32) {
+        self.write_u64(u64::from(n));
+    }
+    #[inline]
+    fn write_u64(&mut self, n: u64) {
+        self.state = Self::mix(self.state ^ n);
+    }
+}
+
 /// Handle into the slot arena. `u32::MAX` is the null sentinel
 /// (XS's `C_NULL`), never a live index.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -3821,5 +3902,44 @@ mod dirty_tests {
         assert!(!authority.authorizes(&other_slots, &chunks));
         assert!(!other.authorizes(&slots, &chunks));
         assert!(!authority.authorizes(&SlotArena::new(), &ChunkArena::new()));
+    }
+}
+
+#[cfg(test)]
+mod slot_hash_tests {
+    use super::*;
+    use std::hash::BuildHasher;
+
+    /// A table takes its bucket from the low bits of the hash. Slot indices
+    /// a program allocates at a power-of-two stride share their low bits, so
+    /// a hash that kept them would put them all in one bucket and make every
+    /// probe linear. 4096 random hashes fill about 2590 of 4096 buckets.
+    #[test]
+    fn strided_slot_indices_spread_over_buckets() {
+        let state = SlotHashState::default();
+        for shift in [0u32, 8, 12, 16, 20] {
+            let mut buckets = std::collections::HashSet::new();
+            for i in 0..4096u32 {
+                let key = SlotIndex(i.wrapping_shl(shift));
+                buckets.insert(state.hash_one(key) & 4095);
+            }
+            assert!(
+                buckets.len() > 2048,
+                "stride 1 << {shift}: {} of 4096 buckets",
+                buckets.len()
+            );
+        }
+    }
+
+    /// Every table in a process shares one key, so two maps agree on a key's
+    /// hash, and the mix is a bijection, so distinct keys hash apart.
+    #[test]
+    fn slot_hash_is_per_process_and_injective() {
+        let (a, b) = (SlotHashState::default(), SlotHashState::default());
+        let mut seen = std::collections::HashSet::new();
+        for i in 0..10_000u32 {
+            assert_eq!(a.hash_one(SlotIndex(i)), b.hash_one(SlotIndex(i)));
+            assert!(seen.insert(a.hash_one(SlotIndex(i))));
+        }
     }
 }
