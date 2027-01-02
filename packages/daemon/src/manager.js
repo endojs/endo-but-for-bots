@@ -13,7 +13,7 @@ import { makePromiseKit } from '@endo/promise-kit';
 import { makeError, q, X } from '@endo/errors';
 import { ZipWriter } from '@endo/zip/writer.js';
 import { encodeBase64 } from '@endo/base64';
-import { mapReader } from '@endo/stream';
+import { makeQueue, mapReader } from '@endo/stream';
 import { encodeUtf8 } from '@endo/utf8/encode.js';
 import { decodeUtf8 } from '@endo/utf8/decode.js';
 import {
@@ -519,7 +519,52 @@ const makeDaemonCore = async (
   // cannot spawn gets stand-ins that refuse.
   const { gitClone, makeNativeGitBackend, makeHostSpawner } =
     provideHostToolPowers(hostTools);
-  const contentStore = persistencePowers.makeContentStore();
+  const backingContentStore = persistencePowers.makeContentStore();
+  // The graph queue alone cannot exclude writers. A caller waiting on
+  // that queue already raises formulaGraphLockDepth, so a concurrent
+  // formulation can bypass it. Share a token between publication and sweep.
+  /** @type {import('@endo/stream').AsyncQueue<void>} */
+  const contentStoreToken = makeQueue();
+  contentStoreToken.put();
+  // A completed store can still be waiting for its formula to be written.
+  // Mark its hash until all overlapping graph operations finish, including
+  // those that bypassed the queue.
+  /** @type {Set<string>} */
+  const pendingContentPins = new Set();
+  let activeGraphOperations = 0;
+  const finishGraphOperation = () => {
+    activeGraphOperations -= 1;
+    if (activeGraphOperations === 0) pendingContentPins.clear();
+  };
+  /** @type {typeof backingContentStore} */
+  const contentStore = harden({
+    ...backingContentStore,
+    store: async readable => {
+      await null;
+      // The CAS streams into a private temporary file and publishes it by
+      // rename after EOF. A reader can call back into storeBlob, so read
+      // without the token and acquire it before reporting EOF to the CAS.
+      let publishing = false;
+      async function* stage() {
+        const source =
+          Symbol.asyncIterator in readable
+            ? readable
+            : { [Symbol.asyncIterator]: () => readable };
+        yield* source;
+        await contentStoreToken.get();
+        publishing = true;
+      }
+      try {
+        const sha256 = await backingContentStore.store(stage());
+        if (activeGraphOperations > 0) {
+          pendingContentPins.add(sha256);
+        }
+        return sha256;
+      } finally {
+        if (publishing) contentStoreToken.put();
+      }
+    },
+  });
   const secretStoreKey = await persistencePowers.provideSecretStoreKey();
   const secretBackend = makeEncryptedFileSecretBackend({
     storagePath: filePowers.joinPath(
@@ -621,9 +666,14 @@ const makeDaemonCore = async (
    */
   const withFormulaGraphLock = async (asyncFn = async () => undefined) => {
     await null;
+    activeGraphOperations += 1;
     if (formulaGraphLockDepth > 0) {
       // Already holding the lock; avoid deadlock.
-      return asyncFn();
+      try {
+        return await asyncFn();
+      } finally {
+        finishGraphOperation();
+      }
     }
     formulaGraphLockDepth += 1;
     let result;
@@ -634,6 +684,7 @@ const makeDaemonCore = async (
       failures.push(error);
     } finally {
       formulaGraphLockDepth -= 1;
+      finishGraphOperation();
     }
     // Drain any async collection cleanup scheduled during this
     // graph operation. This runs AFTER the serial job token is
@@ -1268,6 +1319,42 @@ const makeDaemonCore = async (
   };
 
   /**
+   * Remove the candidate hashes that no surviving formula and no pending
+   * write still names.  Runs with the content-store token.
+   *
+   * @param {Set<string>} candidateHashes
+   * @param {unknown[]} failures
+   * @returns {Promise<void>}
+   */
+  const sweepCandidateHashes = async (candidateHashes, failures) => {
+    await null;
+    // Scan the current graph so that formulas added while the sweep
+    // waited are included. A surviving tree protects all reachable
+    // hashes, including children shared with a collected tree.
+    /** @type {Set<string>} */
+    const survivingHashes = new Set();
+    for (const formula of formulaForId.values()) {
+      await collectFormulaHashes(formula, survivingHashes);
+    }
+    for (const hash of survivingHashes) {
+      candidateHashes.delete(hash);
+    }
+    // A store may have finished before its formula entered the graph.
+    for (const hash of pendingContentPins) {
+      candidateHashes.delete(hash);
+    }
+    const removals = await Promise.allSettled(
+      [...candidateHashes].map(async hash => {
+        await backingContentStore.remove(hash);
+        candidateHashes.delete(hash);
+      }),
+    );
+    for (const result of removals) {
+      if (result.status === 'rejected') failures.push(result.reason);
+    }
+  };
+
+  /**
    * Reclaim daemon-local on-disk storage owned by a batch of just-
    * collected formulas: orphaned content-store blobs and scratch-mount
    * backing directories.
@@ -1279,7 +1366,10 @@ const makeDaemonCore = async (
    * `readable-tree`), minus the union of every surviving formula's
    * reachable hashes (`formulaForId.values()` at sweep time, so any
    * formula added concurrently is honored as a survivor and its
-   * hashes are protected).
+   * hashes are protected), minus every hash a write pinned during a
+   * graph operation still in progress. The sweep holds the content-store
+   * token from the survivor scan through removal, so writers can only
+   * publish their bytes before or after this interval.
    *
    * Scratch-mount cleanup unlinks `{statePath}/mounts/{formulaNumber}`
    * for every collected `scratch-mount` formula.
@@ -1305,30 +1395,12 @@ const makeDaemonCore = async (
     }
     const { candidateHashes } = reclamation;
     if (candidateHashes.size > 0) {
-      // Subtract hashes still referenced by any surviving formula.
-      // formulaForId at this point reflects the post-Phase-1 state
-      // (the collected formulas are already removed) plus any
-      // formulas added concurrently while this cleanup was queued.
-      // For a surviving readable-tree the entire reachable hash set
-      // must be subtracted, not just the root, so that a child blob
-      // shared between a collected and a surviving tree is preserved.
-      /** @type {Set<string>} */
-      const survivingHashes = new Set();
-      for (const formula of formulaForId.values()) {
-        // eslint-disable-next-line no-await-in-loop
-        await collectFormulaHashes(formula, survivingHashes);
-      }
-      for (const hash of survivingHashes) {
-        candidateHashes.delete(hash);
-      }
-      const removals = await Promise.allSettled(
-        [...candidateHashes].map(async hash => {
-          await contentStore.remove(hash);
-          candidateHashes.delete(hash);
-        }),
-      );
-      for (const result of removals) {
-        if (result.status === 'rejected') failures.push(result.reason);
+      // Writers can stage bytes while we scan, then publish after removal.
+      await contentStoreToken.get();
+      try {
+        await sweepCandidateHashes(candidateHashes, failures);
+      } finally {
+        contentStoreToken.put();
       }
     }
 
