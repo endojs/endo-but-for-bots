@@ -1017,21 +1017,16 @@ impl Interp {
                 return Ok(StringList::Values(result));
             }
             let value = self.mop_get(code, step_inst, value_id, step)?;
-            if value.kind != Kind::String {
-                // The specification calls IteratorClose here; a plain guest
-                // iterator has no `return` method, so closing is a no-op, and
-                // the observable effect is the TypeError with the iterator left
-                // where it stopped.
-                return Err(self.catchable_type_error_msg(
-                    "Intl.ListFormat: list elements must be strings".into(),
-                ));
-            }
             let s = match self.flat_slot(value).value {
-                Payload::String(off) => off,
+                Payload::String(off) if value.kind == Kind::String => off,
                 _ => {
+                    // IteratorClose with the TypeError as a throw completion:
+                    // call the iterator's `return`, discarding whatever it
+                    // does, then throw.
+                    self.async_from_sync_close_on_throw(code, iterator_inst)?;
                     return Err(self.catchable_type_error_msg(
                         "Intl.ListFormat: list elements must be strings".into(),
-                    ))
+                    ));
                 }
             };
             result.push(s);
@@ -1418,7 +1413,8 @@ impl Interp {
         //
         // A `Halt::NotImplemented`, NOT a catchable error. This engine's
         // named skip is an uncatchable, self-naming halt — the same one
-        // `Intl.NumberFormat.prototype.formatRange` takes — and a
+        // `Intl.NumberFormat.prototype.formatRange` takes for a locale
+        // without range data — and a
         // `RangeError` here would be a fabricated spec-shaped error that a
         // guest cannot tell from "you passed an invalid option".
         //
@@ -1500,6 +1496,35 @@ impl Interp {
         } else {
             Err(self
                 .catchable_range_error_msg("Intl.NumberFormat: invalid useGrouping option".into()))
+        }
+    }
+
+    /// ECMA-402 `ToIntlMathematicalValue`, the argument conversion of
+    /// `Intl.NumberFormat.prototype.format` and `formatToParts`: ToPrimitive
+    /// with hint Number, then a BigInt or a numeric string keeps its exact
+    /// decimal value, and anything else is ToNumber's double.
+    pub(in crate::interp) fn intl_math_value(
+        &mut self,
+        code: &[u8],
+        value: Slot,
+    ) -> Result<crate::intl_number::MathValue, Step> {
+        use crate::intl_number::MathValue;
+        let primitive = self.to_primitive(code, value, false)?;
+        match self.flat_slot(primitive).value {
+            Payload::BigInt(off) if primitive.kind == Kind::BigInt => {
+                let (negative, magnitude) = self.read_bigint(off);
+                let digits = bi_to_decimal(false, &magnitude);
+                Ok(MathValue::from_bigint(negative, &digits))
+            }
+            Payload::String(off) if primitive.kind == Kind::String => {
+                let exact = self.str_scalar_text(off).and_then(|text| {
+                    MathValue::from_numeric_literal(super::super::text::trim_ecma_whitespace(&text))
+                });
+                Ok(exact.unwrap_or_else(|| MathValue::Number(self.str_number(off))))
+            }
+            _ => Ok(MathValue::Number(to_number(
+                &self.to_number_value(code, primitive)?,
+            ))),
         }
     }
 
@@ -1607,6 +1632,19 @@ impl Interp {
         }
         self.arrays.get_mut(&arr).unwrap().length = parts.len() as u32;
         Slot::of(Kind::Reference, Payload::Reference(arr))
+    }
+
+    /// The `formatRangeToParts` array: one `{type, value, source}` object
+    /// per range part, in order.
+    pub(in crate::interp) fn number_format_range_parts_array(
+        &mut self,
+        parts: Vec<(crate::intl_number::Part, crate::intl_number::RangeSource)>,
+    ) -> Slot {
+        let parts: Vec<(&'static str, String, &'static str)> = parts
+            .into_iter()
+            .map(|(part, source)| (part.kind.as_str(), part.value, source.as_str()))
+            .collect();
+        self.date_time_range_parts_array(&parts)
     }
 }
 

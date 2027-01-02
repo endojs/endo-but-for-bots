@@ -9,7 +9,8 @@
 //! and engineering; grouping (en-US/de-DE/en-IN); all nine rounding modes;
 //! significant/fraction digits; roundingIncrement; signDisplay; currency and
 //! unit affixes; resolvedOptions shape and key values; and the toStringTag.
-//! Compact notation and formatRange remain staged follow-ups.
+//! Compact notation is covered in `ironhorse-vm/tests/intl_compact_notation.rs`
+//! and formatRange in `ironhorse-vm/tests/intl_number_range.rs`.
 
 use ironhorse_262::{dual_run, Agreement};
 

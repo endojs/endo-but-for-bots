@@ -2237,6 +2237,7 @@ impl Interp {
             | NativeMethod::LocaleGetter(..)
             | NativeMethod::LocaleInfo(..)
             | NativeMethod::CollatorResolvedOptions
+            | NativeMethod::CollatorCompareGetter
             | NativeMethod::CollatorCompare
             | NativeMethod::ListFormatFormat
             | NativeMethod::ListFormatFormatToParts
@@ -2887,6 +2888,30 @@ impl Interp {
                 }
                 Slot::of(Kind::Reference, Payload::Reference(result))
             }
+            NativeMethod::CollatorCompareGetter => {
+                // `get compare`: `this` must be an initialized Collator.
+                // Return its cached `[[BoundCompare]]`, allocating an
+                // anonymous length-2 native function on first read and
+                // recording it in the side table `CollatorCompare` consults.
+                let inst = match this.value {
+                    Payload::Reference(r) if self.collators.contains_key(&r) => r,
+                    _ => {
+                        return Err(self.catchable_type_error_msg(
+                            "Intl.Collator: incompatible receiver".into(),
+                        ))
+                    }
+                };
+                let existing = self
+                    .collator_compare_functions
+                    .iter()
+                    .find_map(|(function, owner)| (*owner == inst).then_some(*function));
+                let function = existing.unwrap_or_else(|| {
+                    let f = self.alloc_named_method(NativeMethod::CollatorCompare, "", 2);
+                    self.collator_compare_functions.insert(f, inst);
+                    f
+                });
+                Slot::of(Kind::Reference, Payload::Reference(function))
+            }
             NativeMethod::CollatorCompare => {
                 let function = self
                     .stack
@@ -3138,9 +3163,9 @@ impl Interp {
                         ))
                     }
                 };
-                let n = to_number(&self.to_number_value(code, arg0)?);
+                let value = self.intl_math_value(code, arg0)?;
                 let resolved = self.nf_resolved(&self.number_formats[&inst].clone());
-                let s = crate::intl_number::format_to_string(&resolved, n);
+                let s = crate::intl_number::format_math_value_to_string(&resolved, &value);
                 self.intl_string(&s)
             }
             NativeMethod::NumberFormatFormatGetter => {
@@ -3194,9 +3219,9 @@ impl Interp {
                         ))
                     }
                 };
-                let n = to_number(&self.to_number_value(code, arg0)?);
+                let value = self.intl_math_value(code, arg0)?;
                 let resolved = self.nf_resolved(&self.number_formats[&inst].clone());
-                let s = crate::intl_number::format_to_string(&resolved, n);
+                let s = crate::intl_number::format_math_value_to_string(&resolved, &value);
                 self.intl_string(&s)
             }
             NativeMethod::NumberFormatFormatToParts => {
@@ -3208,16 +3233,17 @@ impl Interp {
                         ))
                     }
                 };
-                let n = to_number(&self.to_number_value(code, arg0)?);
+                let value = self.intl_math_value(code, arg0)?;
                 let resolved = self.nf_resolved(&self.number_formats[&inst].clone());
-                let parts = crate::intl_number::partition_number(&resolved, n);
+                let parts = crate::intl_number::partition_math_value(&resolved, &value);
                 self.number_format_parts_array(parts)
             }
             NativeMethod::NumberFormatFormatRange
             | NativeMethod::NumberFormatFormatRangeToParts => {
-                // formatRange/formatRangeToParts require CLDR range patterns not
-                // yet modeled; self-name an honest skip rather than mis-execute.
-                let _inst = match this.value {
+                // ECMA-402 Intl.NumberFormat.prototype.formatRange and
+                // formatRangeToParts: an undefined end is a TypeError before
+                // either is converted, a NaN end a RangeError after both are.
+                let inst = match this.value {
                     Payload::Reference(r) if self.number_formats.contains_key(&r) => r,
                     _ => {
                         return Err(self.catchable_type_error_msg(
@@ -3225,9 +3251,42 @@ impl Interp {
                         ))
                     }
                 };
-                return Err(Step::Host(Halt::NotImplemented(
-                    "Intl.NumberFormat:formatRange",
-                )));
+                let arg1 = if argc > 1 {
+                    self.stack
+                        .get(base + 5)
+                        .copied()
+                        .unwrap_or_else(Slot::undefined)
+                } else {
+                    Slot::undefined()
+                };
+                if arg0.kind == Kind::Undefined || arg1.kind == Kind::Undefined {
+                    return Err(self.catchable_type_error_msg(
+                        "Intl.NumberFormat.formatRange: start and end must not be undefined".into(),
+                    ));
+                }
+                let x = self.intl_math_value(code, arg0)?;
+                let y = self.intl_math_value(code, arg1)?;
+                let is_nan = |v: &crate::intl_number::MathValue| matches!(v, crate::intl_number::MathValue::Number(n) if n.is_nan());
+                if is_nan(&x) || is_nan(&y) {
+                    return Err(self.catchable_range_error_msg(
+                        "Intl.NumberFormat.formatRange: start and end must not be NaN".into(),
+                    ));
+                }
+                let resolved = self.nf_resolved(&self.number_formats[&inst].clone());
+                // A locale without modeled range data self-names an honest
+                // skip rather than borrow another locale's separator.
+                let Some(parts) = crate::intl_number::partition_math_value_range(&resolved, &x, &y)
+                else {
+                    return Err(Step::Host(Halt::NotImplemented(
+                        "Intl.NumberFormat:formatRange",
+                    )));
+                };
+                if m == NativeMethod::NumberFormatFormatRange {
+                    let s: String = parts.into_iter().map(|(part, _)| part.value).collect();
+                    self.intl_string(&s)
+                } else {
+                    self.number_format_range_parts_array(parts)
+                }
             }
             NativeMethod::NumberFormatResolvedOptions => {
                 let inst = match this.value {

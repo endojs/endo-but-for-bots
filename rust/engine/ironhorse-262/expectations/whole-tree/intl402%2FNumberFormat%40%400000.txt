@@ -105,8 +105,8 @@ intl402/NumberFormat/test-option-currencyDisplay.js sloppy skip:oracle-host-miss
 intl402/NumberFormat/test-option-currencyDisplay.js strict skip:oracle-host-missing-intl
 intl402/NumberFormat/test-option-localeMatcher.js sloppy skip:oracle-host-missing-intl
 intl402/NumberFormat/test-option-localeMatcher.js strict skip:oracle-host-missing-intl
-intl402/NumberFormat/test-option-roundingPriority-mixed-options.js sloppy skip:oracle-host-missing-global:Intl
-intl402/NumberFormat/test-option-roundingPriority-mixed-options.js strict skip:oracle-host-missing-global:Intl
+intl402/NumberFormat/test-option-roundingPriority-mixed-options.js sloppy skip:oracle-host-missing-intl
+intl402/NumberFormat/test-option-roundingPriority-mixed-options.js strict skip:oracle-host-missing-intl
 intl402/NumberFormat/test-option-roundingPriority.js sloppy skip:oracle-host-missing-intl
 intl402/NumberFormat/test-option-roundingPriority.js strict skip:oracle-host-missing-intl
 intl402/NumberFormat/test-option-style.js sloppy skip:oracle-host-missing-intl

@@ -267,7 +267,7 @@ pub(super) fn temporal_plain_key(
     )
 }
 
-fn temporal_plain_time_ns(r: TemporalPlainRecord) -> i128 {
+pub(super) fn temporal_plain_time_ns(r: TemporalPlainRecord) -> i128 {
     (((((r.hour as i128 * 60 + r.minute as i128) * 60 + r.second as i128) * 1000
         + r.millisecond as i128)
         * 1000
@@ -343,9 +343,6 @@ pub(super) fn temporal_plain_difference(
             .ok()?,
             ..Default::default()
         }),
-        1 => Some(duration_from_nanoseconds(
-            temporal_plain_time_ns(b) - temporal_plain_time_ns(a),
-        )),
         2 => {
             let days =
                 days_from_civil(b.year, b.month, b.day)? - days_from_civil(a.year, a.month, a.day)?;
@@ -654,7 +651,7 @@ pub(super) fn temporal_unit_nanoseconds(unit: &str) -> Option<i128> {
 /// = 9), accepting the singular or plural spelling. A *larger* unit has a
 /// *smaller* rank. `None` for an unrecognized unit.
 pub(super) fn temporal_unit_rank(unit: &str) -> Option<u8> {
-    Some(match unit.trim_end_matches('s') {
+    Some(match unit.strip_suffix('s').unwrap_or(unit) {
         "year" => 0,
         "month" => 1,
         "week" => 2,
@@ -1421,15 +1418,20 @@ pub(super) fn resolve_time_zone(raw: &str) -> Option<(String, i32)> {
     ) {
         return Some(("UTC".to_string(), 0));
     }
-    // Numeric offset: +HH, +HHMM, +HH:MM (and the minus forms).
+    // Numeric offset: +HH, +HHMM, +HH:MM (and the minus forms), per ECMA-402
+    // IsTimeZoneOffsetString: a colon only between the hour and minute pairs.
     if let Some((sign, rest)) = trimmed
         .strip_prefix('+')
         .map(|r| (1, r))
         .or_else(|| trimmed.strip_prefix('-').map(|r| (-1, r)))
     {
         let digits: String = rest.chars().filter(|c| c.is_ascii_digit()).collect();
-        let colon_ok = rest.chars().all(|c| c.is_ascii_digit() || c == ':');
-        if colon_ok && (digits.len() == 2 || digits.len() == 4) {
+        let shape_ok = match rest.len() {
+            2 | 4 => digits.len() == rest.len(),
+            5 => rest.as_bytes()[2] == b':' && digits.len() == 4,
+            _ => false,
+        };
+        if shape_ok {
             let hh: i32 = digits[0..2].parse().ok()?;
             let mm: i32 = if digits.len() == 4 {
                 digits[2..4].parse().ok()?
@@ -1491,4 +1493,453 @@ pub(super) fn resolve_time_zone(raw: &str) -> Option<(String, i32)> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_time_zone;
+
+    #[test]
+    fn offset_time_zones_follow_the_utc_offset_grammar() {
+        for (raw, canonical, minutes) in [
+            ("+03", "+03:00", 180),
+            ("-0130", "-01:30", -90),
+            ("+05:30", "+05:30", 330),
+            ("-23:59", "-23:59", -1439),
+        ] {
+            assert_eq!(
+                resolve_time_zone(raw),
+                Some((canonical.to_string(), minutes)),
+                "{raw}"
+            );
+        }
+        // ECMA-402 IsTimeZoneOffsetString: `±HH`, `±HHMM` or `±HH:MM`, nothing
+        // finer than minutes and no stray separators.
+        for raw in [
+            "+3",
+            "+24",
+            "+23:0",
+            "+130",
+            "+13234",
+            "+135678",
+            "-7",
+            "-10.50",
+            "-10,50",
+            "-24",
+            "-014",
+            "-210",
+            "-2400",
+            "-1:10",
+            "-21:0",
+            "+0:003",
+            "+00:03:",
+            "+:0003",
+            "+0003:",
+            "+15:59:00",
+            "+15:59.50",
+            "+15:59,50",
+            "+222700",
+            "-02:3200",
+            "-170100",
+            "-22230",
+        ] {
+            assert_eq!(resolve_time_zone(raw), None, "{raw}");
+        }
+    }
+}
+
+const DIFFERENCE_DAY_NS: i128 = 86_400_000_000_000;
+
+/// `BalanceISOYearMonth`: carry an out-of-range month into the year.
+fn iso_balance_year_month(year: i64, month: i64) -> Option<(i64, u32)> {
+    let m = month.checked_sub(1)?;
+    Some((
+        year.checked_add(m.div_euclid(12))?,
+        (m.rem_euclid(12) + 1) as u32,
+    ))
+}
+
+fn iso_days_in_month(year: i64, month: u32) -> Option<u32> {
+    let (next_year, next_month) = iso_balance_year_month(year, month as i64 + 1)?;
+    let days = days_from_civil(next_year, next_month, 1)? - days_from_civil(year, month, 1)?;
+    u32::try_from(days).ok()
+}
+
+fn iso_compare_date(a: TemporalPlainRecord, b: TemporalPlainRecord) -> i64 {
+    (a.year, a.month, a.day).cmp(&(b.year, b.month, b.day)) as i64
+}
+
+/// `ISODateSurpasses`: would the unconstrained date `(year, month, day)` lie
+/// past `two` in the direction `sign`?
+fn iso_date_surpasses(
+    sign: i64,
+    year: i64,
+    month: u32,
+    day: u32,
+    two: TemporalPlainRecord,
+) -> bool {
+    if year != two.year {
+        sign * (year - two.year).signum() > 0
+    } else if month != two.month {
+        sign * (month as i64 - two.month as i64).signum() > 0
+    } else if day != two.day {
+        sign * (day as i64 - two.day as i64).signum() > 0
+    } else {
+        false
+    }
+}
+
+/// The ISO 8601 `CalendarDateUntil` of the current specification, bounded by
+/// `largest` (a rank from [`temporal_unit_rank`], at most `day`). Whole years
+/// and months are counted against the unconstrained day of `one`, so
+/// January 31 until February 28 is 28 days, not one month.
+pub(super) fn iso_calendar_date_until(
+    one: TemporalPlainRecord,
+    two: TemporalPlainRecord,
+    largest: u8,
+) -> Option<TemporalDurationRecord> {
+    let sign = -iso_compare_date(one, two);
+    if sign == 0 {
+        return Some(TemporalDurationRecord::default());
+    }
+    let mut years = 0i64;
+    let mut months = 0i64;
+    if largest <= 1 {
+        let guess = two.year.checked_sub(one.year)?;
+        if guess != 0 {
+            // One year short of the year difference never surpasses `two`.
+            years = guess - sign;
+        }
+        while !iso_date_surpasses(
+            sign,
+            one.year.checked_add(years + sign)?,
+            one.month,
+            one.day,
+            two,
+        ) {
+            years += sign;
+        }
+        loop {
+            let (y, m) =
+                iso_balance_year_month(one.year + years, one.month as i64 + months + sign)?;
+            if iso_date_surpasses(sign, y, m, one.day, two) {
+                break;
+            }
+            months += sign;
+        }
+        if largest == 1 {
+            months = months.checked_add(years.checked_mul(12)?)?;
+            years = 0;
+        }
+    }
+    let (y, m) = iso_balance_year_month(one.year.checked_add(years)?, one.month as i64 + months)?;
+    let constrained = iso_date(y, m, one.day.min(iso_days_in_month(y, m)?));
+    let mut days = iso_days_between(constrained, two)?;
+    let mut weeks = 0i128;
+    if largest == 2 {
+        weeks = days / 7;
+        days %= 7;
+    }
+    Some(TemporalDurationRecord {
+        years,
+        months,
+        weeks: i64::try_from(weeks).ok()?,
+        days: i64::try_from(days).ok()?,
+        ..Default::default()
+    })
+}
+
+/// An internal duration: the date part (years through days) and a signed
+/// nanosecond time part.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct TemporalInternalDuration {
+    pub(super) date: TemporalDurationRecord,
+    pub(super) time: i128,
+}
+
+impl TemporalInternalDuration {
+    fn sign(self) -> i64 {
+        match self.date.sign() {
+            0 => self.time.signum() as i64,
+            s => s,
+        }
+    }
+}
+
+fn date_duration(years: i64, months: i64, weeks: i64, days: i64) -> TemporalDurationRecord {
+    TemporalDurationRecord {
+        years,
+        months,
+        weeks,
+        days,
+        ..Default::default()
+    }
+}
+
+fn iso_datetime_epoch(date: TemporalPlainRecord, time: i128) -> Option<i128> {
+    days_from_civil(date.year, date.month, date.day)?
+        .checked_mul(DIFFERENCE_DAY_NS)?
+        .checked_add(time)
+}
+
+fn iso_add_date_duration(
+    date: TemporalPlainRecord,
+    d: TemporalDurationRecord,
+) -> Option<TemporalPlainRecord> {
+    iso_date_add(date, d.years, d.months, d.weeks, d.days)
+}
+
+/// `GetUnsignedRoundingMode` then `ApplyUnsignedRoundingMode` for a value
+/// `|r1| + fraction * increment` with `fraction = numerator / denominator`
+/// in `[0, 1)`: true when the result is the far bound `|r2|`.
+fn rounds_to_far_bound(
+    mode: &str,
+    negative: bool,
+    numerator: i128,
+    denominator: i128,
+    near_count: i64,
+) -> Option<bool> {
+    if numerator == 0 {
+        return Some(false);
+    }
+    let unsigned = match (mode, negative) {
+        ("ceil", false) | ("floor", true) | ("expand", _) => "infinity",
+        ("ceil", true) | ("floor", false) | ("trunc", _) => "zero",
+        ("halfCeil", false) | ("halfFloor", true) | ("halfExpand", _) => "half-infinity",
+        ("halfCeil", true) | ("halfFloor", false) | ("halfTrunc", _) => "half-zero",
+        ("halfEven", _) => "half-even",
+        _ => return None,
+    };
+    Some(match unsigned {
+        "zero" => false,
+        "infinity" => true,
+        _ => match (2 * numerator).cmp(&denominator) {
+            std::cmp::Ordering::Less => false,
+            std::cmp::Ordering::Greater => true,
+            std::cmp::Ordering::Equal => match unsigned {
+                "half-zero" => false,
+                "half-infinity" => true,
+                _ => near_count.rem_euclid(2) != 0,
+            },
+        },
+    })
+}
+
+struct TemporalNudge {
+    duration: TemporalInternalDuration,
+    epoch: i128,
+    expanded: bool,
+}
+
+/// `NudgeToCalendarUnit` for a plain (time-zone-free) ISO start.
+#[allow(clippy::too_many_arguments)]
+fn nudge_to_calendar_unit(
+    sign: i64,
+    duration: TemporalInternalDuration,
+    dest: i128,
+    start_date: TemporalPlainRecord,
+    start_time: i128,
+    increment: i64,
+    unit: u8,
+    mode: &str,
+) -> Option<TemporalNudge> {
+    let d = duration.date;
+    let step = increment.checked_mul(sign)?;
+    let trunc = |v: i64| (v / increment) * increment;
+    let (r1, start, end) = match unit {
+        0 => {
+            let r1 = trunc(d.years);
+            (
+                r1,
+                date_duration(r1, 0, 0, 0),
+                date_duration(r1.checked_add(step)?, 0, 0, 0),
+            )
+        }
+        1 => {
+            let r1 = trunc(d.months);
+            (
+                r1,
+                date_duration(d.years, r1, 0, 0),
+                date_duration(d.years, r1.checked_add(step)?, 0, 0),
+            )
+        }
+        2 => {
+            let weeks_start = iso_date_add(start_date, d.years, d.months, 0, 0)?;
+            let weeks_end = iso_date_add(weeks_start, 0, 0, 0, d.days)?;
+            let until = iso_calendar_date_until(weeks_start, weeks_end, 2)?;
+            let r1 = trunc(d.weeks.checked_add(until.weeks)?);
+            (
+                r1,
+                date_duration(d.years, d.months, r1, 0),
+                date_duration(d.years, d.months, r1.checked_add(step)?, 0),
+            )
+        }
+        _ => {
+            let r1 = trunc(d.days);
+            (
+                r1,
+                date_duration(d.years, d.months, d.weeks, r1),
+                date_duration(d.years, d.months, d.weeks, r1.checked_add(step)?),
+            )
+        }
+    };
+    let start_epoch = iso_datetime_epoch(iso_add_date_duration(start_date, start)?, start_time)?;
+    let end_epoch = iso_datetime_epoch(iso_add_date_duration(start_date, end)?, start_time)?;
+    let inside = if sign > 0 {
+        start_epoch <= dest && dest <= end_epoch
+    } else {
+        end_epoch <= dest && dest <= start_epoch
+    };
+    if !inside || start_epoch == end_epoch {
+        return None;
+    }
+    let numerator = (dest - start_epoch).abs();
+    let denominator = (end_epoch - start_epoch).abs();
+    let far = numerator == denominator
+        || rounds_to_far_bound(
+            mode,
+            sign < 0,
+            numerator,
+            denominator,
+            (r1 / increment).abs(),
+        )?;
+    Some(if far {
+        TemporalNudge {
+            duration: TemporalInternalDuration { date: end, time: 0 },
+            epoch: end_epoch,
+            expanded: true,
+        }
+    } else {
+        TemporalNudge {
+            duration: TemporalInternalDuration {
+                date: start,
+                time: 0,
+            },
+            epoch: start_epoch,
+            expanded: false,
+        }
+    })
+}
+
+/// `NudgeToDayOrTime`: round the days and time together as 24-hour days.
+fn nudge_to_day_or_time(
+    duration: TemporalInternalDuration,
+    dest: i128,
+    largest: u8,
+    increment: i64,
+    smallest: u8,
+    mode: &str,
+) -> Option<TemporalNudge> {
+    let time = duration
+        .time
+        .checked_add((duration.date.days as i128).checked_mul(DIFFERENCE_DAY_NS)?)?;
+    let quantum = temporal_unit_nanoseconds(temporal_unit_name(smallest))?
+        .checked_mul(i128::from(increment))?;
+    let rounded = round_temporal(time, quantum, mode)?;
+    let whole_days = time / DIFFERENCE_DAY_NS;
+    let rounded_days = rounded / DIFFERENCE_DAY_NS;
+    let expanded = (rounded_days - whole_days).signum() == time.signum();
+    let (days, remainder) = if largest <= 3 {
+        (rounded_days, rounded - rounded_days * DIFFERENCE_DAY_NS)
+    } else {
+        (0, rounded)
+    };
+    Some(TemporalNudge {
+        duration: TemporalInternalDuration {
+            date: TemporalDurationRecord {
+                days: i64::try_from(days).ok()?,
+                ..duration.date
+            },
+            time: remainder,
+        },
+        epoch: dest.checked_add(rounded - time)?,
+        expanded,
+    })
+}
+
+/// `BubbleRelativeDuration` for a plain ISO start.
+fn bubble_relative_duration(
+    sign: i64,
+    mut duration: TemporalInternalDuration,
+    nudged: i128,
+    start_date: TemporalPlainRecord,
+    start_time: i128,
+    largest: u8,
+    smallest: u8,
+) -> Option<TemporalInternalDuration> {
+    if smallest == largest {
+        return Some(duration);
+    }
+    for unit in (largest..smallest).rev() {
+        if unit == 2 && largest != 2 {
+            continue;
+        }
+        let d = duration.date;
+        let end = match unit {
+            0 => date_duration(d.years.checked_add(sign)?, 0, 0, 0),
+            1 => date_duration(d.years, d.months.checked_add(sign)?, 0, 0),
+            2 => date_duration(d.years, d.months, d.weeks.checked_add(sign)?, 0),
+            _ => return Some(duration),
+        };
+        let end_epoch = iso_datetime_epoch(iso_add_date_duration(start_date, end)?, start_time)?;
+        if (nudged - end_epoch).signum() as i64 != -sign {
+            duration = TemporalInternalDuration { date: end, time: 0 };
+        } else {
+            break;
+        }
+    }
+    Some(duration)
+}
+
+/// `RoundRelativeDuration` from a plain ISO date-time (no time zone). `None`
+/// is a `RangeError`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn iso_round_relative_duration(
+    duration: TemporalInternalDuration,
+    dest: i128,
+    start: TemporalPlainRecord,
+    largest: u8,
+    increment: i64,
+    smallest: u8,
+    mode: &str,
+) -> Option<TemporalInternalDuration> {
+    let start_date = iso_date(start.year, start.month, start.day);
+    let start_time = temporal_plain_time_ns(start);
+    let sign = duration.sign();
+    let nudge = if smallest <= 2 {
+        nudge_to_calendar_unit(
+            sign, duration, dest, start_date, start_time, increment, smallest, mode,
+        )?
+    } else {
+        nudge_to_day_or_time(duration, dest, largest, increment, smallest, mode)?
+    };
+    if nudge.expanded && smallest != 2 {
+        bubble_relative_duration(
+            sign,
+            nudge.duration,
+            nudge.epoch,
+            start_date,
+            start_time,
+            largest,
+            smallest.min(3),
+        )
+    } else {
+        Some(nudge.duration)
+    }
+}
+
+/// `TemporalDurationFromInternal`: balance the time part from `largest` (days
+/// for a calendar unit) and add any whole days to the date part.
+pub(super) fn temporal_duration_from_internal(
+    duration: TemporalInternalDuration,
+    largest: u8,
+) -> Option<TemporalDurationRecord> {
+    let time = balance_zoned_diff(duration.time, temporal_unit_name(largest.max(3)))?;
+    Some(TemporalDurationRecord {
+        years: duration.date.years,
+        months: duration.date.months,
+        weeks: duration.date.weeks,
+        days: duration.date.days.checked_add(time.days)?,
+        ..time
+    })
 }

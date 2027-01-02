@@ -173,6 +173,7 @@ pub enum PartType {
     ExponentMinusSign,
     ExponentInteger,
     Compact,
+    ApproximatelySign,
 }
 
 impl PartType {
@@ -194,6 +195,7 @@ impl PartType {
             PartType::ExponentMinusSign => "exponentMinusSign",
             PartType::ExponentInteger => "exponentInteger",
             PartType::Compact => "compact",
+            PartType::ApproximatelySign => "approximatelySign",
         }
     }
 }
@@ -220,7 +222,7 @@ impl Part {
 /// significant digit (no leading zeros, trailing zeros trimmed); the value is
 /// `Σ digits[i] * 10^(exponent - i)`. Zero is `digits == []`, `exponent == 0`.
 #[derive(Clone, Debug)]
-struct Decimal {
+pub(crate) struct Decimal {
     digits: Vec<u8>,
     exponent: i32,
 }
@@ -295,6 +297,125 @@ impl Decimal {
         if !self.is_zero() {
             self.exponent += shift;
         }
+    }
+}
+
+/// The value ECMA-402's `ToIntlMathematicalValue` gives `format` and
+/// `formatToParts`: a Number, or the exact decimal value of a BigInt or of a
+/// numeric string, which is rounded without first being narrowed to the
+/// nearest double (`format("1.15")` is a tie at two digits, while the double
+/// nearest 1.15 lies below it).
+#[derive(Clone, Debug)]
+pub(crate) enum MathValue {
+    Number(f64),
+    /// A finite exact value; `negative` with a zero magnitude is the
+    /// negative zero a string such as `"-0"` denotes.
+    Exact {
+        negative: bool,
+        magnitude: Decimal,
+    },
+}
+
+/// The bound on an exact string value's leading-digit exponent. A literal
+/// outside it (`"1e400"`) takes the Number path instead, so a short string
+/// cannot ask for an unbounded number of rendered digits; within it the
+/// rendering is at most a few hundred digits, like the widest double's.
+const EXACT_EXPONENT_LIMIT: i64 = 400;
+
+impl MathValue {
+    /// The exact value of a BigInt from its sign and its decimal digits.
+    pub(crate) fn from_bigint(negative: bool, digits: &str) -> MathValue {
+        let magnitude = Decimal::from_integer_ascii(digits);
+        MathValue::Exact {
+            negative: negative && !magnitude.is_zero(),
+            magnitude,
+        }
+    }
+
+    /// The exact value of a string already trimmed of ECMAScript white
+    /// space, when it is a finite `StringNumericLiteral`: a
+    /// `StrDecimalLiteral` (sign, digits, fraction, exponent) or a
+    /// `NonDecimalIntegerLiteral` (`0x`, `0o`, `0b`). `None` for anything
+    /// else (the empty string, `Infinity`, a non-literal, or an exponent past
+    /// [`EXACT_EXPONENT_LIMIT`]), where the caller applies ToNumber, whose
+    /// result (0, an infinity or NaN) is then exact.
+    pub(crate) fn from_numeric_literal(text: &str) -> Option<MathValue> {
+        let bytes = text.as_bytes();
+        if bytes.len() > 2 && bytes[0] == b'0' {
+            let radix = match bytes[1] {
+                b'x' | b'X' => 16,
+                b'o' | b'O' => 8,
+                b'b' | b'B' => 2,
+                _ => 0,
+            };
+            if radix != 0 {
+                // Decimal digits, most significant first, of the integer read
+                // so far: multiply by the radix and add each digit.
+                let mut digits: Vec<u8> = Vec::new();
+                for &b in &bytes[2..] {
+                    let mut carry = (b as char).to_digit(radix)?;
+                    for digit in digits.iter_mut().rev() {
+                        let value = u32::from(*digit) * radix + carry;
+                        *digit = (value % 10) as u8;
+                        carry = value / 10;
+                    }
+                    while carry > 0 {
+                        digits.insert(0, (carry % 10) as u8);
+                        carry /= 10;
+                    }
+                }
+                let ascii: String = digits.iter().map(|d| char::from(b'0' + d)).collect();
+                return Some(MathValue::from_bigint(false, &ascii));
+            }
+        }
+        let (negative, unsigned) = match bytes.first() {
+            Some(b'-') => (true, &text[1..]),
+            Some(b'+') => (false, &text[1..]),
+            _ => (false, text),
+        };
+        let (mantissa, exponent) = match unsigned.find(['e', 'E']) {
+            Some(at) => (&unsigned[..at], Some(&unsigned[at + 1..])),
+            None => (unsigned, None),
+        };
+        let (integer, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+        let all_digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+        if (integer.is_empty() && fraction.is_empty())
+            || !all_digits(integer)
+            || !all_digits(fraction)
+        {
+            return None;
+        }
+        let exponent: i64 = match exponent {
+            None => 0,
+            Some(written) => {
+                let (sign, magnitude) = match written.as_bytes().first() {
+                    Some(b'-') => (-1, &written[1..]),
+                    Some(b'+') => (1, &written[1..]),
+                    _ => (1, written),
+                };
+                if magnitude.is_empty() || !all_digits(magnitude) {
+                    return None;
+                }
+                // Saturate: any exponent this large is past the limit below.
+                let magnitude = magnitude.trim_start_matches('0');
+                if magnitude.len() > 9 {
+                    return None;
+                }
+                sign * magnitude.parse::<i64>().unwrap_or(0)
+            }
+        };
+        let mut magnitude = Decimal::from_integer_ascii(&format!("{integer}{fraction}"));
+        if !magnitude.is_zero() {
+            let leading = i64::from(magnitude.exponent) + exponent - fraction.len() as i64;
+            if leading.abs() > EXACT_EXPONENT_LIMIT {
+                return None;
+            }
+            magnitude.scale_pow10((exponent - fraction.len() as i64) as i32);
+        }
+        Some(MathValue::Exact {
+            negative,
+            magnitude,
+        })
     }
 }
 
@@ -734,6 +855,24 @@ fn to_raw_precision(
     r
 }
 
+/// ToRawPrecision's [[RoundingMagnitude]]: `e - p + 1`, where `p` is the
+/// maximum significant digits and `e` the exponent of the value rounded to
+/// `p` significant digits (a carry such as 9.99 to 10.0 raises it), and `e`
+/// is 0 for zero.
+fn precision_rounding_magnitude(
+    dec: &Decimal,
+    max_sig: u32,
+    mode: RoundingMode,
+    negative: bool,
+) -> i64 {
+    let e = if dec.is_zero() {
+        0
+    } else {
+        round_to_significant(dec, max_sig as usize, mode, negative).exponent
+    };
+    i64::from(e) - i64::from(max_sig) + 1
+}
+
 /// Trim a fixed fraction string down to `min_frac` digits (dropping trailing
 /// zeros beyond the floor), applying stripIfInteger.
 fn trim_fraction(
@@ -892,7 +1031,9 @@ fn decimal_separator(locale: &str) -> &'static str {
 /// The grouping separator for a locale.
 fn group_separator(locale: &str) -> &'static str {
     let lang = locale_language(locale);
-    if locale_uses_comma_decimal(locale) {
+    if is_european_portuguese(locale) {
+        "\u{a0}"
+    } else if locale_uses_comma_decimal(locale) {
         // de-DE etc. group with '.' (and a few with the narrow no-break space,
         // not exercised by the corpus).
         "."
@@ -900,6 +1041,22 @@ fn group_separator(locale: &str) -> &'static str {
         ","
     } else {
         ","
+    }
+}
+
+/// European Portuguese, whose grouping (a no-break space, and a minimum of
+/// two grouping digits) differs from Brazilian Portuguese's.
+fn is_european_portuguese(locale: &str) -> bool {
+    locale_language(locale) == "pt" && locale_region(locale).as_deref() == Some("PT")
+}
+
+/// `useGrouping: "auto"` resolved against the locale's CLDR
+/// `minimumGroupingDigits`: 2 for European Portuguese, as `min2` groups.
+fn locale_grouping(grouping: Grouping, locale: &str) -> Grouping {
+    if grouping == Grouping::Auto && is_european_portuguese(locale) {
+        Grouping::Min2
+    } else {
+        grouping
     }
 }
 
@@ -1070,14 +1227,25 @@ fn render_magnitude(opts: &NfResolved, dec: &Decimal, negative: bool) -> Rendere
                 negative,
                 opts.trailing_zero_display,
             );
-            let frac_places = frac.frac_digits.len();
-            let sig_places = sig.frac_digits.len();
-            let pick_more = frac_places >= sig_places;
-            let more = if pick_more { &frac } else { &sig };
-            let less = if pick_more { &sig } else { &frac };
-            let chosen = match opts.rounding_type {
-                RoundingType::MorePrecision => more,
-                _ => less,
+            // FormatNumericToString step 5: compare the two results'
+            // [[RoundingMagnitude]], the power of ten each one rounded at
+            // (its maximum digits), not the digits each one shows. The
+            // fixed result rounds at -maximumFractionDigits; the precision
+            // result at e - maximumSignificantDigits + 1, e the exponent of
+            // the value rounded to that many significant digits (0 for
+            // zero). Comparing the shown fraction lengths instead dropped
+            // the losing setting's minimum digits: lessPrecision with
+            // minimumSignificantDigits 2 and minimumFractionDigits 2 gave
+            // `1.0` for 1 where the spec gives `1.00`.
+            let max_sig = opts.max_significant_digits.unwrap_or(21);
+            let sig_magnitude =
+                precision_rounding_magnitude(dec, max_sig, opts.rounding_mode, negative);
+            let (_, mxf) = effective_bounds(opts);
+            let fixed_magnitude = -(mxf as i64);
+            let fixed_is_more_precise = fixed_magnitude < sig_magnitude;
+            let chosen = match (opts.rounding_type, fixed_is_more_precise) {
+                (RoundingType::MorePrecision, true) | (RoundingType::LessPrecision, false) => &frac,
+                _ => &sig,
             };
             Rendered {
                 int_digits: chosen.int_digits.clone(),
@@ -1226,7 +1394,8 @@ fn finite_body_parts(opts: &NfResolved, mut dec: Decimal, negative: bool) -> (Ve
 
     let nu = &opts.numbering_system;
     let (primary, secondary) = grouping_sizes(&opts.locale);
-    if should_group(opts.grouping, rendered.int_digits.len(), opts.notation) {
+    let grouping = locale_grouping(opts.grouping, &opts.locale);
+    if should_group(grouping, rendered.int_digits.len(), opts.notation) {
         let sep = group_separator(&opts.locale);
         parts.extend(group_integer(
             &rendered.int_digits,
@@ -1294,10 +1463,21 @@ fn finite_body_parts(opts: &NfResolved, mut dec: Decimal, negative: bool) -> (Ve
 
 /// Partition an exact BigInt magnitude into locale-aware parts.
 fn partition_bigint(opts: &NfResolved, negative: bool, digits: &str) -> Vec<Part> {
-    let dec = Decimal::from_integer_ascii(digits);
-    let is_zero = dec.is_zero();
+    partition_math_value(opts, &MathValue::from_bigint(negative, digits))
+}
+
+/// Partition a [`MathValue`] into typed parts: a Number as
+/// [`partition_number`] does, an exact value without passing through `f64`.
+pub(crate) fn partition_math_value(opts: &NfResolved, value: &MathValue) -> Vec<Part> {
+    let (negative, dec) = match value {
+        MathValue::Number(x) => return partition_number(opts, *x),
+        MathValue::Exact {
+            negative,
+            magnitude,
+        } => (*negative, magnitude.clone()),
+    };
     let (mut body, rounded_is_zero) = finite_body_parts(opts, dec, negative);
-    let sign = resolve_sign(opts.sign_display, negative && !is_zero, rounded_is_zero);
+    let sign = resolve_sign(opts.sign_display, negative, rounded_is_zero);
     let mut parts = Vec::new();
     if let Some(minus) = sign {
         parts.push(Part::new(
@@ -1313,13 +1493,23 @@ fn partition_bigint(opts: &NfResolved, negative: bool, digits: &str) -> Vec<Part
     apply_style_pattern(opts, parts)
 }
 
-/// Append the percent sign for a percent-style number (en/latin placement:
-/// suffix with no space).
+/// Append the percent sign for a percent-style number: a suffix with no space
+/// (CLDR `#,##0%`), or after a no-break space where the locale's pattern is
+/// `#,##0\u{a0}%`.
 fn with_percent_suffix(opts: &NfResolved, mut parts: Vec<Part>) -> Vec<Part> {
     if opts.style == Style::Percent {
+        if percent_sign_is_spaced(&opts.locale) {
+            parts.push(Part::new(PartType::Literal, "\u{a0}"));
+        }
         parts.push(Part::new(PartType::PercentSign, "%"));
     }
     parts
+}
+
+/// Whether the locale's CLDR percent pattern puts a no-break space before the
+/// sign: German (`#,##0\u{a0}%`), but not Swiss German (`de_CH`, `#,##0%`).
+fn percent_sign_is_spaced(locale: &str) -> bool {
+    locale_language(locale) == "de" && locale_region(locale).as_deref() != Some("CH")
 }
 
 /// Apply the frozen locale profile's resolved currency or unit pattern to an
@@ -1656,12 +1846,263 @@ pub fn format_to_string(opts: &NfResolved, x: f64) -> String {
         .collect()
 }
 
+/// Format a [`MathValue`] to its display string.
+pub(crate) fn format_math_value_to_string(opts: &NfResolved, value: &MathValue) -> String {
+    partition_math_value(opts, value)
+        .into_iter()
+        .map(|p| p.value)
+        .collect()
+}
+
 /// Format an exact BigInt magnitude without narrowing through `f64`.
 pub fn format_bigint_to_string(opts: &NfResolved, negative: bool, digits: &str) -> String {
     partition_bigint(opts, negative, digits)
         .into_iter()
         .map(|part| part.value)
         .collect()
+}
+
+/// The `[[Source]]` of a `formatRangeToParts` part.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RangeSource {
+    StartRange,
+    EndRange,
+    Shared,
+}
+
+impl RangeSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RangeSource::StartRange => "startRange",
+            RangeSource::EndRange => "endRange",
+            RangeSource::Shared => "shared",
+        }
+    }
+}
+
+/// The range separator of the frozen locale profile (CLDR
+/// `miscPatterns/range` with its `{0}` and `{1}` removed), or `None` for a
+/// locale whose range data is not modeled.
+fn range_separator(locale: &str) -> Option<&'static str> {
+    match (
+        locale_language(locale).as_str(),
+        locale_region(locale).as_deref(),
+    ) {
+        ("en", _) => Some("\u{2013}"),
+        ("pt", Some("PT")) => Some(" - "),
+        _ => None,
+    }
+}
+
+/// Whether `formatRange` has range data for this locale.
+pub fn range_locale_is_modeled(locale: &str) -> bool {
+    range_separator(locale).is_some()
+}
+
+/// One side of a range, split as ICU's number range formatter sees it: the
+/// outer modifier (a unit or a currency name, with the literal joining it),
+/// the middle modifier (signs, currency symbols and codes, percent and
+/// compact affixes), and the number itself, whose exponent parts are the
+/// inner modifier.
+struct RangeSide {
+    outer_prefix: Vec<Part>,
+    middle_prefix: Vec<Part>,
+    number: Vec<Part>,
+    middle_suffix: Vec<Part>,
+    outer_suffix: Vec<Part>,
+}
+
+fn is_number_part(kind: PartType) -> bool {
+    matches!(
+        kind,
+        PartType::Integer
+            | PartType::Group
+            | PartType::Decimal
+            | PartType::Fraction
+            | PartType::Nan
+            | PartType::Infinity
+            | PartType::ExponentSeparator
+            | PartType::ExponentMinusSign
+            | PartType::ExponentInteger
+    )
+}
+
+fn is_outer_part(opts: &NfResolved, part: &Part) -> bool {
+    part.kind == PartType::Unit
+        || (part.kind == PartType::Currency && opts.currency_display == CurrencyDisplay::Name)
+}
+
+fn code_point_count(parts: &[Part]) -> usize {
+    parts.iter().map(|part| part.value.chars().count()).sum()
+}
+
+fn split_range_side(opts: &NfResolved, mut parts: Vec<Part>) -> RangeSide {
+    let first = parts
+        .iter()
+        .position(|part| is_number_part(part.kind))
+        .unwrap_or(parts.len());
+    let last = parts
+        .iter()
+        .rposition(|part| is_number_part(part.kind))
+        .map_or(first, |at| at + 1);
+    let mut suffix = parts.split_off(last);
+    let number = parts.split_off(first);
+    let mut prefix = parts;
+    // The outer prefix runs through the last outer part and a literal after
+    // it; the outer suffix from the first outer part and a literal before it.
+    let mut outer_prefix_end = prefix
+        .iter()
+        .rposition(|part| is_outer_part(opts, part))
+        .map_or(0, |at| at + 1);
+    if outer_prefix_end > 0
+        && prefix
+            .get(outer_prefix_end)
+            .is_some_and(|part| part.kind == PartType::Literal)
+    {
+        outer_prefix_end += 1;
+    }
+    let middle_prefix = prefix.split_off(outer_prefix_end);
+    let mut outer_suffix_start = suffix
+        .iter()
+        .position(|part| is_outer_part(opts, part))
+        .unwrap_or(suffix.len());
+    if outer_suffix_start > 0
+        && outer_suffix_start < suffix.len()
+        && suffix[outer_suffix_start - 1].kind == PartType::Literal
+    {
+        outer_suffix_start -= 1;
+    }
+    let outer_suffix = suffix.split_off(outer_suffix_start);
+    RangeSide {
+        outer_prefix: prefix,
+        middle_prefix,
+        number,
+        middle_suffix: suffix,
+        outer_suffix,
+    }
+}
+
+/// ECMA-402 PartitionNumberRangePattern steps 2 to 10 for two numbers that
+/// are not NaN, or `None` when the locale's range data is not modeled.
+///
+/// When both ends format alike, FormatApproximately puts the approximately
+/// sign where the sign goes, at the front, and every part is shared.
+/// Otherwise CollapseNumberRange follows ICU's `auto` collapse, as engines
+/// built on ICU do: the outer modifier is shared when both ends have the same
+/// one; the middle modifier is shared when, in addition, both ends have the
+/// same one and it is more than one code point (`+$2.90–3.10`, but
+/// `$3 – $5`); the exponent is never shared. When a nonempty modifier of the
+/// start stays repeated, the separator gains a space on each side that lacks
+/// one.
+pub(crate) fn partition_math_value_range(
+    opts: &NfResolved,
+    x: &MathValue,
+    y: &MathValue,
+) -> Option<Vec<(Part, RangeSource)>> {
+    let separator = range_separator(&opts.locale)?;
+    let x_parts = partition_math_value(opts, x);
+    let y_parts = partition_math_value(opts, y);
+    let text = |parts: &[Part]| {
+        parts
+            .iter()
+            .map(|part| part.value.as_str())
+            .collect::<String>()
+    };
+    if text(&x_parts) == text(&y_parts) {
+        let mut parts = vec![(
+            Part::new(PartType::ApproximatelySign, "~"),
+            RangeSource::Shared,
+        )];
+        parts.extend(x_parts.into_iter().map(|part| (part, RangeSource::Shared)));
+        return Some(parts);
+    }
+    let start = split_range_side(opts, x_parts);
+    let end = split_range_side(opts, y_parts);
+    let collapse_outer =
+        start.outer_prefix == end.outer_prefix && start.outer_suffix == end.outer_suffix;
+    let start_middle =
+        code_point_count(&start.middle_prefix) + code_point_count(&start.middle_suffix);
+    let collapse_middle = collapse_outer
+        && start.middle_prefix == end.middle_prefix
+        && start.middle_suffix == end.middle_suffix
+        && start_middle > 1;
+    let start_outer = code_point_count(&start.outer_prefix) + code_point_count(&start.outer_suffix);
+    let start_inner = code_point_count(
+        &start
+            .number
+            .iter()
+            .filter(|part| {
+                matches!(
+                    part.kind,
+                    PartType::ExponentSeparator
+                        | PartType::ExponentMinusSign
+                        | PartType::ExponentInteger
+                )
+            })
+            .cloned()
+            .collect::<Vec<_>>(),
+    );
+    let spaced = (!collapse_outer && start_outer > 0)
+        || (!collapse_middle && start_middle > 0)
+        || start_inner > 0;
+    let mut separator = separator.to_string();
+    if spaced {
+        if !separator.starts_with(char::is_whitespace) {
+            separator.insert(0, ' ');
+        }
+        if !separator.ends_with(char::is_whitespace) {
+            separator.push(' ');
+        }
+    }
+
+    let mut result = Vec::new();
+    let shared = |parts: &[Part], result: &mut Vec<(Part, RangeSource)>| {
+        result.extend(
+            parts
+                .iter()
+                .cloned()
+                .map(|part| (part, RangeSource::Shared)),
+        );
+    };
+    if collapse_outer {
+        shared(&start.outer_prefix, &mut result);
+    }
+    if collapse_middle {
+        shared(&start.middle_prefix, &mut result);
+    }
+    for (side, source) in [
+        (&start, RangeSource::StartRange),
+        (&end, RangeSource::EndRange),
+    ] {
+        if source == RangeSource::EndRange {
+            result.push((
+                Part::new(PartType::Literal, separator.clone()),
+                RangeSource::Shared,
+            ));
+        }
+        let mut own: Vec<&Part> = Vec::new();
+        if !collapse_outer {
+            own.extend(&side.outer_prefix);
+        }
+        if !collapse_middle {
+            own.extend(&side.middle_prefix);
+        }
+        own.extend(&side.number);
+        if !collapse_middle {
+            own.extend(&side.middle_suffix);
+        }
+        if !collapse_outer {
+            own.extend(&side.outer_suffix);
+        }
+        result.extend(own.into_iter().cloned().map(|part| (part, source)));
+    }
+    if collapse_middle {
+        shared(&start.middle_suffix, &mut result);
+    }
+    if collapse_outer {
+        shared(&start.outer_suffix, &mut result);
+    }
+    Some(result)
 }
 
 #[cfg(test)]
@@ -1834,6 +2275,50 @@ mod tests {
         );
     }
 
+    /// `roundingPriority` picks by [[RoundingMagnitude]] (the maximum
+    /// digits), keeping the chosen setting's own minimum digits: test262's
+    /// `test-option-roundingPriority-mixed-options.js` rows, with the
+    /// defaults `SetNumberFormatDigitOptions` resolves (significant 1 to 21,
+    /// fraction 0 to max(3, minimumFractionDigits)).
+    #[test]
+    fn rounding_priority_compares_rounding_magnitude() {
+        // "mnsd mxsd mnfd mxfd; morePrecision of 1 1.625 1.875; lessPrecision"
+        let rows = [
+            "2 21 2 3; 1.0 1.625 1.875; 1.00 1.625 1.875",
+            "1 2 0 2; 1 1.63 1.88; 1 1.6 1.9",
+            "3 21 1 3; 1.00 1.625 1.875; 1.0 1.625 1.875",
+            "1 21 3 3; 1 1.625 1.875; 1.000 1.625 1.875",
+            "3 21 0 1; 1.00 1.625 1.875; 1 1.6 1.9",
+            "1 2 3 3; 1.000 1.625 1.875; 1 1.6 1.9",
+            "1 3 0 1; 1 1.63 1.88; 1 1.6 1.9",
+            "1 4 1 2; 1 1.625 1.875; 1.0 1.63 1.88",
+        ];
+        for row in rows {
+            let fields: Vec<Vec<&str>> = row.split("; ").map(|f| f.split(' ').collect()).collect();
+            let digits: Vec<u32> = fields[0].iter().map(|d| d.parse().unwrap()).collect();
+            let (mnsd, mxsd, mnfd, mxfd) = (digits[0], digits[1], digits[2], digits[3]);
+            for (ty, want) in [
+                (RoundingType::MorePrecision, &fields[1]),
+                (RoundingType::LessPrecision, &fields[2]),
+            ] {
+                let mut f = decimal("en-US");
+                f.grouping = Grouping::Never;
+                f.rounding_type = ty;
+                f.min_significant_digits = Some(mnsd);
+                f.max_significant_digits = Some(mxsd);
+                f.min_fraction_digits = mnfd;
+                f.max_fraction_digits = mxfd;
+                for (x, w) in [1.0, 1.625, 1.875].into_iter().zip(want.iter()) {
+                    assert_eq!(
+                        format_to_string(&f, x),
+                        *w,
+                        "{ty:?} sd {mnsd}..{mxsd} fd {mnfd}..{mxfd} of {x}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn rounding_modes() {
         let mut f = decimal("en-US");
@@ -1881,5 +2366,170 @@ mod tests {
         // Round to a multiple of 0.05.
         assert_eq!(format_to_string(&f, 1.23), "1.25");
         assert_eq!(format_to_string(&f, 1.22), "1.20");
+    }
+
+    fn range_text(f: &NfResolved, x: &MathValue, y: &MathValue) -> String {
+        partition_math_value_range(f, x, y)
+            .expect("modeled range locale")
+            .into_iter()
+            .map(|(part, _)| part.value)
+            .collect()
+    }
+
+    fn currency(locale: &str, code: &str) -> NfResolved {
+        let mut f = decimal(locale);
+        f.style = Style::Currency;
+        f.currency = Some(code.to_string());
+        f.min_fraction_digits = 2;
+        f.max_fraction_digits = 2;
+        f
+    }
+
+    /// ECMA-402 PartitionNumberRangePattern with ICU's `auto` collapse, on
+    /// test262's `formatRange/en-US.js` and `pt-PT.js` examples: a
+    /// one-code-point middle modifier (`$`) repeats and spaces the separator,
+    /// a longer one (`+$`, NBSP and euro) is shared, and ends that format
+    /// alike are approximate.
+    #[test]
+    fn format_range_collapses_like_icu_auto() {
+        let n = MathValue::Number;
+        let mut usd0 = currency("en-US", "USD");
+        usd0.min_fraction_digits = 0;
+        usd0.max_fraction_digits = 0;
+        assert_eq!(range_text(&usd0, &n(3.0), &n(5.0)), "$3 \u{2013} $5");
+        assert_eq!(range_text(&usd0, &n(2.9), &n(3.1)), "~$3");
+        let mut usd_plus = currency("en-US", "USD");
+        usd_plus.sign_display = SignDisplay::Always;
+        assert_eq!(
+            range_text(&usd_plus, &n(2.9), &n(3.1)),
+            "+$2.90\u{2013}3.10"
+        );
+        let big = |s: &str| MathValue::from_numeric_literal(s).unwrap();
+        assert_eq!(
+            range_text(
+                &decimal("en-US"),
+                &big("987654321987654321"),
+                &big("987654321987654322")
+            ),
+            "987,654,321,987,654,321\u{2013}987,654,321,987,654,322"
+        );
+
+        let mut eur0 = currency("pt-PT", "EUR");
+        eur0.min_fraction_digits = 0;
+        eur0.max_fraction_digits = 0;
+        assert_eq!(range_text(&eur0, &n(3.0), &n(5.0)), "3 - 5\u{a0}\u{20ac}");
+        assert_eq!(range_text(&eur0, &n(2.9), &n(3.1)), "~3\u{a0}\u{20ac}");
+        let mut eur_plus = currency("pt-PT", "EUR");
+        eur_plus.sign_display = SignDisplay::Always;
+        assert_eq!(
+            range_text(&eur_plus, &n(2.9), &n(3.1)),
+            "+2,90 - 3,10\u{a0}\u{20ac}"
+        );
+
+        // A plain decimal has no modifier; a lone minus sign repeats.
+        let plain = decimal("en-US");
+        assert_eq!(range_text(&plain, &n(3.0), &n(5.0)), "3\u{2013}5");
+        assert_eq!(range_text(&plain, &n(-5.0), &n(-3.0)), "-5 \u{2013} -3");
+        assert_eq!(range_text(&plain, &n(5.0), &n(-3.0)), "5\u{2013}-3");
+        // A unit is the outer modifier and is shared.
+        let mut meters = decimal("en-US");
+        meters.style = Style::Unit;
+        meters.unit = Some("meter".to_string());
+        assert_eq!(range_text(&meters, &n(3.0), &n(5.0)), "3\u{2013}5 m");
+        // Unmodeled range data is not borrowed from another locale.
+        assert!(partition_math_value_range(&decimal("de-DE"), &n(3.0), &n(5.0)).is_none());
+    }
+
+    /// formatRangeToParts' sources: the en-US.js example parts.
+    #[test]
+    fn format_range_parts_carry_sources() {
+        let n = MathValue::Number;
+        let mut usd0 = currency("en-US", "USD");
+        usd0.min_fraction_digits = 0;
+        usd0.max_fraction_digits = 0;
+        let parts = |x, y| -> Vec<(String, String, String)> {
+            partition_math_value_range(&usd0, &n(x), &n(y))
+                .unwrap()
+                .into_iter()
+                .map(|(part, source)| {
+                    (
+                        part.kind.as_str().to_string(),
+                        part.value,
+                        source.as_str().to_string(),
+                    )
+                })
+                .collect()
+        };
+        let row = |t: &str, v: &str, s: &str| (t.to_string(), v.to_string(), s.to_string());
+        assert_eq!(
+            parts(3.0, 5.0),
+            vec![
+                row("currency", "$", "startRange"),
+                row("integer", "3", "startRange"),
+                row("literal", " \u{2013} ", "shared"),
+                row("currency", "$", "endRange"),
+                row("integer", "5", "endRange"),
+            ]
+        );
+        assert_eq!(
+            parts(2.999, 3.001),
+            vec![
+                row("approximatelySign", "~", "shared"),
+                row("currency", "$", "shared"),
+                row("integer", "3", "shared"),
+            ]
+        );
+    }
+
+    /// European Portuguese groups with a no-break space, and under
+    /// `useGrouping: "auto"` only from five integer digits (CLDR pt-PT
+    /// `minimumGroupingDigits` 2): test262's `formatRange/pt-PT.js`.
+    #[test]
+    fn pt_pt_groups_with_no_break_space_from_five_digits() {
+        let f = decimal("pt-PT");
+        assert_eq!(format_to_string(&f, 1234.5), "1234,5");
+        assert_eq!(format_to_string(&f, 12345.0), "12\u{a0}345");
+        let big = MathValue::from_numeric_literal("987654321987654321").unwrap();
+        assert_eq!(
+            format_math_value_to_string(&f, &big),
+            "987\u{a0}654\u{a0}321\u{a0}987\u{a0}654\u{a0}321"
+        );
+        let mut always = decimal("pt-PT");
+        always.grouping = Grouping::Always;
+        assert_eq!(format_to_string(&always, 1234.0), "1\u{a0}234");
+        // Brazilian Portuguese is unchanged.
+        assert_eq!(format_to_string(&decimal("pt-BR"), 1234.0), "1.234");
+    }
+
+    #[test]
+    fn german_percent_sign_follows_a_no_break_space() {
+        let mut f = decimal("de-DE");
+        f.style = Style::Percent;
+        assert_eq!(format_to_string(&f, 0.2), "20\u{a0}%");
+        assert_eq!(format_to_string(&f, -0.2), "-20\u{a0}%");
+        assert_eq!(format_to_string(&f, 12.345), "1.234,5\u{a0}%");
+        assert_eq!(
+            format_bigint_to_string(&f, false, "88776655"),
+            "8.877.665.500\u{a0}%"
+        );
+        let parts: Vec<(&str, String)> = partition_number(&f, 0.5)
+            .into_iter()
+            .map(|part| (part.kind.as_str(), part.value))
+            .collect();
+        assert_eq!(
+            parts,
+            vec![
+                ("integer", "50".to_string()),
+                ("literal", "\u{a0}".to_string()),
+                ("percentSign", "%".to_string()),
+            ]
+        );
+        // Swiss German and English keep the sign against the number.
+        let mut swiss = decimal("de-CH");
+        swiss.style = Style::Percent;
+        assert_eq!(format_to_string(&swiss, 0.2), "20%");
+        let mut english = decimal("en-US");
+        english.style = Style::Percent;
+        assert_eq!(format_to_string(&english, 0.2), "20%");
     }
 }

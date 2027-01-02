@@ -504,6 +504,13 @@ const DEPARTURES: &[Row] = &[
 /// follow.
 const UNPAIRED: &[Row] = &[
     Row {
+        program: "var log = []; var it = {__proto__: Iterator.prototype, get next() { log.push('next'); return function () { return {done: true}; }; }, return: function () { log.push('return'); return {}; }}; var r; try { it.take(Math.pow(2, 53)); r = 'created'; } catch (e) { r = e.constructor.name; } [r, log.join('+')].join('|')",
+        ironhorse: "RangeError|return",
+        xs: "created|next",
+        v8: "created|next",
+        why: "Iterator.prototype.take and drop refuse a finite limit above 2^53 - 1 with a RangeError after closing the receiver and before GetIteratorDirect reads next, as they refuse a negative or NaN limit (test262 built-ins/Iterator/prototype/{take,drop}/limit-rangeerror.js); XS and V8 (Node 24 and 26) predate that check and create the helper",
+    },
+    Row {
         program: "var IP = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())); var cap; IP.return = function () { cap = this; return {}; }; for (var k in {a: 1, b: 2}) break; delete IP.return; var P = Object.getPrototypeOf(cap); [Object.getOwnPropertyNames(cap).join('+'), Object.getOwnPropertyNames(P).join('+'), Object.getPrototypeOf(P) === IP].join('|')",
         ironhorse: "|next|true",
         xs: "result+iterable|next+constructor|true",

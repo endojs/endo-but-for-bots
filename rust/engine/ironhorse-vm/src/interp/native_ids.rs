@@ -108,6 +108,10 @@ pub enum NativeMethod {
     /// Index into the locale information methods, in boot order.
     LocaleInfo(u8),
     CollatorResolvedOptions,
+    /// `get Intl.Collator.prototype.compare` — the accessor **getter** (name
+    /// `"get compare"`, length 0). Returns the receiver's cached
+    /// `[[BoundCompare]]` function, creating it on first read.
+    CollatorCompareGetter,
     CollatorCompare,
     ListFormatFormat,
     ListFormatFormatToParts,

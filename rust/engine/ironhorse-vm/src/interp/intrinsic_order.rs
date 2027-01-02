@@ -993,7 +993,7 @@ pub(super) const INTRINSIC_KEY_ORDER: &[(&str, &[&str])] = &[
     ("Intl.Collator", &["prototype", "supportedLocalesOf"]),
     (
         "Intl.Collator.prototype",
-        &["constructor", "resolvedOptions", "@@toStringTag"],
+        &["constructor", "resolvedOptions", "compare", "@@toStringTag"],
     ),
     ("Intl.ListFormat", &["prototype", "supportedLocalesOf"]),
     (

@@ -254,21 +254,6 @@ impl Interp {
                 }
             }
             Payload::Reference(inst)
-                if (obj.kind == Kind::Reference && self.collators.contains_key(&inst))
-                    && self.symbol_ids.get("compare") == Some(&id) =>
-            {
-                let existing = self
-                    .collator_compare_functions
-                    .iter()
-                    .find_map(|(function, owner)| (*owner == inst).then_some(*function));
-                let function = existing.unwrap_or_else(|| {
-                    let f = self.alloc_named_method(NativeMethod::CollatorCompare, "", 2);
-                    self.collator_compare_functions.insert(f, inst);
-                    f
-                });
-                Slot::of(Kind::Reference, Payload::Reference(function))
-            }
-            Payload::Reference(inst)
                 if (Some(id) == self.length_id || Some(id) == self.name_id)
                     && (obj.kind == Kind::Reference && self.functions.contains_key(&inst))
                     && !self.deleted_fn_meta.contains(&(inst, id))
