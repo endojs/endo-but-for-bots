@@ -112,3 +112,14 @@ fn format_to_parts_and_the_bound_format_agree() {
         "1.2"
     );
 }
+
+// A numeric string of 128 or more code units built by `+` is a rope; it
+// keeps its exact value rather than falling back to its Number.
+#[test]
+fn a_rope_numeric_string_keeps_its_exact_value() {
+    let result = run("var s = '1';
+         for (var i = 0; i < 128; i++) s += '0';
+         s += '1';
+         new Intl.NumberFormat('en', {useGrouping: false}).format(s)");
+    assert_eq!(result, format!("1{}1", "0".repeat(128)));
+}

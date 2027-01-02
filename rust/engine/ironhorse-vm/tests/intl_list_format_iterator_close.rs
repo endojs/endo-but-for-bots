@@ -82,3 +82,24 @@ fn an_abrupt_next_and_a_complete_list_do_not_close() {
         "ok,3,0"
     );
 }
+
+// A string of 128 or more code units built by `+` is a rope; it is still a
+// String element, not a reason to close the iterator.
+#[test]
+fn a_rope_string_element_is_a_string() {
+    for method in ["format", "formatToParts"] {
+        let result = run(&format!(
+            "var s = '';
+             for (var i = 0; i < 200; i++) s += 'a';
+             var items = [s, 'b'], n = 0;
+             var it = {{
+               [Symbol.iterator]() {{ return this; }},
+               next() {{ return n < 2 ? {{done: false, value: items[n++]}} : {{done: true}}; }}
+             }};
+             var r = new Intl.ListFormat('en').{method}(it);
+             var text = typeof r == 'string' ? r : r.map(p => p.value).join('');
+             [text.length, text.slice(0, 200) === s, text.slice(-1)].join()"
+        ));
+        assert_eq!(result, "206,true,b", "{method}");
+    }
+}

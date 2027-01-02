@@ -1510,7 +1510,7 @@ impl Interp {
     ) -> Result<crate::intl_number::MathValue, Step> {
         use crate::intl_number::MathValue;
         let primitive = self.to_primitive(code, value, false)?;
-        match primitive.value {
+        match self.flat_slot(primitive).value {
             Payload::BigInt(off) if primitive.kind == Kind::BigInt => {
                 let (negative, magnitude) = self.read_bigint(off);
                 let digits = bi_to_decimal(false, &magnitude);
