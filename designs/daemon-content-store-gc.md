@@ -111,6 +111,31 @@ This is a sweep-time reference count, not a persistent counter.  It
 avoids the complexity of maintaining a durable refcount table and is
 consistent with the existing mark-and-sweep approach.
 
+### Writes of the same content during a sweep
+
+Two formulas for the same bytes share one file. A sweep could scan the
+surviving formulas, let a concurrent write store those bytes, then delete
+the file the new formula names. The formula graph queue alone cannot
+order these operations. A caller waiting in the queue already raises
+`formulaGraphLockDepth`, so another caller can bypass the queue.
+
+- The sweep holds a separate token from the survivor scan through
+  removal. A writer streams to a temporary file, then takes that token
+  before reporting end of input to the content store. The store publishes
+  by renaming the file after end of input. A writer that waits for the
+  sweep therefore publishes after any removal. Reading the stream can
+  itself require a second store, so the writer takes the token only
+  after the last read.
+- A write that finishes before the sweep may still be waiting for its
+  formula to enter `formulaForId`. Writes during graph operations pin
+  their hashes until all overlapping graph operations have finished.
+  The sweep treats pinned hashes as survivors. A failed formulation can
+  leave an orphan if a sweep skipped its pinned hash.
+
+`packages/daemon/test/content-store-sweep-race.test.js` exercises both
+orderings, the graph queue bypass, and a reader that calls back to store
+more content.
+
 ### Scratch-mount cleanup: directory removal at collection time
 
 When collecting a `scratch-mount` formula:
